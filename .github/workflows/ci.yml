@@ -60,6 +60,28 @@ jobs:
           PAPERBOATD: ${{ runner.temp }}/deps/pb/usr/bin/paperboatd
           SIMPLICIAL_STATION: ${{ runner.temp }}/deps/simplicial/bin/paperboat-scratchpad
 
+  # the JulixPlot example plots, opened read-only as a user opens it (the example the newest paperboat's CLI lists, its
+  # JulixPlot installed and precompiled in a real Julia session): an example's figures failed and nothing told us
+  example:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30 # 6 to 12: JulixPlot installs and precompiles in the runtime's 2 CPUs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm2cpio cpio podman
+      - run: npm ci
+      - run: scripts/fetch-handoff.sh "$RUNNER_TEMP/deps"
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          set -o pipefail  # bash -e alone would pass a failing test through tee
+          scripts/sandbox.sh -- node --test test/example.test.ts | tee "$RUNNER_TEMP/example.log"
+          if grep -q '# SKIP' "$RUNNER_TEMP/example.log"; then echo "example.test.ts skipped" >&2; exit 1; fi
+        env:
+          PAPERBOATD: ${{ runner.temp }}/deps/pb/usr/bin/paperboatd
+          PAPERBOAT_BIN: ${{ runner.temp }}/deps/pb/usr/bin/paperboat
+          GH_TOKEN: ${{ github.token }} # the CLI fetches the examples from GitHub
+
   # the release tarball, packed as a tag packs it and started from it alone (no checkout or node_modules above it): a
   # server import the tarball doesn't ship fails a pull request, not a tag (Malachite v0.2.0 didn't start: malachite#257)
   tarball:
