@@ -2,7 +2,13 @@
 # (server/session.ts WARMUP).
 let id = Base.identify_package("JulixPlot")
   if id !== nothing
-    P = Base.require(id)
+    # a package that doesn't load (a depot missing a file the server's check can't see) says so: the session
+    # instantiates and starts again (server/session.ts)
+    P = try
+      Base.require(id)
+    catch e
+      error("JULIX-LOAD-FAILED: ", sprint(showerror, e))
+    end
     Base.invokelatest() do
       fig = P.Figure(; size = (400, 300))
       ax = P.Axis(fig[1, 1]; title = "warm-up", xlabel = "x", ylabel = "y")

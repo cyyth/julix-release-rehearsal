@@ -61,7 +61,7 @@ flowchart LR
 | `server/julia.ts`, `server/julia/*.jl` | The Julia code `JuliaSession` sends: the warm-up, the figure keeper, a variable's numbers, the shared variables, Help. Each `.jl` file's leading comments say what it does; `julia(name, values)` reads it and fills in its `{{KEY}}`s. |
 | `server/control.ts` | The `paperboat-control/0` client: one connection to `paperboatd` for the server's life; leases belong to it. |
 | `server/runtime.ts` | The `paperboat-runtime/0` client: length-prefixed JSON frames on the session's socket. |
-| `server/packages.ts` | A folder's packages before its first session: adds JulixPlot or instantiates the Manifest, in a short lease with the network. |
+| `server/packages.ts` | A folder's packages before its first session: adds JulixPlot or instantiates the Manifest, in a short lease with the network. It skips that when the depots hold every package the Manifest records and the artifacts each one needs (`missing`). A warm-up whose JulixPlot then fails to load instantiates and starts again, once (`server/session.ts`). |
 | `server/changes.ts` | `paperboatd`'s `packages.changed` events, turned into the page's package notices. |
 | `server/examples.ts` | `Examples`: which folders are examples. An example is read-only: the `Folder` refuses writes there, its lease is read-only, its runs and figures go to a scratch copy. |
 | `server/hubs.ts` | Calls to the `paperboat` CLI (`paperboat`, and `cli`/`cliFailed`, its refusal as a 502): hubs, examples, package install plans, installed apps. A missing CLI means no hubs and no examples. |

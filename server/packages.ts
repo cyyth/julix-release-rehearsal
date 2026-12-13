@@ -22,11 +22,11 @@ export class PackageError extends Error {
   }
 }
 
-// The release the julixplot package pins (JulixPlot.jl v0.2.0, paperboat#260); a project gets it from here only on a
+// The release the julixplot package pins (JulixPlot.jl v0.2.1, paperboat#260); a project gets it from here only on a
 // paperboat or indexes without that package
 const JULIXPLOT = {
   url: "https://github.com/paperboatlab/JulixPlot.jl",
-  rev: "d7426c1c3104eb1ee28faadf6499cebfb0f0fe87",
+  rev: "13f23afbc3e237643dd965eb14e9b5875d7e39fc",
 };
 
 /** Whether the user has JulixPlot from the julixplot package: its julia-package add-on is recorded, owned by the
@@ -147,8 +147,10 @@ export function slug(uuid: string, tree: string): string {
 }
 
 /** The packages the folder's Manifest records that none of the depots (deps volumes' host folders; null: none yet)
- *  holds. An example's read-only lease reads the shared depot too (at /work/shared-deps), so a package there needs no
- *  install: Pkg would find it there and only take the time to say so (2.7 to 3.6 s every time the example opened). */
+ *  holds whole: the package's folder, and each artifact its Artifacts.toml needs. An example's read-only lease reads
+ *  the shared depot too (at /work/shared-deps), so a package there needs no install: Pkg would find it there and only
+ *  take the time to say so (2.7 to 3.6 s every time the example opened). An artifact gone from the depot (an
+ *  interrupted install, a `Pkg.gc()`) makes its package missing, so instantiate puts it back, as before #236. */
 export function missing(root: string, ...deps: (string | null)[]): string[] {
   let manifest: string;
   try {
@@ -157,9 +159,46 @@ export function missing(root: string, ...deps: (string | null)[]): string[] {
     return [];
   }
   const depots = deps.filter((d): d is string => !!d);
+  const has = (tree: string) => depots.some((d) => fs.existsSync(path.join(d, "artifacts", tree)));
   return recorded(manifest)
-    .filter((p) => !depots.some((d) => fs.existsSync(path.join(d, "packages", p.name, slug(p.uuid, p.tree)))))
+    .filter((p) => {
+      const at = depots
+        .map((d) => path.join(d, "packages", p.name, slug(p.uuid, p.tree)))
+        .find((dir) => fs.existsSync(dir));
+      return !at || needed(at).some((trees) => !trees.some(has));
+    })
     .map((p) => p.name);
+}
+
+/** The artifacts a package's Artifacts.toml needs, each as the trees of its entries (one per platform): one of them
+ *  in the depot is this platform's, as only this platform's is ever installed. A lazy artifact is left out: Julia
+ *  fetches it when it is used. ponytail: lines, not a TOML parse, as Pkg writes the file. */
+export function needed(pkg: string): string[][] {
+  let toml: string;
+  try {
+    toml = fs.readFileSync(path.join(pkg, "Artifacts.toml"), "utf8");
+  } catch {
+    try {
+      toml = fs.readFileSync(path.join(pkg, "JuliaArtifacts.toml"), "utf8");
+    } catch {
+      return [];
+    }
+  }
+  const trees = new Map<string, string[]>();
+  const lazy = new Set<string>();
+  let name: string | undefined;
+  for (const line of toml.split("\n")) {
+    const head = /^\s*\[{1,2}\s*"?([^\]".]+)"?\s*(\.[^\]]*)?\]{1,2}\s*$/.exec(line);
+    if (head) {
+      name = head[2] ? undefined : head[1]; // [[Name.download]] is a part of the entry above
+      continue;
+    }
+    if (!name) continue;
+    const tree = /^\s*git-tree-sha1\s*=\s*"([0-9a-f]{40})"/.exec(line)?.[1];
+    if (tree) trees.set(name, [...(trees.get(name) ?? []), tree]);
+    if (/^\s*lazy\s*=\s*true\b/.test(line)) lazy.add(name);
+  }
+  return [...trees].filter(([n]) => !lazy.has(n)).map(([, t]) => t);
 }
 
 /** The folder's julia deps volume on the host (`own`, null while it doesn't exist: paperboatd makes it on a first

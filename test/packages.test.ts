@@ -9,6 +9,7 @@ import {
   INSTANTIATE,
   latest,
   missing,
+  needed,
   parse,
   recipe,
   recorded,
@@ -29,8 +30,8 @@ test("JulixPlot is added when the folder's project doesn't list it", () => {
 test("JulixPlot comes from its repository, or a local checkout; the log says what's there", () => {
   assert.match(
     recipe(),
-    /PackageSpec\(url="https:\/\/github.com\/paperboatlab\/JulixPlot.jl", rev="d7426c1c3104eb1ee28faadf6499cebfb0f0fe87"\)/,
-  ); // v0.2.0, as the julixplot package pins
+    /PackageSpec\(url="https:\/\/github.com\/paperboatlab\/JulixPlot.jl", rev="13f23afbc3e237643dd965eb14e9b5875d7e39fc"\)/,
+  ); // v0.2.1, as the julixplot package pins
   assert.match(recipe(true), /Pkg.develop\(path=joinpath\(ENV\["PAPERBOAT_PROJECT"\], ".julix", "JulixPlot.jl"\)\)/);
   assert.deepEqual(parse("noise\nPKG Plots 1.40.0\nPKG JulixPlot 0.2.0\nJULIX-DONE\n"), {
     packages: [
@@ -193,4 +194,53 @@ test("a julixplot package without its JulixPlot add-on isn't JulixPlot: the proj
       "an install that exits 0 without the add-on: the result is checked, not the exit",
     );
   });
+});
+
+const CAIRO_ARTIFACTS = `[[Cairo]]
+arch = "x86_64"
+git-tree-sha1 = "c08d85b3764a6cd02c911573806cf4450484a3b0"
+libc = "glibc"
+os = "linux"
+
+    [[Cairo.download]]
+    sha256 = "00"
+    url = "https://example.org/Cairo.x86_64-linux-gnu.tar.gz"
+
+[[Cairo]]
+arch = "aarch64"
+git-tree-sha1 = "1111111111111111111111111111111111111111"
+libc = "glibc"
+os = "linux"
+
+[fonts]
+git-tree-sha1 = "2222222222222222222222222222222222222222"
+lazy = true
+`;
+
+test("a package in the depot without an artifact it needs is missing: a partial depot is repaired (#236's QA, F3)", () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "julix-"));
+  fs.writeFileSync(path.join(d, "Manifest.toml"), MANIFEST);
+  const deps = fs.mkdtempSync(path.join(os.tmpdir(), "julix-deps-"));
+  fs.mkdirSync(path.join(deps, "packages", "JulixPlot", "TXU8j"), { recursive: true });
+  const cairo = path.join(
+    deps,
+    "packages",
+    "Cairo",
+    slug("159f3aea-2a34-519c-b102-8c37f9878175", "71aa551c5c33f1a4415867fe06b7844faadb0ae9"),
+  );
+  fs.mkdirSync(cairo, { recursive: true });
+  assert.deepEqual(needed(cairo), []); // no Artifacts.toml: none needed
+  fs.writeFileSync(path.join(cairo, "Artifacts.toml"), CAIRO_ARTIFACTS);
+  // one artifact, its trees one per platform; the lazy one is fetched when used, so not needed
+  assert.deepEqual(needed(cairo), [
+    ["c08d85b3764a6cd02c911573806cf4450484a3b0", "1111111111111111111111111111111111111111"],
+  ]);
+  assert.deepEqual(missing(d, deps), ["Cairo"]); // the package is there, its artifact isn't (moved away, a Pkg.gc())
+  fs.mkdirSync(path.join(deps, "artifacts", "c08d85b3764a6cd02c911573806cf4450484a3b0"), { recursive: true });
+  assert.deepEqual(missing(d, deps), []); // this platform's tree: the depot is whole, nothing is installed
+  // an example: the package and its artifact in the shared depot, its own volume empty
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), "julix-deps-own-"));
+  assert.deepEqual(missing(d, own, deps), []);
+  fs.rmSync(path.join(deps, "artifacts"), { recursive: true });
+  assert.deepEqual(missing(d, own, deps), ["Cairo"]);
 });

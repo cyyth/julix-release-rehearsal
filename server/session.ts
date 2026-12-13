@@ -4,6 +4,7 @@
 // figure, kept in `.julix/figures/<run>/` with the run's record beside it. An example (read-only, server/examples.ts)
 // runs in a read-only lease (a write into it fails, paperboat#85) and in a scratch copy, so what its code writes
 // beside itself (`out/`) works and never lands in it; its figures go to scratch too.
+import fs from "node:fs";
 import path from "node:path";
 import { Control, type Lease } from "./control.ts";
 import { Figures, KEEP } from "./figures.ts";
@@ -257,6 +258,9 @@ export class JuliaSession {
         needs &&
         !process.env.JULIXPLOT &&
         ((await userHasJulixPlot()) || (step("Installing JulixPlot"), await installJulixPlotPackage()));
+      // whether the depots were taken as holding the Manifest's packages (nothing installed): a warm-up whose
+      // JulixPlot doesn't load then instantiates and starts again, once
+      let trusted = false;
       if (needs && !packaged) {
         step("Adding JulixPlot");
         await addJulixPlot(this.control, this.folder, step);
@@ -266,7 +270,7 @@ export class JuliaSession {
         if (lacking.length) {
           step(`Installing ${lacking.length === 1 ? lacking[0] : `${lacking.length} packages`} from the Manifest`);
           await instantiate(this.control, this.folder, step);
-        }
+        } else trusted = fs.existsSync(path.join(root, "Manifest.toml"));
       }
       // ponytail: one retry; a Julia that ends while starting (seen once, exit 0, no output) usually starts the second time
       const start = async (): Promise<{ lease: Lease; rt: Runtime }> => {
@@ -289,12 +293,27 @@ export class JuliaSession {
           this.starting.delete(lease.id);
         }
       };
-      const { lease, rt } = await start().catch(() => start());
+      let { lease, rt } = await start().catch(() => start());
       rt.onClose = () => this.drop();
       // warmed before it is ready: runs sent meanwhile wait for it (a warm-up that fails is only slower); loading
       // JulixPlot (when the project has it) is what precompiles, the first time: the run notch says so
       step("Precompiling");
-      await rt.request("eval", { code: WARMUP, cell: "julix: warm-up" }).catch(() => {});
+      const warm = () =>
+        rt.request("eval", { code: WARMUP, cell: "julix: warm-up" }).then(
+          () => true,
+          (e) => !String((e as Error)?.message).includes("JULIX-LOAD-FAILED"), // only a load that failed counts
+        );
+      if (!(await warm()) && trusted) {
+        rt.onClose = () => {};
+        rt.close();
+        await this.control.call("release", { lease: lease.id }).catch(() => {});
+        step("Reinstalling the Manifest's packages");
+        await instantiate(this.control, this.folder, step);
+        ({ lease, rt } = await start().catch(() => start()));
+        rt.onClose = () => this.drop();
+        step("Precompiling");
+        await warm();
+      }
       this.figures.forget();
       await rt.request("eval", { code: KEEP, cell: "julix: figures kept" }).catch(() => {}); // after the warm-up's figures
       await rt.request("variables").catch(() => {});
