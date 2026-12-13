@@ -1,8 +1,7 @@
 Take and annotate a screenshot
 ==============================
 
-Take a screenshot of the Julix window, mark it up, and copy it or save it into your folder (newer than 0.3.0: it
-comes with the next release).
+Take a screenshot of the Julix window, mark it up, and copy it or save it into your folder (from 0.4.1).
 
 1. Press :kbd:`Alt S` (:kbd:`Option S` on a Mac), or choose **View › Screenshot and annotate…**. :kbd:`Ctrl K` has
    it too.

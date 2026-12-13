@@ -4,10 +4,10 @@ Release notes
 What changed in each release of Julix, newest first. Every release on
 `GitHub <https://github.com/paperboatlab/julix/releases>`_ has the full list.
 
-Not released yet
-----------------
+0.4.1
+-----
 
-On ``main`` after 0.3.0:
+12 December 2026. Tested on Paperboat 0.7.0. (0.4.0 was tagged but never published; 0.4.1 has all of it.)
 
 - **Screenshot and annotate** (julix#183): :kbd:`Alt S`, or **View › Screenshot and annotate…**, captures the window,
   a panel or a region, light, dark or both; mark it up, then **Copy** it or **Save…** it into the folder's
@@ -15,9 +15,14 @@ On ``main`` after 0.3.0:
 - **F1 opens these docs** on a panel or a dialog, at the section of what has the focus, and a notification's
   **Learn more** opens its entry in :doc:`reference/messages`; in the script's text and the Console's line, F1 still
   opens Julia's docs (julix#171). See :doc:`reference/interface`.
+- **Reveal in Files** in a tab's menu shows the script in the tree, and **Open in browser** in the menu of a ``.html``
+  file shows the page in your browser, with a bar above its source (julix#220). See :doc:`reference/interface`.
 - **Files › Open in Articula, Simplicial or Malachite** opens the file there, as a click on it does; it was greyed.
 - **A narrow window**: the bar's keys show their icons only, and the menus fold into one key (julix#169).
-- **A window whose server another took the place of** says so (julix#167).
+- **A window whose server another took the place of** says so (julix#167); **Julix stopped** has its own section in
+  the docs (julix#178).
+- **Opening a Julix example from Malachite** also works when Julix last ran on another folder (julix#184).
+- The commands and keys of every app's menus (**File**, **Edit**, **View**…) are in the reference (julix#203).
 
 0.3.0
 -----

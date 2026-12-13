@@ -11,7 +11,7 @@ F1
 
 - **On a panel or a dialog** (the focus in **Files**, the **Console**, **Settings**, the command search…), it opens that
   part's section on this page, in the docs of the Julix version you run (``next`` for a build that isn't a release).
-  A notification's **Learn more** opens its entry in :doc:`messages` the same way. This is newer than 0.3.0: in Julix
+  A notification's **Learn more** opens its entry in :doc:`messages` the same way. This is from 0.4.1: in Julix
   0.3.0, :kbd:`F1` always opens Julia's docs.
 - **In the script's text or the Console's line**, or with nothing focused, it opens **Help** with Julia's docs: see
   `Help`_.
@@ -25,7 +25,7 @@ Across the top, left to right:
 
 - **The menu bar**: **File**, **Edit**, **View**, **Kernel** and **Help**. **Kernel** holds the runs and the session:
   run the script or a cell, debug, the run controls, interrupt, restart, and the runtimes. In a narrow window the
-  menus fold into one key, and the bar's keys show their icons only (newer than 0.3.0).
+  menus fold into one key, and the bar's keys show their icons only (from 0.4.1).
 - **The well**: the folder or hub Julix works in. Its **Files** key shows **Files** with the focus in it
   (:kbd:`Ctrl Shift E`); its menu opens another folder or recent one, connects to a hub, or closes the folder.
 - **The runtimes key**: the folder's Julia session, its version and what it runs now, with **Interrupt** and
@@ -67,7 +67,8 @@ The folder's files, as a tree; the count of files beside its name.
   (:kbd:`F2`), **Duplicate**, **Copy path**, **Reveal in file manager**, **Make a package from these…** and **Move to
   trash** (:kbd:`Del`); for a folder, **New script here**, **New folder here**, **Rename…**, **Copy path**, **Reveal
   in file manager** and **Move to trash**. For a file another app opens (a ``.mo``, ``.pst``, ``.psf`` or ``.md``),
-  the menu also has **Open in** and that app: it opens the file there, as a click on it does.
+  the menu also has **Open in** and that app: it opens the file there, as a click on it does. For a web page (a
+  ``.html`` or ``.htm``), the menu also has **Open in browser** (from 0.4.1).
 - **Choosing several:** :kbd:`Ctrl` click, :kbd:`Shift` click, :kbd:`Shift Up`, :kbd:`Shift Down`, :kbd:`Ctrl
   Space`, :kbd:`Ctrl A`; :kbd:`Escape` lets them go.
 - **The foot**: the folder's path, or *history kept by Malachite* in a hub.
@@ -85,7 +86,8 @@ The open scripts and the editor.
 - **The tabs**: one per open script. A preview tab, its name in italic, shows a script you only looked at; the next
   one takes its place. Typing, a run, a double click, **Pin** or **Keep open** keeps it. Up to twelve kept tabs stay
   open. A running script's tab shows a spinner; an unsaved one, a dot. A tab's menu has **Close**, **Close others**,
-  **Close to the right**, **Close saved**, **Close all**, **Pin**, **Keep open** and the file's menu.
+  **Close to the right**, **Close saved**, **Close all**, **Pin**, **Keep open**, **Reveal in Files** (from 0.4.1: shows the script in the tree, opening the folders down to it) and
+  the file's menu.
 - **Run cell**, at the right of the tabs: runs the cell at the cursor (:kbd:`Ctrl Enter`).
 - **The editor**: Julia with its colours, completion and lint from the session. A rule marks each ``##`` line; the
   cell at the cursor is tinted. The lines a run takes are outlined, with a spinner. After a run, a line that assigned
@@ -201,7 +203,7 @@ Julix stopped
 
 The window's Julix stopped: nothing answers at its address now, or another server does, which knows nothing of what
 the window shows. The window can't carry on, so it takes nothing else until you choose: **Reload** opens Julix again
-there once it runs, and in a Paperboat window **Close window** closes it (newer than 0.3.0).
+there once it runs, and in a Paperboat window **Close window** closes it (from 0.4.1).
 
 New script
 ----------
@@ -338,7 +340,7 @@ Screenshot
 
 **View › Screenshot and annotate…** (:kbd:`Alt S`): what to capture (**The window**, **A panel**, **A region**), the
 **Theme** (**Light**, **Dark**, **Light and dark**), the **Size** (the window's, or the docs' 1440 × 900) and what to
-**Leave out**; **Capture** (:kbd:`Enter`). Then the browser asks to share the tab. Newer than 0.3.0. See
+**Leave out**; **Capture** (:kbd:`Enter`). Then the browser asks to share the tab. From 0.4.1. See
 :doc:`../guides/take-a-screenshot`.
 
 Screenshot and annotate

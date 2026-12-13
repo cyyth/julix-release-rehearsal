@@ -6,6 +6,8 @@ The files Julix reads and writes.
 ``.jl``, a Julia script
    Plain Julia, UTF-8. A line that starts with ``##`` and a space, or ``##`` alone, opens a cell; the text after it is
    the cell's title. Julix opens other text files in the editor too; an image it doesn't edit.
+   A web page, ``.html`` or ``.htm``, shows its source with a bar above it; **Open in browser** (from 0.4.1) shows the
+   page itself in your browser, served from the folder, so its links and images work.
 
 ``Project.toml`` and ``Manifest.toml``
    Julia's own project files, in the folder's top: the folder is the Julia project. Julix reads them before the
