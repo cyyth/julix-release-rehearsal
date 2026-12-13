@@ -1,9 +1,9 @@
 // Before a folder's first session its packages are made ready, the platform's way (the CLI's `package add`
 // recipe): a short exec lease with the network for that step only; they land in the folder's deps volume
 // (paperboatd keeps one per runtime and project path), which the session loads from. JulixPlot comes with
-// Julix: added when Project.toml doesn't list it (a writable project). A Manifest whose packages the deps
-// volume lacks (an example, a copied or moved folder, a fresh install) is instantiated, with the project
-// left read-only: the Manifest stays as it is. Every other package is managed in Paperboat Launcher ›
+// Julix: added when Project.toml doesn't list it (a writable project). A Manifest whose packages neither the deps
+// volume nor the shared depot holds (an example, a copied or moved folder, a fresh install) is instantiated, with
+// the project left read-only: the Manifest stays as it is. Every other package is managed in Paperboat Launcher ›
 // Runtimes › julia › Packages (`paperboat package add julia …`).
 import fs from "node:fs";
 import path from "node:path";
@@ -146,28 +146,40 @@ export function slug(uuid: string, tree: string): string {
   return s;
 }
 
-/** The packages the folder's Manifest records that the deps volume (its host folder, or null: none yet) lacks. */
-export function missing(root: string, deps: string | null): string[] {
+/** The packages the folder's Manifest records that none of the depots (deps volumes' host folders; null: none yet)
+ *  holds. An example's read-only lease reads the shared depot too (at /work/shared-deps), so a package there needs no
+ *  install: Pkg would find it there and only take the time to say so (2.7 to 3.6 s every time the example opened). */
+export function missing(root: string, ...deps: (string | null)[]): string[] {
   let manifest: string;
   try {
     manifest = fs.readFileSync(path.join(root, "Manifest.toml"), "utf8");
   } catch {
     return [];
   }
+  const depots = deps.filter((d): d is string => !!d);
   return recorded(manifest)
-    .filter((p) => !deps || !fs.existsSync(path.join(deps, "packages", p.name, slug(p.uuid, p.tree))))
+    .filter((p) => !depots.some((d) => fs.existsSync(path.join(d, "packages", p.name, slug(p.uuid, p.tree)))))
     .map((p) => p.name);
 }
 
-/** The folder's julia deps volume on the host, or null while it doesn't exist (paperboatd makes it on a first lease). */
-export async function depsVolume(control: Control, root: string): Promise<string | null> {
+/** The folder's julia deps volume on the host (`own`, null while it doesn't exist: paperboatd makes it on a first
+ *  lease), and the one every project shares (`shared`, when the runtime has one: a folder's own is that one, an
+ *  example's is its own, with the shared one read-only behind it). */
+export async function depsVolumes(
+  control: Control,
+  root: string,
+): Promise<{ own: string | null; shared: string | null }> {
   const [list, volumes] = await Promise.all([
     control.call<{ runtimes: { name: string; version: string; modes: string[] }[] }>("runtimes.list"),
-    control.call<{ runtime: string; project: string; path: string; exists: boolean }[]>("volumes"),
+    control.call<{ runtime: string; project: string; path: string; exists: boolean; shared?: boolean }[]>("volumes"),
   ]);
   const julia = list.runtimes.find((r) => r.name === "julia" && r.modes.includes("session"));
   const name = julia && `julia-${julia.version.split(".").slice(0, 2).join("-")}`;
-  return volumes.find((v) => v.runtime === name && v.project === root && v.exists)?.path ?? null;
+  const ours = volumes.filter((v) => v.runtime === name && v.exists);
+  return {
+    own: ours.find((v) => v.project === root)?.path ?? null,
+    shared: ours.find((v) => v.shared)?.path ?? null,
+  };
 }
 
 /** Instantiates the folder's Manifest into its deps volume; `progress` gets Pkg's latest line. */

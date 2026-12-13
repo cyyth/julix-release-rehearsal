@@ -97,6 +97,13 @@ test("a fresh deps volume lacks what the Manifest records, JulixPlot included: i
     { recursive: true },
   );
   assert.deepEqual(missing(d, deps), []);
+  // an example's own volume lacks them, the shared depot behind it holds them: nothing to install
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), "julix-deps-own-"));
+  assert.deepEqual(missing(d, own), ["JulixPlot", "Cairo"]);
+  assert.deepEqual(missing(d, own, deps), []);
+  assert.deepEqual(missing(d, null, deps), []); // no own volume yet
+  fs.rmSync(path.join(deps, "packages", "Cairo"), { recursive: true });
+  assert.deepEqual(missing(d, own, deps), ["Cairo"]); // one of them in neither
   assert.match(INSTANTIATE, /Pkg\.instantiate\(\)/);
   assert.equal(
     latest("  Installing known registries\n\x1b[32m   Installed\x1b[39m Cairo ─ v1.1.1\nPKG Cairo 1.1.1\nJULIX-DONE\n"),

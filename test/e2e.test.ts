@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { Control, type Lease } from "../server/control.ts";
 import { Examples, scratchFor } from "../server/examples.ts";
 import { Folder } from "../server/folder.ts";
-import { depsVolume } from "../server/packages.ts";
+import { depsVolumes } from "../server/packages.ts";
 import { JuliaSession } from "../server/session.ts";
 import type { Run } from "../shared/types.ts";
 
@@ -247,7 +247,8 @@ test("a fresh deps volume gets JulixPlot before the first session: added to a ne
   timeout: 1_200_000,
 }, async () => {
   const using = "using JulixPlot; print(pathof(JulixPlot))";
-  // a new folder: JulixPlot is added (its Project.toml and Manifest.toml written)
+  // a new folder: JulixPlot is there, from the julixplot package (in @paperboat, for every folder: paperboat#260), else
+  // added to the folder (its Project.toml and Manifest.toml written; a paperboat without that package)
   const a = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "julix-e2e-new-")));
   const control = new Control();
   const sa = new JuliaSession(a, control, () => {});
@@ -255,13 +256,23 @@ test("a fresh deps volume gets JulixPlot before the first session: added to a ne
   sa.close();
   assert.equal(ra.state, "done", JSON.stringify(ra.outputs));
   // the same Project and Manifest as an example opened in place (read-only, in a paperboat-examples checkout): its
-  // deps volume is a fresh one, which gets the Manifest's packages without the example being written
+  // deps volume is a fresh one, but the shared depot behind it already holds the Manifest's packages (a's): nothing is
+  // installed, the session reads them there, and the example isn't written
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "julix-e2e-example-")));
   const root = path.join(tmp, "paperboat-examples"),
     ex = path.join(root, "julix", "03-plot");
   fs.mkdirSync(ex, { recursive: true });
   fs.writeFileSync(path.join(ex, "example.toml"), 'kind = "julix"\napp = "julix"\nname = "03 Plot"\n');
-  for (const f of ["Project.toml", "Manifest.toml"]) fs.copyFileSync(path.join(a.root, f), path.join(ex, f));
+  const env = fs.existsSync(path.join(a.root, "Manifest.toml"))
+    ? a.root
+    : await (async (c) => {
+        try {
+          return path.join((await depsVolumes(c, a.root)).shared ?? "", "environments", "paperboat");
+        } finally {
+          c.close();
+        }
+      })(new Control());
+  for (const f of ["Project.toml", "Manifest.toml"]) fs.copyFileSync(path.join(env, f), path.join(ex, f));
   const g = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root, encoding: "utf8" });
   g("init", "-q");
@@ -273,7 +284,7 @@ test("a fresh deps volume gets JulixPlot before the first session: added to a ne
   fs.chmodSync(b.root, 0o555);
   const events: Record<string, unknown>[] = [];
   const control2 = new Control();
-  assert.equal(await depsVolume(control2, b.root), null);
+  assert.equal((await depsVolumes(control2, b.root)).own, null);
   const sb = new JuliaSession(b, control2, (e) => events.push(e));
   try {
     const rb = await done(sb.run("console", "console", using));
@@ -281,8 +292,8 @@ test("a fresh deps volume gets JulixPlot before the first session: added to a ne
     // the shared deps volume's (paperboat#167: a read-only lease reads it at /work/shared-deps in a container), the state folder's natively
     assert.match(JSON.stringify(rb.outputs), /\/(?:shared-)?deps\/(?:[^"]*\/)?packages\/JulixPlot\//);
     assert.ok(
-      events.some((e) => e.type === "session" && /from the Manifest/.test(String(e.detail))),
-      "the start says it installs",
+      !events.some((e) => e.type === "session" && /from the Manifest/.test(String(e.detail))),
+      "the start installs nothing the shared depot holds",
     );
     assert.equal(fs.readFileSync(path.join(b.root, "Manifest.toml"), "utf8"), manifest);
     assert.deepEqual(fs.readdirSync(b.root).sort(), ["Manifest.toml", "Project.toml", "example.toml"]);

@@ -12,7 +12,7 @@ import { julia } from "./julia.ts";
 import { Runtime, RuntimeError } from "./runtime.ts";
 import {
   addJulixPlot,
-  depsVolume,
+  depsVolumes,
   hasJulixPlot,
   installJulixPlotPackage,
   instantiate,
@@ -261,7 +261,8 @@ export class JuliaSession {
         step("Adding JulixPlot");
         await addJulixPlot(this.control, this.folder, step);
       } else {
-        const lacking = missing(root, await depsVolume(this.control, root));
+        const { own, shared } = await depsVolumes(this.control, root);
+        const lacking = missing(root, own, shared);
         if (lacking.length) {
           step(`Installing ${lacking.length === 1 ? lacking[0] : `${lacking.length} packages`} from the Manifest`);
           await instantiate(this.control, this.folder, step);
