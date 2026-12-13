@@ -190,7 +190,7 @@ test("a drag of a folder holding over 100 files asks first: Cancel moves nothing
   const there = (p: string) => fs.existsSync(path.join(ws, p));
   try {
     const page: Page = await app.page({ viewport: { width: 1400, height: 900 } });
-    const folder = (name: string) => page.locator(`.file-row[title="${name}"]`);
+    const folder = (name: string) => page.locator(`.file-row[data-path="${name}"]`);
     await folder("big").waitFor();
     if ((await folder("big").getAttribute("aria-expanded")) === "true") await folder("big").click(); // folded: the tree doesn't scroll under the drag
     await folder("big").dragTo(folder("dest"));

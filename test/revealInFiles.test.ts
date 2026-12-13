@@ -34,6 +34,7 @@ test("Reveal in Files from a tab opens the folded panel and the shut folders, an
   try {
     const page = await a.page({ viewport: { width: 1400, height: 800 } });
     const row = (n: string) => page.getByRole("treeitem", { name: new RegExp(`^${n}\\b`) });
+    await row("src").click(); // folders start closed: open the one holding inner.jl
     await row("inner.jl").dblclick();
     await page.locator(".cm-content", { hasText: "the script inner" }).first().waitFor({ timeout: 5000 });
     await row("top.jl").dblclick();
@@ -51,7 +52,7 @@ test("Reveal in Files from a tab opens the folded panel and the shut folders, an
     assert.equal(await inner.getAttribute("aria-selected"), "true");
     const box = (await inner.boundingBox())!;
     assert.ok(box.y >= 0 && box.y + box.height <= 800 && box.x >= 0 && box.x + box.width <= 640, "in view");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("title")), "src/deep/inner.jl");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-path")), "src/deep/inner.jl");
   } finally {
     await a.close();
   }
@@ -65,6 +66,7 @@ test("an .html file offers the browser: the bar above its source, the menu, and 
   try {
     const page = await a.page({ viewport: { width: 1400, height: 800 } });
     const row = (n: string) => page.getByRole("treeitem", { name: new RegExp(`^${n}\\b`) });
+    await row("site").click(); // folders start closed
     await row("index.html").click();
     const bar = page.getByRole("note", { name: "A web page" });
     await bar.waitFor({ timeout: 5000 });

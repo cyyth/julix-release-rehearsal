@@ -16,6 +16,10 @@ Variations
 - **Redo:** :kbd:`Ctrl Shift Z` in **Files**. **Edit › Undo** names the step (*Undo rename of fit.jl*) while **Files**
   has the focus; in the script, it is the script's own undo.
 - **Duplicate**, **Copy path** and **Reveal in file manager** are in a row's menu.
+- **Find your way in deep folders:** :kbd:`Left` and :kbd:`Backspace` go up to the folder above (only :kbd:`Del`
+  deletes). Folders start closed but the open script's, the ones you open are kept for this folder or hub, and
+  **Collapse all** at the top of **Files** closes them. Deep down, a band over the tree names the folders above; click
+  one to go up to it.
 - **Bring back a file from the trash:** **⋯ › Trash** at the top of **Files** lists what went there; **Restore** puts
   it back. In a folder, the trash keeps things 30 days, in ``.julix/trash/``; in a hub, it is the hub's own trash,
   shared with Malachite.

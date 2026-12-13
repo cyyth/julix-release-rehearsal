@@ -1,8 +1,17 @@
 // The Files panel: the workspace's tree (the kit's FileTree), New script, New folder and Files' ⋯ (undo, redo, the
 // trash) in its head, and where the files live at its foot.
 import { Icon, Key, Panel, type MenuEntry, type usePanelFit } from "@paperboatlab/ui";
-import { FileTree, FilesMoreKey, fileIconFor, type FileActions, type FileEntry } from "@paperboatlab/ui/files";
+import {
+  CollapseAllKey,
+  FileTree,
+  FilesMoreKey,
+  fileIconFor,
+  type FileActions,
+  type FileEntry,
+  type FileTreeHandle,
+} from "@paperboatlab/ui/files";
 import { HubMark } from "@paperboatlab/ui/hub";
+import { useRef } from "react";
 import { tilde } from "@paperboatlab/ui/workspace";
 import type { Entry, Workspace } from "./api.ts";
 import { files as filesOf, rows } from "./entries.ts";
@@ -51,6 +60,8 @@ export function FilesPanel({
   reveal?: { path: string };
 }) {
   const { current } = usePage().state.tabs;
+  const ref = useRef<FileTreeHandle>(null);
+  const collapse = <CollapseAllKey onClick={() => ref.current?.collapseAll()} />;
   return (
     <Panel
       help={HELP.files}
@@ -62,17 +73,23 @@ export function FilesPanel({
       width={FILES_W}
       className="filesp"
       tools={
-        readOnly ? undefined : (
+        readOnly ? (
+          collapse
+        ) : (
           <>
             <Key size="sm" kind="quiet" round icon="new-file" label="New script (Ctrl N)" onClick={onNewScript} />
             <Key size="sm" kind="quiet" round icon="new-folder" label="New folder" onClick={onNewFolder} />
+            {collapse}
             <FilesMoreKey items={more} />
           </>
         )
       }
     >
       <FileTree
+        ref={ref}
         entries={rows(tree)}
+        keep={ws.hub ?? ws.root}
+        rootName={ws.name}
         active={current ?? undefined}
         reveal={reveal}
         actions={actions}
