@@ -2,13 +2,14 @@
 // figure kept, by run. A variable's row and a figure's card are dragged out of it to a Board (board/useBoardDrag.ts).
 import { Key, RemoveKey, Tabs, VariableEditor, VariableList, VariableRow, type ValueGridValue } from "@paperboatlab/ui";
 import { baseName } from "@paperboatlab/ui/workspace";
-import { Heatmap, Plot2D } from "@paperboatlab/ui/plot";
+import { Plot2D } from "@paperboatlab/ui/plot";
 import { type DragEvent, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Figure, type Variable } from "./api.ts";
 import { FIGURE } from "../shared/types.ts";
 
 import type { FigureRef } from "./state/figures.ts";
-import type { Dragged } from "./board/model.ts";
+import { ARRAY_TYPE, type Dragged, SERIES_TYPE } from "./board/model.ts";
+import { arraySize, ValuesTable } from "./ValuesTable.tsx";
 const time = (iso: string) => (iso ? new Date(iso).toTimeString().slice(0, 5) : "");
 
 /** What a type is, briefly: `Matrix{Float64}` stays, a long parametric type keeps its head. */
@@ -59,7 +60,15 @@ export function WorkspacePanel({
       (r) =>
         setEditing({
           v,
-          value: !r ? v.summary : r.kind === "scalar" ? r.value : r.kind === "vector" ? r.values : r.rows,
+          value: !r
+            ? v.summary
+            : r.kind === "scalar"
+              ? r.value
+              : r.kind === "vector"
+                ? r.values
+                : r.kind === "matrix"
+                  ? r.rows
+                  : v.summary,
         }),
       () => setEditing({ v, value: v.summary }),
     );
@@ -189,8 +198,10 @@ export function WorkspacePanel({
 
 type Values = Awaited<ReturnType<typeof api.values>>;
 
-/** The open variable (inside its kit VariableRow): its value, and a real vector or matrix drawn (Plot2D, Heatmap). The
- *  numbers come from the session when the variable changes; a scalar or anything else shows its value only. */
+/** The open variable (inside its kit VariableRow): its value; a real vector or matrix as a table of its values by
+ *  index, with its size and element type (never a graph: a vector holds no times); a time series (JulixBase's Series,
+ *  ResultSeries or SystemRun) drawn over its times (Plot2D). The numbers come from the session when the variable
+ *  changes; a scalar or anything else shows its value only. */
 function Inspect({
   v,
   onCopy,
@@ -201,9 +212,7 @@ function Inspect({
   onEdit: () => void;
 }) {
   const [vals, setVals] = useState<Values>(null);
-  const plottable =
-    /^(Vector|Matrix|Array|StepRange|UnitRange|LinRange|StepRangeLen|AbstractRange)\b/.test(v.type) ||
-    /^(Vector|Matrix)\{/.test(v.type);
+  const plottable = ARRAY_TYPE.test(v.type) || SERIES_TYPE.test(v.type);
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the variable changes (its type and summary are the triggers)
   useEffect(() => {
     let live = true;
@@ -227,17 +236,24 @@ function Inspect({
           Copy value
         </Key>
       </div>
-      {vals?.kind === "vector" && (
-        <div className="iplot">
-          <Plot2D
-            series={[{ x: vals.values.map((_, i) => i + 1), y: vals.values, label: v.name }]}
-            axes={{ grid: true, xlabel: { text: "index" } }}
-          />
+      {(vals?.kind === "vector" || vals?.kind === "matrix") && (
+        <div className="ivalues">
+          <small>{arraySize(vals, v.type)}</small>
+          <ValuesTable vals={vals} label={`${v.name}: its values by index`} />
         </div>
       )}
-      {vals?.kind === "matrix" && (
-        <div className="iplot heat">
-          <Heatmap values={vals.rows} />
+      {vals?.kind === "series" && (
+        <div className="iplot">
+          <Plot2D
+            series={vals.channels.map((c) => ({ x: vals.t, y: c.values, label: c.label }))}
+            axes={{
+              grid: true,
+              xlabel: { text: "t" },
+              ...(new Set(vals.channels.map((c) => c.unit)).size === 1 && vals.channels[0].unit
+                ? { ylabel: { text: vals.channels[0].unit } }
+                : {}),
+            }}
+          />
         </div>
       )}
       <pre>{v.summary}</pre>

@@ -256,7 +256,8 @@ function figureCard(m: Made, c: BoardCard, pin: PinnedFigure): TomlTable {
   return out;
 }
 
-/** A variable card: its number as a parameter, its vector or matrix as a table and a view, else its words. */
+/** A variable card: its number as a parameter, its vector or matrix as a table and a view, a time series as its
+ *  signals over its own times and a time view, else its words. */
 function variableCard(m: Made, c: BoardCard, v: PinnedVariable): TomlTable {
   const out: TomlTable = { shown: v.time };
   const description = `${v.type}${c.pinned ? `, pinned to the run of ${v.time}` : ""}`;
@@ -264,6 +265,34 @@ function variableCard(m: Made, c: BoardCard, v: PinnedVariable): TomlTable {
   if (!vals || vals.kind === "scalar") {
     const p = vals ? { value: num(vals.value), type: "f64" as const } : { value: v.summary, type: "text" as const };
     m.parameters.push({ kind: "variable", name: v.name, ...p, path: `${c.id}.${slug(v.name)}`, description });
+    out.parameter = v.name;
+    return out;
+  }
+  if (vals.kind === "series" && vals.t.length && forward(vals.t)) {
+    const t = m.table(c.id, vals.t, false);
+    const ids = vals.channels.map(
+      (ch) =>
+        m.signal(
+          t,
+          c.id,
+          { name: ch.label, path: `${v.name}.${ch.label}`, description, ...(ch.unit ? { unit: ch.unit } : {}) },
+          ch.values.map((x) => [num(x)]),
+          ch.label,
+        ).id,
+    );
+    m.views.push({ name: v.name, mode: "time", signals: ids });
+    out.signals = ids;
+    return out;
+  }
+  if (vals.kind === "series") {
+    m.parameters.push({
+      kind: "variable",
+      name: v.name,
+      value: v.summary,
+      type: "text",
+      path: `${c.id}.${slug(v.name)}`,
+      description,
+    });
     out.parameter = v.name;
     return out;
   }

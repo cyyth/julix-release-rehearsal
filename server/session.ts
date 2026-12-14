@@ -29,6 +29,7 @@ import {
   type Output,
   type Paused,
   type Run,
+  type SeriesChannel,
   type ServerEvent,
   type SessionState,
   type Values,
@@ -36,6 +37,31 @@ import {
 } from "../shared/types.ts";
 
 const PACKAGE_KINDS = usedKinds();
+
+/** What values.jl printed, read: s<scalar>, v<vector>, m<columns>;<rows>, or a time series as t<times> and, for each
+ *  channel, a line "<label>\t<unit>" and a line of its values; null for anything else (it printed nothing). */
+export function parseValues(text: string): Values | null {
+  const num = (x: string) => (x === "Inf" ? Infinity : x === "-Inf" ? -Infinity : Number(x)); // NaN reads as NaN
+  if (text.startsWith("s")) return { kind: "scalar", value: num(text.slice(1)) };
+  const list = (s: string | undefined) => (s ? s.split(",").map(num) : []);
+  if (text.startsWith("v")) return { kind: "vector", values: list(text.slice(1)) };
+  if (text.startsWith("t")) {
+    const [times, ...rest] = text.slice(1).split("\n");
+    const channels: SeriesChannel[] = [];
+    for (let i = 0; i + 1 < rest.length; i += 2) {
+      const [label, unit] = rest[i].split("\t");
+      channels.push({ label, ...(unit ? { unit } : {}), values: list(rest[i + 1]) });
+    }
+    return channels.length ? { kind: "series", t: list(times), channels } : null;
+  }
+  const m = /^m(\d+);(.*)$/s.exec(text);
+  if (!m) return null;
+  const cols = Number(m[1]),
+    all = m[2] ? m[2].split(",").map(num) : [],
+    rows: number[][] = [];
+  for (let i = 0; i < all.length; i += cols) rows.push(all.slice(i, i + cols));
+  return { kind: "matrix", rows };
+}
 
 /** A variable as another app takes it (Simplicial's live variables, paperboat/0 `Variable`): a matrix by its rows. */
 export type SharedVariable = {
@@ -550,22 +576,13 @@ export class JuliaSession {
     return this.variables.some((v) => v.name === name);
   } // only a name the session listed
 
-  /** A variable's numbers (the Workspace plot, the variable editor): a real scalar, vector (up to 100 000)
-   *  or matrix (up to 400 × 400); null for anything else. */
+  /** A variable's numbers (the Workspace panel, a Board's card, the variable editor): a real scalar, vector (up to
+   *  100 000) or matrix (up to 400 × 400), or one of JulixBase's time series (up to 100 000 times, 8 channels); null
+   *  for anything else. */
   async values(name: string): Promise<Values | null> {
     if (!this.known(name)) return null;
     const text = await this.quiet(julia("values", { VARIABLE: ref(name) }), "workspace", false).catch(() => "");
-    const num = (x: string) => (x === "Inf" ? Infinity : x === "-Inf" ? -Infinity : Number(x)); // NaN reads as NaN
-    if (text.startsWith("s")) return { kind: "scalar", value: num(text.slice(1)) };
-    if (text.startsWith("v"))
-      return { kind: "vector", values: text.length > 1 ? text.slice(1).split(",").map(num) : [] };
-    const m = /^m(\d+);(.*)$/s.exec(text);
-    if (!m) return null;
-    const cols = Number(m[1]),
-      all = m[2] ? m[2].split(",").map(num) : [],
-      rows: number[][] = [];
-    for (let i = 0; i < all.length; i += cols) rows.push(all.slice(i, i + cols));
-    return { kind: "matrix", rows };
+    return parseValues(text);
   }
 
   /** The session's variables another app can take (Julix's shared variables, read by Simplicial): a real number, a

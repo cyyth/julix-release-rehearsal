@@ -108,7 +108,7 @@ test(
   () =>
     withApp("pin", async (page, ws, call) => {
       await plotsAre(page, "Figure 1", 2, "the run's figure: two plots");
-      await cardOn(page, "θ").locator("svg polyline").waitFor();
+      await cardOn(page, "θ").locator("table.values-table").waitFor();
 
       // the figure's pin: the card keeps run r1, its copy beside the Board's file
       await (await key(page, "Figure 1", /^Pin Figure 1/)).click();
@@ -138,7 +138,11 @@ test(
       await page.waitForTimeout(600);
       await plotsAre(page, "Figure 1", 2, "pinned: still the run it keeps, after r1's figures were cleared");
       assert.match(await cardOn(page, "θ").locator("figcaption").innerText(), /Vector\{Float64\} · pinned/);
-      assert.equal(await cardOn(page, "θ").locator("svg polyline").count(), 1, "θ as its pinned run left it");
+      assert.deepEqual(
+        await cardOn(page, "θ").locator("table.values-table tbody td").allInnerTexts(),
+        ["1", "0.8", "0.3", "−0.2", "−0.6", "−0.7"],
+        "θ as its pinned run left it, its values",
+      );
       await shot(page, "run-again");
 
       // unpinned: the figure follows the script again (the new run's one plot), its copy gone
@@ -232,7 +236,7 @@ test(
   },
   () =>
     withApp("gone", async (page, ws, call) => {
-      await cardOn(page, "θ").locator("svg polyline").waitFor();
+      await cardOn(page, "θ").locator("table.values-table").waitFor();
       // cleared: the card stays, greyed, saying why; nothing to pin
       await variablesSay(page, []);
       const gone = cardOn(page, "θ").locator(".instrument.board-gone");
@@ -242,7 +246,7 @@ test(
       assert.equal(await (await key(page, "θ", /Nothing to pin/)).isDisabled(), true);
       // made again: filled
       await variablesSay(page, [THETA]);
-      await cardOn(page, "θ").locator("svg polyline").waitFor();
+      await cardOn(page, "θ").locator("table.values-table").waitFor();
       assert.equal(await cardOn(page, "θ").locator(".board-gone").count(), 0, "no longer greyed");
 
       // the run's figures cleared: the figure's card greyed, saying why; plotted again, filled

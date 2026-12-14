@@ -126,7 +126,15 @@ test("the Board key: the Board used last in place of the script, the Figure pane
     );
     for (const name of ["Figure 1", "c", "energy", "θ"]) await cardOn(page, name).waitFor();
     await cardOn(page, "c").getByText("0.1", { exact: true }).waitFor();
-    await cardOn(page, "θ").locator("svg polyline").waitFor(); // a vector, as a small plot
+    // a vector is a vector, not a graph: a table of its values by index, with its size and element type
+    const theta = cardOn(page, "θ");
+    await theta.locator("table.values-table").waitFor();
+    assert.deepEqual(await theta.locator("table.values-table thead th").allInnerTexts(), ["index", "value"]);
+    await theta
+      .getByText(/^\d+-element Float64$/)
+      .first()
+      .waitFor();
+    assert.equal(await theta.locator("svg polyline").count(), 0, "θ is no line plot");
     await cardOn(page, "Figure 1").locator("img").waitFor();
     for (const side of ["Files", "Workspace"]) {
       const slim = boardLayer(page).locator(`.panel[aria-label="${side}"]`);

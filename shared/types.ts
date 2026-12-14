@@ -68,11 +68,16 @@ export type Run = {
 /** A variable of the session, as the Workspace panel lists it. */
 export type Variable = { name: string; type: string; summary: string; size?: number };
 
-/** A numeric variable's values, for its plot in the Workspace panel. */
+/** A numeric variable's values, for the Workspace panel and a Board's card: a number, a vector or a matrix (shown as
+ *  their values, never as a graph), or a time series (JulixBase's `Series`, `ResultSeries` or `SystemRun`: times and
+ *  one or more channels of values at those times, shown as a graph). */
 export type Values =
   | { kind: "scalar"; value: number }
   | { kind: "vector"; values: number[] }
-  | { kind: "matrix"; rows: number[][] };
+  | { kind: "matrix"; rows: number[][] }
+  | { kind: "series"; t: number[]; channels: SeriesChannel[] };
+/** One channel of a time series: its name, its unit (when it has one), a value at each time. */
+export type SeriesChannel = { label: string; unit?: string; values: number[] };
 
 /** A breakpoint in a file (paperboat docs/runtime.md "Debugging"): a line, and Julia code that must be true. */
 export type Breakpoint = { line: number; condition?: string; enabled?: boolean };

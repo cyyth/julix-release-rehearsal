@@ -214,8 +214,16 @@ test("a figure card follows its script's latest run; a variable shows by what it
   );
   assert.match((figureOf({ ...card, script: "c.jl" }, figures) as { why: string }).why, /No figures from c\.jl now/);
   assert.equal(showOf(v("x"), "scalar"), "number");
-  assert.equal(showOf(v("x"), "vector"), "plot");
+  // a vector or a matrix is its values, never a graph, even when its file says plot (a vector holds no times); only a
+  // time series is a graph
+  assert.equal(showOf(v("x"), "vector"), "table");
   assert.equal(showOf(v("x"), "matrix"), "table");
+  assert.equal(showOf(v("x", { show: "plot" }), "vector"), "table");
+  assert.equal(showOf(v("x", { show: "plot" }), "matrix"), "table");
+  assert.equal(showOf(v("x"), "series"), "plot");
+  assert.equal(showOf(v("x", { show: "table" }), "series"), "plot");
+  assert.equal(showOf(v("x", { show: "number" }), "vector"), "number");
+  assert.equal(showOf(v("x", { show: "number" }), "series"), "number");
   assert.equal(showOf(v("x"), undefined), "number");
   assert.equal(showOf(v("x", { show: "table" }), "vector"), "table");
 });

@@ -386,7 +386,54 @@ body {
 
 /* dialogs */
 
-/* the inspector's plot: the selected vector (Plot2D) or matrix (Heatmap) */
+/* a vector's or a matrix's values by index (ValuesTable.tsx): mono, right-aligned, the indices muted; the Workspace
+   panel's open variable has it in a sunken box that scrolls, a Board's card on its screen */
+.values-table {
+  border-collapse: collapse;
+  font: var(--size-meta) / 1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.values-table th,
+.values-table td {
+  padding: 0 0 0 14px;
+  text-align: right;
+  white-space: nowrap;
+  font-weight: normal;
+}
+.values-table th {
+  color: var(--text-muted);
+}
+.values-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-sunken);
+}
+.values-table :is(th, td):first-child {
+  padding-left: 0;
+}
+.values-table .more {
+  color: var(--text-muted);
+  text-align: center;
+}
+.ivalues {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ivalues small {
+  font: var(--size-2xs) var(--font-mono);
+  color: var(--text-muted);
+}
+.ivalues .values-table {
+  display: block;
+  max-height: 180px;
+  overflow: auto;
+  padding: 0 10px 6px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+/* the inspector's plot: a time series (Plot2D) over its times */
 .iplot {
   position: relative;
   height: 150px;
@@ -394,9 +441,6 @@ body {
   overflow: hidden;
   background: var(--surface-raised);
   border: 1px solid var(--line);
-}
-.iplot.heat {
-  background: var(--surface-screen);
 }
 .iplot .pb-plot2d {
   height: 100%;
@@ -904,6 +948,20 @@ button.drow.on {
   place-items: normal;
   padding: 0;
   overflow: hidden;
+}
+/* a vector's or a matrix's card: its values by index on the screen, scrolling inside the card */
+.board-view .instrument.board-array > .screen {
+  overflow: auto;
+  padding: 6px 12px;
+}
+.board-view .instrument.board-array .values-table {
+  color: var(--text-on-screen);
+}
+.board-view .instrument.board-array .values-table :is(th, .more) {
+  color: var(--text-on-screen-muted);
+}
+.board-view .instrument.board-array .values-table thead th {
+  background: var(--surface-screen);
 }
 /* a figure's card: the figure on its own paper, as in the Figure pane */
 .board-view .instrument.board-figure > .screen {

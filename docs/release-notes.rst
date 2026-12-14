@@ -14,6 +14,9 @@ Not released yet.
   choose a figure, and **Ctrl Alt F** brings it back. :kbd:`Alt B` (or **View › Board**) shows the Board view; drag a
   figure to a Board to put it there, pin what stays in place, and split a Board's page. **Save board as .pbr** writes
   the Board as a results ``.pbr``. Every change you make to a Board is kept, and a Board you removed stays removed.
+- **A vector is shown as a vector** (julix#224): on the Board and in the Workspace panel a Vector, a range or a matrix
+  is a table of its values by index, with its size and element type, not a line plot; a JulixBase time series is the
+  graph. The top bar's keys are one height, and the page no longer scrolls in Board view.
 - **Read-only files take Vim and Helix keys** (julix#241): with a file open read-only, the keys of the Vim and Helix
   editing modes move and select; they don't change the text.
 - **The kit is pinned** (julix#252): a split file name keeps its whole name as its label.

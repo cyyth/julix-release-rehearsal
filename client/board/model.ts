@@ -167,12 +167,18 @@ export function figureOf(c: BoardCard, figures: readonly Figure[]): { figure: Fi
   return figure ? { figure } : { why: `The latest run of ${c.script} made no figure ${c.figure}` };
 }
 
-/** How a variable card shows its value when its file doesn't say: a number as a number, a vector as a small plot, a
- *  matrix as a small table. */
-export function showOf(c: BoardCard, kind: "scalar" | "vector" | "matrix" | undefined): "number" | "table" | "plot" {
-  if (c.show) return c.show;
-  return kind === "vector" ? "plot" : kind === "matrix" ? "table" : "number";
+/** How a variable card shows its value: a number as a number, a vector or a matrix as a table of its values (never as
+ *  a graph, whatever its file says: a vector holds no times), a time series as a graph. `show` in the file picks
+ *  between those a value can take: a number or a table for a vector or a matrix, a number or a graph for a series. */
+export function showOf(c: BoardCard, kind: Values["kind"] | undefined): "number" | "table" | "plot" {
+  const fit = kind === "series" ? "plot" : kind === "vector" || kind === "matrix" ? "table" : "number";
+  return c.show === "number" || c.show === fit ? c.show : fit;
 }
+
+/** A variable's type that holds an array of numbers (a vector, a range, a matrix), shown as its values. */
+export const ARRAY_TYPE = /^(Vector|Matrix|Array|StepRange|UnitRange|LinRange|StepRangeLen|AbstractRange)\b/;
+/** A variable's type that may be one of JulixBase's time series (the session says, by its module), shown as a graph. */
+export const SERIES_TYPE = /^(JulixBase\.)?(Series|ResultSeries|SystemRun)$/;
 
 /** What is dragged out of the Workspace panel to a Board: a variable by its row, a whole figure by its card. */
 export type Dragged =
@@ -184,10 +190,11 @@ export const DRAG_TYPE = "application/x-julix-card";
 /** A dragged thing's name, as its card will be called. */
 export const draggedName = (d: Dragged) => (d.kind === "variable" ? d.name : `Figure ${d.figure}`);
 
-/** The size a dropped card takes: a figure L; a vector, range, matrix or array M (a small plot or table); else S. */
+/** The size a dropped card takes: a figure L; a vector, range, matrix or array M (a small table), a time series M (a
+ *  small graph); else S. */
 export function dropSize(d: Dragged): BoardSize {
   if (d.kind === "figure") return "L";
-  return /^(Vector|Matrix|Array|StepRange|UnitRange|LinRange|StepRangeLen|AbstractRange)\b/.test(d.type) ? "M" : "S";
+  return ARRAY_TYPE.test(d.type) || SERIES_TYPE.test(d.type) ? "M" : "S";
 }
 
 /** The card of Board `b` that shows what is dragged already, if any: a live variable card of that name, a figure card of

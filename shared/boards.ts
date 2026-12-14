@@ -235,8 +235,20 @@ export function readPinned(v: unknown): Pinned {
           (values.kind === "vector" && Array.isArray(values.values) && values.values.every(isNumber)) ||
           (values.kind === "matrix" &&
             Array.isArray(values.rows) &&
-            values.rows.every((r) => Array.isArray(r) && r.every(isNumber))));
-      if (!ok) return fail(`${where}: values must be a number, a vector or a matrix`);
+            values.rows.every((r) => Array.isArray(r) && r.every(isNumber))) ||
+          (values.kind === "series" &&
+            Array.isArray(values.t) &&
+            values.t.every(isNumber) &&
+            Array.isArray(values.channels) &&
+            values.channels.every(
+              (ch) =>
+                isObject(ch) &&
+                typeof ch.label === "string" &&
+                (ch.unit === undefined || typeof ch.unit === "string") &&
+                Array.isArray(ch.values) &&
+                ch.values.every(isNumber),
+            )));
+      if (!ok) return fail(`${where}: values must be a number, a vector, a matrix or a time series`);
     }
     return {
       kind: "variable",

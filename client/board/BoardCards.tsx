@@ -1,6 +1,7 @@
 // What a Board's card shows, in the kit's Instrument frame (@paperboatlab/ui/plot): a figure as the Figure pane draws
-// it, on its own paper, or one plot of it (a plot card, after a split); a variable as a number, a small table or a
-// small plot, by what it holds (or as its file says). A live card follows each run; a pinned one shows the copy of its
+// it, on its own paper, or one plot of it (a plot card, after a split); a variable by what it holds: a number as a
+// number, a vector or a matrix as a table of its values with its size and element type, a time series (JulixBase's)
+// as a small graph over its times. A live card follows each run; a pinned one shows the copy of its
 // run kept beside the Board, its caption saying which run (the pin and its time). A card with nothing to show keeps
 // its frame, greyed and dashed, saying why (its variable or figure gone, its copy missing), and fills again when it
 // comes back.
@@ -10,6 +11,7 @@ import { DisplayInstrument, GraphInstrument, Instrument, TexText } from "@paperb
 import { baseName } from "@paperboatlab/ui/workspace";
 import { type ReactNode, Suspense, lazy, memo, useCallback, useEffect, useState } from "react";
 import { api, type Figure, type Values, type Variable } from "../api.ts";
+import { arraySize, ValuesTable } from "../ValuesTable.tsx";
 import type { BoardCard, Pinned, PinnedFigure } from "../../shared/boards.ts";
 import type { FigureSource } from "./BoardFigure.tsx";
 import { cardName, figureOf, pinFits, pinGone, plotOf, runTime, showOf } from "./model.ts";
@@ -127,16 +129,8 @@ function useValues(v: Variable | undefined): Values | null | undefined {
   return vals;
 }
 
-/** A matrix as the kit's Display reads one: "R × C matrix: a, b, …; c, d, …; …" (its top-left corner). */
-function matrixText(rows: number[][], n = 8): string {
-  const num = (x: number) => String(+x.toFixed(4));
-  const cols = rows[0]?.length ?? 0;
-  const lines = rows.slice(0, n).map((r) => [...r.slice(0, n).map(num), ...(cols > n ? ["…"] : [])].join(", "));
-  return `${rows.length} × ${cols} matrix: ${[...lines, ...(rows.length > n ? ["…"] : [])].join("; ")}`;
-}
-
-/** A variable card: its latest value (live) or the one its run left (pinned), as a number, a small table or a small
- *  plot. */
+/** A variable card: its latest value (live) or the one its run left (pinned): a number, a vector's or a matrix's
+ *  values (never a graph: a vector holds no times), or a time series as a small graph. */
 export const VariableFace = memo(function VariableFace({
   card,
   variable: now,
@@ -167,32 +161,37 @@ export const VariableFace = memo(function VariableFace({
   // the kit's variable faces take words only: the pin is said in them
   const detail = kept ? `${variable.type} · pinned ${runTime(kept.time)}` : variable.type;
   const show = showOf(card, vals?.kind);
-  if (show === "plot" && vals && vals.kind !== "scalar") {
-    const rows = vals.kind === "vector" ? [vals.values] : columns(vals.rows);
+  if (show === "plot" && vals?.kind === "series") {
+    const units = new Set(vals.channels.map((c) => c.unit));
     return (
       <GraphInstrument
         name={name}
         detail={detail}
-        channels={rows.slice(0, 8).map((values, i) => ({
+        unit={units.size === 1 ? vals.channels[0].unit : undefined}
+        channels={vals.channels.map((c, i) => ({
           id: `${name}${i}`,
-          label: rows.length > 1 ? `${name}[:, ${i + 1}]` : name,
-          buf: { times: values.map((_, j) => j + 1), values },
+          label: c.label,
+          unit: c.unit,
+          buf: { times: vals.t, values: c.values },
         }))}
       />
     );
   }
-  const latest =
-    !vals || show === "number"
-      ? vals?.kind === "scalar"
-        ? vals.value
-        : variable.summary
-      : vals.kind === "scalar"
-        ? vals.value
-        : vals.kind === "vector"
-          ? vals.values
-          : matrixText(vals.rows);
+  if (show === "table" && (vals?.kind === "vector" || vals?.kind === "matrix"))
+    return (
+      <Instrument
+        name={name}
+        detail={detail}
+        value={arraySize(vals, variable.type)}
+        className="display board-array"
+        label={`${name}: ${arraySize(vals, variable.type)}`}
+      >
+        <ValuesTable vals={vals} label={`${name}: its values by index`} rows={ROWS_BY_SIZE[place.size] ?? 50} />
+      </Instrument>
+    );
+  const latest = vals?.kind === "scalar" ? vals.value : variable.summary;
   return <DisplayInstrument name={name} detail={detail} latest={latest} size={place.size} />;
 });
 
-/** A matrix's columns, each one line of a plot. */
-const columns = (rows: number[][]): number[][] => (rows[0] ?? []).map((_, j) => rows.map((r) => r[j]));
+/** The most rows a card's table shows, by its size: it scrolls inside the card to them, then says how many more. */
+const ROWS_BY_SIZE: Record<string, number> = { compact: 50, normal: 100, large: 200, xlarge: 500 };
