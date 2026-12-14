@@ -34,4 +34,4 @@ Julix has no package manager of its own: **Kernel › Julia packages…** is gre
 ## If it doesn't work
 
 - *Julia's package manager stopped*: [what it means and what to do](../reference/messages.md#julix.msg.package-manager-stopped).
-- Installing, adding and removing packages: [Install a package](pb:paperboat/guides/install-a-package) in Paperboat's docs.
+- Installing, adding and removing packages: [Install a package](pb:paperboat/user/tasks#add-a-package) in Paperboat's docs.

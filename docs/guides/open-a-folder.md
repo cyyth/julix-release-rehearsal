@@ -15,4 +15,4 @@ The window switches to the folder, without a restart: **Files** lists it, its we
 - **Back to Start:** **File › Close folder**, or **Close** in the well's menu.
 - **In a terminal:** `paperboat app open julix ~/work`.
 
-The Start page, the File menu, the well and the pickers are the same in every Paperboat app; see [the File menu](pb:paperboat/reference/interface#the-file-menu) in Paperboat's docs.
+The Start page, the File menu, the well and the pickers are the same in every Paperboat app; see [the File menu](pb:paperboat/user/commands#in-every-app) in Paperboat's docs.

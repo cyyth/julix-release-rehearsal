@@ -4,7 +4,7 @@ What Julix takes from the other Paperboat apps and gives to them. Each app's own
 
 ## Any app's files
 
-A file another app opens, such as a `.mo`, a `.psf` or a `.md`, opens in that app when you open it from **Files**: this window turns into the other app (a morph), or a new window opens, as **Settings › General › Open other apps' files** says. What you typed in the script is saved first. `Alt A` (**View › Switch app…**) goes to the other apps working on the same folder or hub, and `Alt Left` back to the app a morph came from. See [apps and sessions](pb:paperboat/concepts/apps-and-sessions) in Paperboat's docs.
+A file another app opens, such as a `.mo`, a `.psf` or a `.md`, opens in that app when you open it from **Files**: this window turns into the other app (a morph), or a new window opens, as **Settings › General › Open other apps' files** says. What you typed in the script is saved first. `Alt A` (**View › Switch app…**) goes to the other apps working on the same folder or hub, and `Alt Left` back to the app a morph came from. See [apps and sessions](pb:paperboat/technical/architecture#app-sessions) in Paperboat's docs.
 
 ## Malachite
 
@@ -18,4 +18,4 @@ A file another app opens, such as a `.mo`, a `.psf` or a `.md`, opens in that ap
 
 ## Articula
 
-**A linear model in, a gain out.** Articula's **Export › Linear model** writes a model's A, B, C and D at an operating point as a Julia file, `<model folder>/out/<model>-lin.jl`: `include` it in a Julix script and design a controller from the matrices. Write the gain you find, `K`, to a `.toml` file (with Julia's `TOML`), and Articula's **Import › Linear model** adds it to the model as a block. See [Export a linear model](pb:articula/guides/export-a-linear-model) in Articula's docs.
+**A linear model in, a gain out.** Articula's **Export › Linear model** writes a model's A, B, C and D at an operating point as a Julia file, `<model folder>/out/<model>-lin.jl`: `include` it in a Julix script and design a controller from the matrices. Write the gain you find, `K`, to a `.toml` file (with Julia's `TOML`), and Articula's **Import › Linear model** adds it to the model as a block. See [Export a linear model](pb:articula/export#export) in Articula's docs.

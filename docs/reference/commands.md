@@ -24,4 +24,4 @@ The commands of Julix's menus and of the command search, `Ctrl K`, and the `pape
 | `paperboat example open <example>` | Opens an example where it is. |
 | `paperboat example copy <example> --to <folder>` | Copies an example into a folder of yours. |
 
-Every `paperboat` command is in [the command line reference](pb:paperboat/reference/command-line) in Paperboat's docs.
+Every `paperboat` command is in [the command line reference](pb:paperboat/user/terminal) in Paperboat's docs.

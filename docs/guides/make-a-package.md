@@ -16,7 +16,7 @@ A notification says it was made and installed, for example *mytools 0.1.0 made �
 - The files are copied, never moved. Folders are left out: choose the files in them.
 - **In a hub** it goes into the hub's `packages/<name>`, and travels with the hub; otherwise into a folder you pick.
 
-The dialog, its notifications and **Save as .pbpkg…** are the same in every Paperboat app; see [Make a package](pb:paperboat/guides/make-a-package) in Paperboat's docs.
+The dialog, its notifications and **Save as .pbpkg…** are the same in every Paperboat app; see [Make a package](pb:paperboat/user/tasks#make-a-package-from-your-own-files) in Paperboat's docs.
 
 ## If it doesn't work
 

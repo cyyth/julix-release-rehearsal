@@ -102,7 +102,7 @@ The session, at the right: its head names the runtime, `julia 1.11.9`. Three tab
 
 ## Search (Ctrl K)
 
-`Ctrl K` searches the folder's files, the session's variables, the figures and every command, and runs the one you choose. Its scopes are **All**, **Files**, **Variables**, **Figures**, **Commands** and **Help**. The examples are here as **Open example:** commands. See [Commands](commands.md), and the shared [search](pb:paperboat/reference/interface#search).
+`Ctrl K` searches the folder's files, the session's variables, the figures and every command, and runs the one you choose. Its scopes are **All**, **Files**, **Variables**, **Figures**, **Commands** and **Help**. The examples are here as **Open example:** commands. See [Commands](commands.md), and the shared [search](pb:paperboat/user/commands).
 
 ## Settings
 

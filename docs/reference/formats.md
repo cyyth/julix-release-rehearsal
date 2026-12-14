@@ -11,5 +11,5 @@ The files Julix reads and writes.
   - `trash/`: what went to the trash, kept 30 days.
 
   In a hub, the trash is the hub's, in `.malachite/trash/`. An example's figures are kept outside it, in a temporary folder.
-- **`.pbpkg`**: A package in one file, from **Save as .pbpkg…** after **Make a package from these…**: [the .pbpkg format](pb:paperboat/reference/formats#pbpkg).
+- **`.pbpkg`**: A package in one file, from **Save as .pbpkg…** after **Make a package from these…**: [the .pbpkg format](pb:paperboat/technical/packages#making-a-package-package-new-and-package-pack).
 - **`settings.json` and `recent.json`**: Every app's settings and recent list, in Paperboat's folder: [settings.json and recent.json](pb:paperboat/reference/formats#settings-json).
