@@ -13,13 +13,16 @@ export const SHOWS = ["number", "table", "plot"] as const;
 export type BoardShow = (typeof SHOWS)[number];
 
 /** One card of a Board. A figure or plot card follows figure `figure` of `script`'s latest run (a plot card: its plot
- *  `plot`, after a split); a variable card follows the variable `name`. `pinned`: the run it keeps (absent: live). */
+ *  `plot`, after a split); a variable card follows the variable `name`. `pinned`: the run it keeps (absent: live).
+ *  `run`: a figure of the Console, which no script runs again, keeps the run it was dropped from (its id: a run's
+ *  figures are told by it, never by their name, which every run's first figure shares). */
 export type BoardCard = {
   id: string;
   kind: BoardKind;
   script?: string;
   figure?: number;
   plot?: number;
+  run?: string;
   name?: string;
   show?: BoardShow;
   size: BoardSize;
@@ -105,6 +108,11 @@ function readCard(v: unknown, n: number): BoardCard {
     card.script = text(v, "script", where, true);
     card.figure = whole(v, "figure", where, 1);
     if (card.figure === undefined) return fail(`${where}: figure is missing`);
+    const run = text(v, "run", where);
+    if (run !== undefined) {
+      if (!/^[\w-]+$/.test(run)) return fail(`${where}: run must be a run's id`);
+      card.run = run;
+    }
     if (kind === "plot") {
       card.plot = whole(v, "plot", where, 1);
       if (card.plot === undefined) return fail(`${where}: plot is missing`);

@@ -55,6 +55,7 @@ export function figureSource(
 /** A figure or plot card. `plots`: the plots' titles of each figure read so far, by its key (`figureSource`). */
 export const FigureFace = memo(function FigureFace({
   card,
+  shownName,
   figures,
   pin,
   file,
@@ -62,6 +63,8 @@ export const FigureFace = memo(function FigureFace({
   onPlots,
 }: {
   card: BoardCard;
+  /** The card's name as the Board shows it (told apart from a card of the same name). */
+  shownName: string;
   figures: Figure[];
   pin: Pinned | null | undefined;
   file: string;
@@ -75,7 +78,7 @@ export const FigureFace = memo(function FigureFace({
   const script = baseName(card.script ?? "");
   const isPlot = card.kind === "plot";
   const title = isPlot && titles?.[(card.plot ?? 1) - 1];
-  const name = title ? <TexText text={title} /> : cardName(card);
+  const name = title ? <TexText text={title} /> : shownName;
   const detail = isPlot ? plotOf(card, titles?.length) : script;
   const pinned = !!card.pinned;
   if (!at) return <Instrument name={name} detail={detail} value={<RunTime time={card.pinned ?? ""} pinned />} />;
@@ -92,7 +95,7 @@ export const FigureFace = memo(function FigureFace({
         }
       />
     );
-  const label = `${title || cardName(card)} of ${script}`;
+  const label = `${title || shownName} of ${script}`;
   return (
     <Instrument
       name={name}

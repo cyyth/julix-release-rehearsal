@@ -240,6 +240,82 @@ test(
     }),
 );
 
+/** A folder whose Figures tab has six cards, newest run first: b.jl's Figure 1, two Console runs' Figure 1, a.jl's
+ *  latest Figure 1, then a.jl's older run's Figure 1 and Figure 2; and a Board with a.jl's Figure 1 on it already. */
+function same(tmp: string) {
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  fs.writeFileSync(path.join(ws, "a.jl"), "x = 1\ny = 2\n");
+  fs.writeFileSync(path.join(ws, "b.jl"), "x = 1\n");
+  seedFigures(ws, "r1", 2, "a.jl");
+  seedFigures(ws, "r2", 1, "a.jl");
+  seedFigures(ws, "r3", 1, "console");
+  seedFigures(ws, "r4", 1, "console");
+  seedFigures(ws, "r5", 1, "b.jl");
+  seedBoard(ws, "compare-damping", {
+    name: "Compare damping",
+    columns: 6,
+    cards: [figure("f1", "a.jl", 1, { size: "M" })],
+  });
+  return ws;
+}
+
+test(
+  "julix#271: a figure dropped always lands, whatever the Board holds: the same name, the same figure again, another script, another run; each told apart, each undone alone",
+  {
+    skip,
+    timeout: 180_000,
+  },
+  () =>
+    withApp(
+      "same",
+      async (page, ws) => {
+        await figuresTab(page).click();
+        const cards = workspace(page).locator(".frow");
+        await cards.nth(5).waitFor();
+        const dropped = async (i: number, count: number) => {
+          await out(page, cards.nth(i));
+          await letGoAt(page, await cell(page, 0, 0));
+          assert.equal(await onBoard(page), false, "back to the script");
+          return onDisk(ws, "compare-damping", (b) => b.cards.length === count, `${count} cards`);
+        };
+        // the same name as the card there: a.jl's Figure 1 of its latest run, again
+        let b = await dropped(3, 2);
+        await note(page, "Figure 1 added to Compare damping").waitFor();
+        // the same figure once more, and an older run's Figure 1 of the script
+        b = await dropped(3, 3);
+        b = await dropped(4, 4);
+        // another script's Figure 1, and two Console runs' Figure 1, one after another
+        b = await dropped(0, 5);
+        b = await dropped(1, 6);
+        b = await dropped(2, 7);
+        assert.equal(new Set(b.cards.map((c) => c.id)).size, 7, "every card has an id of its own");
+        const consoles = b.cards.filter((c) => c.script === "console");
+        assert.deepEqual(consoles.map((c) => c.run).sort(), ["r3", "r4"], "a Console figure keeps its run");
+        // the cards show apart on the Board
+        await page.keyboard.press("Alt+KeyB");
+        await page.waitForTimeout(GLIDE);
+        const names = await page.locator(".board-layer-board .board-cell figcaption b").allInnerTexts();
+        assert.equal(names.length, 7);
+        assert.equal(new Set(names).size, 7, `seven names, told apart: ${names.join(" | ")}`);
+        await page.keyboard.press("Alt+KeyB");
+        await page.waitForTimeout(GLIDE);
+        // Undo takes off the card just dropped, nothing else
+        await note(page, "Figure 1 added to Compare damping").getByRole("button", { name: "Undo" }).click();
+        const undone = await onDisk(ws, "compare-damping", (x) => x.cards.length === 6, "Undo");
+        assert.deepEqual(
+          undone.cards.map((c) => c.id).sort(),
+          b.cards
+            .map((c) => c.id)
+            .filter((id) => id !== b.cards.find((c) => c.run === "r3")?.id)
+            .sort(),
+          "only the last card came off",
+        );
+      },
+      same,
+    ),
+);
+
 test(
   "Boards by their tabs: passing over one shows it, a drop on it or its tab adds there; New board kept only on a drop",
   {

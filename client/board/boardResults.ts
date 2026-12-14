@@ -20,7 +20,7 @@ import { FIGURE } from "../../shared/types.ts";
 import { plotsOf } from "../figure/layout.ts";
 import { type SceneAxis2D, unpackScene } from "../figure/scene.ts";
 import { toNumber, toNumbers } from "../../shared/numbers.ts";
-import { cardName, kitCards, layoutOf } from "./model.ts";
+import { CONSOLE, cardName, kitCards, layoutOf } from "./model.ts";
 
 /** What a card shows when the Board is saved: its run's figure or variable (live, or the copy a pinned card keeps, in
  *  the shape a pin keeps it), or why it shows nothing. */
@@ -428,7 +428,10 @@ export async function boardOfPbr(bytes: Uint8Array): Promise<Board | null> {
     return readBoard({
       name: plain.name,
       columns: plain.columns,
-      card: cards.map(({ pinned: _pinned, ...c }: Record<string, unknown>) => c),
+      // a Console figure keeps its run (`run` in the file is each card's, a script's card follows its script)
+      card: cards.map(({ pinned: _pinned, run, ...c }: Record<string, unknown>) =>
+        c.script === CONSOLE && run ? { ...c, run } : c,
+      ),
     });
   } catch {
     return null;

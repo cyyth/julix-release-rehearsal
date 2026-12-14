@@ -421,7 +421,7 @@ test("a run's time in a card's caption: the time today, the day before it otherw
   assert.equal(runTime("", now), "");
 });
 
-test("what a drop would add again: the live card of that variable, or of that script's figure", () => {
+test("what a drop would add again: the live card of that variable (a figure always makes a card of its own)", () => {
   const b: Board = {
     name: "B",
     columns: 6,
@@ -434,7 +434,91 @@ test("what a drop would add again: the live card of that variable, or of that sc
   };
   assert.equal(cardFor(b, { kind: "variable", name: "θ", type: "Vector{Float64}" })?.id, "a");
   assert.equal(cardFor(b, { kind: "variable", name: "c", type: "Float64" }), undefined, "a pinned card keeps a run");
-  assert.equal(cardFor(b, { kind: "figure", script: "a.jl", figure: 1 })?.id, "f");
-  assert.equal(cardFor(b, { kind: "figure", script: "a.jl", figure: 2 }), undefined, "a plot of it isn't the figure");
-  assert.equal(cardFor(b, { kind: "figure", script: "b.jl", figure: 1 }), undefined);
+  // a figure is told by its run, not by its name: a drop is never refused for a card with the same name (julix#271)
+  assert.equal(cardFor(b, { kind: "figure", script: "a.jl", figure: 1, run: "r1" }), undefined);
+  assert.equal(cardFor(b, { kind: "figure", script: "a.jl", figure: 2, run: "r1" }), undefined);
+  assert.equal(cardFor(b, { kind: "figure", script: "b.jl", figure: 1, run: "r1" }), undefined);
+});
+
+// ---- julix#271: a figure dropped always lands; figures are told apart by their run, never by their name ----
+
+const fig = (run: string, n: number, source: string, time = ""): Figure => ({
+  run,
+  n,
+  source,
+  mime: "image/svg+xml",
+  kind: "file",
+  time,
+});
+const drop = (b: Board, d: Parameters<typeof cardOf>[0]) => {
+  const card = cardOf(d, b);
+  return { board: withDropped(b, card), card };
+};
+
+test("a figure dropped twice, or one with the name of a card there, makes a card each time, each with its own id", () => {
+  let b: Board = { name: "B", columns: 6, cards: [] };
+  const ids: string[] = [];
+  for (const d of [
+    { kind: "figure", script: "a.jl", figure: 1, run: "r2" },
+    { kind: "figure", script: "a.jl", figure: 1, run: "r2" }, // the same figure again
+    { kind: "figure", script: "a.jl", figure: 1, run: "r1" }, // the same name from an older run
+    { kind: "figure", script: "b.jl", figure: 1, run: "r3" }, // the same name from another script
+    { kind: "figure", script: "sub/a.jl", figure: 1, run: "r4" }, // the same file name in another folder
+  ] as const) {
+    const r = drop(b, d);
+    assert.equal(r.board.cards.length, b.cards.length + 1, `${JSON.stringify(d)} lands`);
+    ids.push(r.card.id);
+    b = r.board;
+  }
+  assert.equal(new Set(ids).size, 5, "no two cards share an id");
+  assert.equal(new Set(b.cards.map((c) => c.id)).size, 5);
+});
+
+test("a figure of the Console is told by its run: each run's Figure 1 keeps its own figure", () => {
+  const figures = [fig("r4", 1, "console"), fig("r3", 1, "console"), fig("r2", 1, "a.jl")];
+  const one = cardOf({ kind: "figure", script: "console", figure: 1, run: "r3" }, { name: "B", columns: 6, cards: [] });
+  assert.equal(one.run, "r3");
+  assert.deepEqual(figureOf(one, figures), { figure: figures[1] }, "not the newest Console run's Figure 1");
+  const gone = figureOf({ ...one, run: "r0" }, figures) as { why: string };
+  assert.match(gone.why, /Figure 1 of that run of console is cleared/);
+  // a script's figure follows its latest run, and holds no run
+  const live = cardOf({ kind: "figure", script: "a.jl", figure: 1, run: "r2" }, { name: "B", columns: 6, cards: [] });
+  assert.equal(live.run, undefined);
+  assert.deepEqual(figureOf(live, figures), { figure: figures[2] });
+  // a split keeps it
+  const board: Board = { name: "B", columns: 6, cards: [{ ...one, id: "c1" }] };
+  assert.equal(withSplit(board, "c1", 2).plots[1].run, "r3");
+});
+
+test("cards that share a name show apart: the script, else the run's order, the oldest card keeping the plain name", () => {
+  const f = (id: string, script: string, n = 1, more: Partial<BoardCard> = {}): BoardCard => ({
+    id,
+    kind: "figure",
+    script,
+    figure: n,
+    size: "L",
+    ...more,
+  });
+  const names = (cards: BoardCard[]) => Object.values(kitCards({ name: "B", columns: 6, cards })).map((c) => c.name);
+  assert.deepEqual(names([f("a", "a.jl", 1), f("b", "b.jl", 1)]), ["Figure 1 · a.jl", "Figure 1 · b.jl"]);
+  assert.deepEqual(names([f("a", "a.jl", 1), f("b", "a.jl", 2)]), ["Figure 1", "Figure 2"], "no clash, no suffix");
+  // the same script twice: a number, counted from the end of the file (a drop goes first), so a drop renames no other
+  assert.deepEqual(names([f("c", "a.jl"), f("b", "a.jl"), f("a", "a.jl")]), [
+    "Figure 1 (3)",
+    "Figure 1 (2)",
+    "Figure 1",
+  ]);
+  assert.deepEqual(names([f("c", "a.jl"), f("b", "a.jl"), f("x", "b.jl")]), [
+    "Figure 1 · a.jl (2)",
+    "Figure 1 · a.jl",
+    "Figure 1 · b.jl",
+  ]);
+  const two = kitCards({
+    name: "B",
+    columns: 6,
+    cards: [f("a", "console", 1, { run: "r1" }), f("b", "console", 1, { run: "r2" })],
+  });
+  assert.notEqual(two.a.name, two.b.name);
+  // a variable and a figure never clash
+  assert.deepEqual(names([v("θ"), v("c")]), ["θ", "c"]);
 });

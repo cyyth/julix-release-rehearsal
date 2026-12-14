@@ -761,10 +761,10 @@ export const MESSAGES = msg([
     level: "done",
     from: "page",
     title: "{card} is on {board} already",
-    params: { card: "the card's name (a variable, or Figure n)", board: "the Board's name" },
+    params: { card: "the variable's name", board: "the Board's name" },
     meaning:
-      "A variable or a figure dragged to a Board that has its card already: no second card is added. Show goes to the card there.",
-    fix: "Nothing to do. To have it twice, split a figure, or pin one card and drop it again.",
+      "A variable dragged to a Board that has its live card already: no second card is added. Show goes to the card there. A figure always makes a card of its own, even one with the name of a card there.",
+    fix: "Nothing to do. To have a variable twice, pin one card and drop it again.",
   },
   {
     id: "julix.msg.results-file",

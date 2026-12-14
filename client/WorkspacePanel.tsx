@@ -176,7 +176,9 @@ export function WorkspacePanel({
                   onClick={() => onShow({ run, n: f.n })}
                   title={onDragOut ? "Show it; drag it to a Board" : undefined}
                   draggable={!!onDragOut}
-                  onDragStart={onDragOut && ((e) => onDragOut({ kind: "figure", script: f.source, figure: f.n }, e))}
+                  onDragStart={
+                    onDragOut && ((e) => onDragOut({ kind: "figure", script: f.source, figure: f.n, run }, e))
+                  }
                 >
                   {f.mime !== FIGURE ? (
                     <span className="fth">

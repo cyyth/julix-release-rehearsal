@@ -423,5 +423,26 @@ test("a results file saved from a Board reads as that Board again (Open in Board
     BOARD.cards.map((c) => [c.id, c.kind, c.name ?? c.figure, c.size, c.at, undefined]),
     "each card as it was, following its script again (the pin's run isn't in the file)",
   );
+  assert.ok(
+    back.cards.every((c) => c.run === undefined),
+    "a script's figure follows the script, whatever run it was saved from",
+  );
   assert.equal(await boardOfPbr(new TextEncoder().encode("not a zip")), null);
+});
+
+test("a Console figure's card keeps its run in the results file, and reads back with it (julix#271)", async () => {
+  const board: Board = {
+    name: "Console",
+    columns: 6,
+    cards: [{ id: "c1", kind: "figure", script: "console", figure: 1, run: "r1", size: "L" }],
+  };
+  const back = await boardOfPbr(
+    await boardPbr({
+      ...INPUT,
+      board,
+      sources: undefined,
+      shown: { c1: fig(1, scene("lines"), { source: "console" }) },
+    }),
+  );
+  assert.deepEqual(back?.cards, board.cards);
 });

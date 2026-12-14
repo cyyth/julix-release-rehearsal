@@ -35,11 +35,39 @@ export function cardName(c: BoardCard): string {
   return c.kind === "plot" ? `Figure ${c.figure} · plot ${c.plot}` : `Figure ${c.figure}`;
 }
 
-/** The kit's cards: each in the order the file lists it, named, every one resizable (its corner, in Arrange). */
+const fileName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+
+/** Each card's name as the Board shows it. Cards are told by their id and, for a figure, by its run, never by their
+ *  name, so several can share one ("Figure 1"): those that come from different scripts say which ("Figure 1 · a.jl"),
+ *  and what is still the same is numbered, counting from the end of the file, so the card first dropped keeps the
+ *  plain name and the next ones (a drop goes first in the file) never rename the cards there. */
+export function shownNames(b: Board): Map<string, string> {
+  const group = (names: Map<string, string>) => {
+    const by = new Map<string, BoardCard[]>();
+    for (const c of b.cards) by.set(names.get(c.id) as string, [...(by.get(names.get(c.id) as string) ?? []), c]);
+    return [...by.values()].filter((g) => g.length > 1);
+  };
+  const names = new Map(b.cards.map((c) => [c.id, cardName(c)]));
+  for (const g of group(names)) {
+    const scripts = new Set(g.map((c) => c.script));
+    if (scripts.size > 1) for (const c of g) names.set(c.id, `${names.get(c.id)} · ${fileName(c.script ?? "")}`);
+  }
+  for (const g of group(names)) {
+    const base = names.get(g[0].id) as string;
+    g.reverse().forEach((c, i) => {
+      if (i) names.set(c.id, `${base} (${i + 1})`);
+    });
+  }
+  return names;
+}
+
+/** The kit's cards: each in the order the file lists it, named (`shownNames`), every one resizable (its corner, in
+ *  Arrange). */
 export function kitCards(b: Board): Record<string, KitCard & { card: BoardCard }> {
   const out: Record<string, KitCard & { card: BoardCard }> = {};
+  const names = shownNames(b);
   b.cards.forEach((c, order) => {
-    out[c.id] = { card: c, name: cardName(c), size: KIT_SIZE[c.size], order, resizable: true };
+    out[c.id] = { card: c, name: names.get(c.id), size: KIT_SIZE[c.size], order, resizable: true };
   });
   return out;
 }
@@ -158,9 +186,14 @@ export function lastUsed(boards: readonly BoardFile[], last: string | null | und
 /** Where the browser keeps the Board used last in a folder. */
 export const lastKey = (root: string) => `julix.board:${root}`;
 
-/** What a figure or plot card shows: figure `figure` of its script's latest run that made figures, or why there is
- *  none. `figures` is the server's list, the newest run first. */
+/** What a figure or plot card shows: figure `figure` of its script's latest run that made figures (of its own run,
+ *  for a card that keeps one: a Console figure), or why there is none. `figures` is the server's list, the newest run
+ *  first. */
 export function figureOf(c: BoardCard, figures: readonly Figure[]): { figure: Figure } | { why: string } {
+  if (c.run) {
+    const figure = figures.find((f) => f.run === c.run && f.n === c.figure);
+    return figure ? { figure } : { why: `Figure ${c.figure} of that run of ${c.script} is cleared` };
+  }
   const mine = figures.filter((f) => f.source === c.script);
   if (!mine.length) return { why: `No figures from ${c.script} now: run it (F5), and the card fills again` };
   const run = mine[0].run;
@@ -185,7 +218,7 @@ export const SERIES_TYPE = /^(JulixBase\.)?(Series|ResultSeries|SystemRun)$/;
 /** What is dragged out of the Workspace panel to a Board: a variable by its row, a whole figure by its card. */
 export type Dragged =
   | { kind: "variable"; name: string; type: string }
-  | { kind: "figure"; script: string; figure: number };
+  | { kind: "figure"; script: string; figure: number; run?: string };
 /** The drag's own type in its `dataTransfer`: the Board takes a drag that has it (its data stays in the page). */
 export const DRAG_TYPE = "application/x-julix-card";
 
@@ -199,15 +232,16 @@ export function dropSize(d: Dragged): BoardSize {
   return ARRAY_TYPE.test(d.type) || SERIES_TYPE.test(d.type) ? "M" : "S";
 }
 
-/** The card of Board `b` that shows what is dragged already, if any: a live variable card of that name, a figure card of
- *  that script's figure. A drop doesn't add it again. */
+/** The card of Board `b` that shows what is dragged already, if any: a live variable card of that name (a drop doesn't
+ *  add it again). A figure never has one: it is told by its run, not by its name, so two with the name "Figure 1"
+ *  (another script's, another run's, the same one dropped again) each make a card (julix#271). */
 export function cardFor(b: Board, d: Dragged): BoardCard | undefined {
-  return b.cards.find((c) =>
-    d.kind === "variable"
-      ? c.kind === "variable" && c.name === d.name && !c.pinned
-      : c.kind === "figure" && c.script === d.script && c.figure === d.figure && !c.pinned,
-  );
+  if (d.kind !== "variable") return undefined;
+  return b.cards.find((c) => c.kind === "variable" && c.name === d.name && !c.pinned);
 }
+
+/** The source of a run made in the Console (server/runRoutes.ts). */
+export const CONSOLE = "console";
 
 /** A card id no card of the Board has: c1, c2, … */
 export function freshId(b: Board): string {
@@ -223,7 +257,15 @@ export function cardOf(d: Dragged, b: Board): BoardCard {
   const size = dropSize(d);
   return d.kind === "variable"
     ? { id, kind: "variable", name: d.name, size }
-    : { id, kind: "figure", script: d.script, figure: d.figure, size };
+    : {
+        id,
+        kind: "figure",
+        script: d.script,
+        figure: d.figure,
+        // the Console's figures aren't a script's runs again: each keeps the run it was dropped from
+        ...(d.script === CONSOLE && d.run ? { run: d.run } : {}),
+        size,
+      };
 }
 
 /** The Board with a dropped card: first in its file; at the cell it was let go on (the others making room, every
@@ -261,6 +303,7 @@ export function withSplit(b: Board, id: string, count: number): { board: Board; 
       kind: "plot",
       script: fig.script,
       figure: fig.figure,
+      ...(fig.run ? { run: fig.run } : {}),
       plot: p,
       size: fig.size,
       ...(fig.span ? { span: fig.span } : {}),

@@ -447,6 +447,7 @@ export const BoardView = memo(function BoardView({
           ) : (
             <FigureFace
               card={c.card}
+              shownName={c.name ?? c.card.id}
               figures={figures}
               pin={pins.of(c.card)}
               file={file}

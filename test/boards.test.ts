@@ -83,6 +83,18 @@ test("a Board written and read back is the Board: every field, quotes, accents, 
   assert.equal(writeBoard(readBoard(parseToml(text))), writeBoard(readBoard(parseToml(writeBoard(FULL)))));
 });
 
+test("a Console figure's card keeps its run in the file; a run that isn't an id is refused (julix#271)", () => {
+  const b: Board = {
+    name: "B",
+    columns: 6,
+    cards: [{ id: "c1", kind: "figure", script: "console", figure: 1, run: "r-3_a", size: "L" }],
+  };
+  const text = writeBoard(b);
+  assert.match(text, /script = "console"\nfigure = 1\nrun = "r-3_a"\n/);
+  assert.deepEqual(readBoard(parseToml(text)), b);
+  assert.throws(() => readBoard(parseToml(text.replace("r-3_a", "../x"))), /run must be a run's id/);
+});
+
 test("a lone surrogate (which TOML can't hold) is written as the replacement character", () => {
   const b: Board = { name: "a\ud800b", columns: 6, cards: [] };
   assert.equal(readBoard(parseToml(writeBoard(b))).name, "a\ufffdb");

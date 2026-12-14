@@ -315,6 +315,7 @@ function cardLines(c: BoardCard): string[] {
   if (c.script !== undefined) out.push(`script = ${quote(c.script)}`);
   if (c.figure !== undefined) out.push(`figure = ${c.figure}`);
   if (c.plot !== undefined) out.push(`plot = ${c.plot}`);
+  if (c.run !== undefined) out.push(`run = ${quote(c.run)}`);
   if (c.name !== undefined) out.push(`name = ${quote(c.name)}`);
   if (c.show !== undefined) out.push(`show = ${quote(c.show)}`);
   out.push(`size = ${quote(c.size)}`);
