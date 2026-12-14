@@ -4,7 +4,7 @@ import type { Example, RuntimeSession } from "@paperboatlab/ui";
 import { editorFromToml, type Session } from "@paperboatlab/ui/editor";
 import type { FileOpReason, FileOps, Stamp, TrashItem } from "@paperboatlab/ui/files";
 import { docsUrl } from "./help.ts";
-import type { Board, BoardFile, BoardList } from "../shared/boards.ts";
+import type { Board, BoardFile, BoardList, Pinned, PinnedFigure } from "../shared/boards.ts";
 import type {
   Breakpoint,
   Entry,
@@ -196,6 +196,15 @@ export const api = {
   /** A Board renamed, its file with it: the file it is in now. */
   renameBoard: (file: string, name: string) => call<BoardFile>("POST", `/api/boards/${q(file)}/rename`, { name }),
   removeBoard: (file: string) => call("DELETE", `/api/boards/${q(file)}`),
+  /** A pinned card's data, kept beside its Board's file (404 when it has none). */
+  pin: (file: string, id: string) => call<Pinned>("GET", `/api/boards/${q(file)}/pins/${q(id)}`),
+  /** A card's pinned data kept as it is given. */
+  keepPin: (file: string, id: string, pin: Pinned) =>
+    call<Pinned>("PUT", `/api/boards/${q(file)}/pins/${q(id)}`, { pin }),
+  /** A figure or plot card pinned: figure n of that run copied beside the Board. */
+  pinFigure: (file: string, id: string, run: string, n: number) =>
+    call<PinnedFigure>("POST", `/api/boards/${q(file)}/pins/${q(id)}/figure`, { run, n }),
+  forgetPin: (file: string, id: string) => call("DELETE", `/api/boards/${q(file)}/pins/${q(id)}`),
   runtimes: () => call<Peek>("GET", "/api/runtimes"),
   figure: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}`,
   thumb: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}&thumb`,

@@ -2,6 +2,8 @@
 // Board must hold to be one (`readBoard`, which both the file's reader and the PUT route check with), and the name of
 // the file a Board's name makes (`boardFile`).
 
+import type { Values } from "./types.ts";
+
 export const SIZES = ["S", "M", "L", "XL"] as const;
 export type BoardSize = (typeof SIZES)[number];
 export const KINDS = ["figure", "plot", "variable"] as const;
@@ -165,4 +167,73 @@ export function isBoardFile(file: string): boolean {
     !file.startsWith(".") &&
     !/[. ]$/.test(file)
   );
+}
+
+/** What a pinned figure or plot card keeps of its run, beside the Board (`.julix/boards/<file>/<card id>.json`): the
+ *  figure as the run left it, since the run's own figures may be cleared. A JulixPlot figure is its file's JSON
+ *  (`scene`: `{scene, buffers}`); any other its picture (`picture`: the SVG's or PNG's bytes, base64). */
+export type PinnedFigure = {
+  kind: "figure";
+  run: string;
+  n: number;
+  source: string;
+  /** When the run started (ISO): the card's `pinned`. */
+  time: string;
+  mime: string;
+  scene?: Record<string, unknown>;
+  picture?: string;
+};
+/** What a pinned variable card keeps: the variable as it was, and its numbers (null: it held none). */
+export type PinnedVariable = {
+  kind: "variable";
+  name: string;
+  type: string;
+  summary: string;
+  values: Values | null;
+  time: string;
+};
+export type Pinned = PinnedFigure | PinnedVariable;
+
+const isNumber = (x: unknown) => typeof x === "number" || x === null; // JSON keeps NaN and ±Inf as null
+/** `v` as a pinned card's data, or a `BoardInvalid` saying why it is none. */
+export function readPinned(v: unknown): Pinned {
+  const where = "the pinned data";
+  if (!isObject(v)) return fail(`${where} must be a table`);
+  const time = text(v, "time", where, true) as string;
+  if (v.kind === "figure") {
+    const p: PinnedFigure = {
+      kind: "figure",
+      run: text(v, "run", where, true) as string,
+      n: whole(v, "n", where, 1) ?? fail(`${where}: n is missing`),
+      source: text(v, "source", where) ?? "",
+      time,
+      mime: text(v, "mime", where, true) as string,
+    };
+    if (isObject(v.scene)) p.scene = v.scene;
+    else if (typeof v.picture === "string") p.picture = v.picture;
+    else return fail(`${where}: a figure keeps its scene or its picture`);
+    return p;
+  }
+  if (v.kind === "variable") {
+    const values = v.values ?? null;
+    if (values !== null) {
+      const ok =
+        isObject(values) &&
+        ((values.kind === "scalar" && isNumber(values.value)) ||
+          (values.kind === "vector" && Array.isArray(values.values) && values.values.every(isNumber)) ||
+          (values.kind === "matrix" &&
+            Array.isArray(values.rows) &&
+            values.rows.every((r) => Array.isArray(r) && r.every(isNumber))));
+      if (!ok) return fail(`${where}: values must be a number, a vector or a matrix`);
+    }
+    return {
+      kind: "variable",
+      name: text(v, "name", where, true) as string,
+      type: text(v, "type", where) ?? "",
+      summary: text(v, "summary", where) ?? "",
+      values: values as Values | null,
+      time,
+    };
+  }
+  return fail(`${where}: kind must be figure or variable`);
 }

@@ -850,6 +850,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                       figures={figures}
                       variables={variables}
                       show={show}
+                      fail={fail}
                       drag={boardDragging}
                       landed={landed}
                     />

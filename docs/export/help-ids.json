@@ -499,6 +499,21 @@
       "title": "{card} added to {board}"
     },
     {
+      "id": "julix.msg.board-card-split",
+      "kind": "message",
+      "title": "{card} split into {count} plots"
+    },
+    {
+      "id": "julix.msg.board-pin-unknown",
+      "kind": "message",
+      "title": "No pinned copy for {card}"
+    },
+    {
+      "id": "julix.msg.board-pin-invalid",
+      "kind": "message",
+      "title": "That isn't a pinned card's copy: {why}"
+    },
+    {
       "id": "julix.msg.package-name",
       "kind": "message",
       "title": "{name} isn't a package name: a-z, 0-9 and -"

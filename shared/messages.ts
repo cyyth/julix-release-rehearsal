@@ -658,6 +658,37 @@ export const MESSAGES = msg([
     fix: "Show goes to the Board, where the card settles in its place; Undo takes it off again.",
   },
 
+  {
+    id: "julix.msg.board-card-split",
+    level: "done",
+    from: "page",
+    title: "{card} split into {count} plots",
+    params: { card: "the figure's card's name (Figure n)", count: "how many plots it has" },
+    meaning:
+      "A figure's card on a Board (its ⋯ › Split into separate plots) was replaced by one card per plot of the figure, in its place. Each follows the script as the figure did; if the figure's card was pinned, each plot keeps the same run.",
+    fix: "Undo puts the figure's card back. Remove the plots you don't need with their ×.",
+  },
+  {
+    id: "julix.msg.board-pin-unknown",
+    level: "error",
+    from: "server",
+    title: "No pinned copy for {card}",
+    params: { card: "the card's id on the Board" },
+    meaning:
+      "A pinned card keeps a copy of its run beside the Board's file, in .julix/boards/<Board>/<card>.json. That copy is gone: removed by hand, or the Board's file was copied without its folder.",
+    fix: "Unpin the card to follow the script again, then pin it after the next run.",
+  },
+  {
+    id: "julix.msg.board-pin-invalid",
+    level: "error",
+    from: "server",
+    title: "That isn't a pinned card's copy: {why}",
+    params: { why: "what is wrong with it" },
+    meaning:
+      "What a pinned card keeps (a figure's scene or picture, or a variable's values) was sent or read in a shape Julix doesn't know.",
+    fix: "Unpin the card and pin it again. If it comes again, report it with what you did.",
+  },
+
   // ── Make a package ──
   {
     id: "julix.msg.package-name",

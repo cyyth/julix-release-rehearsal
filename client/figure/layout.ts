@@ -2,7 +2,16 @@
 // laid over the axis it shares a slot with, and a vertical colour bar beside the axis it belongs to. Pure: FigureView
 // draws the cells, test/figureLayout.test.ts checks them on real figures.
 import type { CSSProperties } from "react";
-import type { SceneAxis2D, SceneBlock, SceneColorbar, SceneGridBlock, SceneLayoutItem, SceneTrack } from "./scene.ts";
+import type {
+  FigureScene,
+  SceneAxis2D,
+  SceneAxis3D,
+  SceneBlock,
+  SceneColorbar,
+  SceneGridBlock,
+  SceneLayoutItem,
+  SceneTrack,
+} from "./scene.ts";
 
 /** A vertical colour bar's axis: the side of it the bar is on, how far the bar reaches into the gap, the axis. */
 export type ColorbarPair = { side: "left" | "right"; pull: number; axis?: SceneAxis2D };
@@ -126,4 +135,103 @@ export function colorbarCellStyle(cb: SceneColorbar, pair?: ColorbarPair): CSSPr
     ...(pair?.side === "left" && pair.pull > 0 ? { marginLeft: `-${pair.pull}px` } : {}),
     ...(pair?.side === "right" && pair.pull > 0 ? { marginRight: `-${pair.pull}px` } : {}),
   };
+}
+
+// ---- One plot of a figure (a Board's plot card, julix#224 stage 7) ----
+
+/** A plot of a figure: an axis (2D, with its twin y axis, or 3D) in its slot, with the colour bar that belongs to it.
+ *  `items` are the slot's blocks as `grid` (the figure's, or a grid in it) lays them out; `bar` the colour bar's. */
+export type FigurePlot = { title: string; grid: SceneGridBlock; items: SceneLayoutItem[]; bar?: SceneLayoutItem };
+
+const isAxis = (b: SceneBlock): b is SceneAxis2D | SceneAxis3D => b.kind === "axis" || b.kind === "axis3";
+const overlaps = (a0: number, a1: number, b0: number, b1: number) => Math.max(a0, b0) < Math.min(a1, b1);
+
+/** A colour bar's side of the plot in `at` when it is right beside it (a vertical bar left or right of it on a row
+ *  they share, a horizontal one above or below it in a column they share), else null. */
+function besideOf(bar: SceneLayoutItem, at: Area): "left" | "right" | "top" | "bottom" | null {
+  const cb = bar.block as SceneColorbar;
+  if (cb.vertical) {
+    if (!overlaps(bar.row, bar.rowEnd, at.row, at.rowEnd)) return null;
+    return bar.colEnd === at.col ? "left" : bar.col === at.colEnd ? "right" : null;
+  }
+  if (!overlaps(bar.col, bar.colEnd, at.col, at.colEnd)) return null;
+  return bar.rowEnd === at.row ? "top" : bar.row === at.rowEnd ? "bottom" : null;
+}
+
+/** A figure's plots, in the order of its layout's slots (a grid in a slot: its own plots there, in order). Each is
+ *  named by its axis's title. A vertical colour bar goes with the axis it is drawn beside in the figure (`gridCells`);
+ *  any other colour bar with a plot right beside it. */
+export function plotsOf(grid: SceneGridBlock): FigurePlot[] {
+  const cells = gridCells(grid);
+  const slot = (c: GridCell) =>
+    grid.items.filter(
+      (it) =>
+        it.row === c.area.row && it.rowEnd === c.area.rowEnd && it.col === c.area.col && it.colEnd === c.area.colEnd,
+    );
+  const bars = cells.flatMap((c) => (c.kind === "one" && c.block.kind === "colorbar" ? [c] : []));
+  const used = new Set<GridCell>();
+  const out: FigurePlot[] = [];
+  for (const c of cells) {
+    if (c.kind === "one" && c.block.kind === "grid") {
+      out.push(...plotsOf(c.block));
+      continue;
+    }
+    const axis = c.kind === "twin" ? c.axis : c.kind === "one" ? c.block : c.blocks.find(isAxis);
+    if (!axis || !isAxis(axis)) continue;
+    const bar = bars.find((b) => {
+      if (used.has(b) || b.kind !== "one") return false;
+      const paired = b.colorbar?.axis;
+      if (paired) return paired === axis || (c.kind === "twin" && paired === c.twin);
+      return besideOf(slot(b)[0], c.area) !== null;
+    });
+    if (bar) used.add(bar);
+    out.push({ title: axis.title, grid, items: slot(c), ...(bar ? { bar: slot(bar)[0] } : {}) });
+  }
+  return out;
+}
+
+/** The grid that draws only `plot`: its slot filling the figure, its colour bar (if any) on the side it was on, in the
+ *  track it had (a share of the figure's width or height becomes as wide as it needs). */
+export function onePlotGrid(plot: FigurePlot): SceneGridBlock {
+  const { grid } = plot;
+  const at = plot.items[0];
+  const fill: SceneTrack = { kind: "fr", value: 1 };
+  const one = (it: SceneLayoutItem, row: number, col: number): SceneLayoutItem => ({
+    ...it,
+    row,
+    rowEnd: row + 1,
+    col,
+    colEnd: col + 1,
+  });
+  const side = plot.bar && besideOf(plot.bar, at);
+  if (!plot.bar || !side)
+    return { ...grid, nrows: 1, ncols: 1, cols: [fill], rows: [fill], items: plot.items.map((it) => one(it, 1, 1)) };
+  const bar = plot.bar;
+  const across = side === "left" || side === "right";
+  const own = across ? grid.cols : grid.rows;
+  const start = across ? bar.col : bar.row,
+    end = across ? bar.colEnd : bar.rowEnd;
+  const kept = end - start === 1 ? own[start - 1] : undefined;
+  const track: SceneTrack = kept && kept.kind !== "fr" ? kept : { kind: "auto", value: 1 };
+  const first = side === "left" || side === "top";
+  const tracks = first ? [track, fill] : [fill, track];
+  const p = first ? 2 : 1,
+    b = first ? 1 : 2;
+  const placedPlot = plot.items.map((it) => (across ? one(it, 1, p) : one(it, p, 1)));
+  const placedBar = across ? one(bar, 1, b) : one(bar, b, 1);
+  return {
+    ...grid,
+    nrows: across ? 1 : 2,
+    ncols: across ? 2 : 1,
+    cols: across ? tracks : [fill],
+    rows: across ? [fill] : tracks,
+    // in reading order: the bar first when it is above or to the left
+    items: first ? [placedBar, ...placedPlot] : [...placedPlot, placedBar],
+  };
+}
+
+/** The figure with only its plot `n` (from 1) in it, or null when it has no such plot. */
+export function onePlot(scene: FigureScene, n: number): FigureScene | null {
+  const plot = plotsOf(scene.layout)[n - 1];
+  return plot ? { ...scene, layout: onePlotGrid(plot) } : null;
 }

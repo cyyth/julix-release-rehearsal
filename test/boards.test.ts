@@ -1,12 +1,13 @@
 // A folder's Boards on disk (server/boards.ts, server/boardToml.ts, shared/boards.ts) without a server: the TOML the
 // files are in, a Board written and read back, a file that isn't a Board reported and left as it is, a rename, and
-// names with spaces and accents.
+// names with spaces and accents; a pinned card's data (a figure's copied from its run, a variable's as it is sent).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import { type Board, BoardInvalid, boardFile, isBoardFile, readBoard } from "../shared/boards.ts";
+import { type Board, BoardInvalid, boardFile, isBoardFile, readBoard, readPinned } from "../shared/boards.ts";
 import { Boards } from "../server/boards.ts";
+import { Figures } from "../server/figures.ts";
 import { parseToml, TomlError, writeBoard } from "../server/boardToml.ts";
 import { FolderError } from "../server/folder.ts";
 import { tempDir } from "./helpers.ts";
@@ -420,4 +421,93 @@ test("a folder that has Boards already: the watch starts on it", async (t) => {
   t.after(() => h.close());
   fs.writeFileSync(file(dir, "x"), 'name = "X"\n');
   assert.ok((await h.until((g) => g.includes("x"))).includes("x"));
+});
+
+// ---- a pin's data (stage 7) ----
+
+const NO_SESSION = { up: () => false, draw: async () => "" };
+/** A run's figures as a session leaves them: figure 1 a JulixPlot scene, figure 2 an SVG. */
+function aRun(tmp: string) {
+  const figures = new Figures(path.join(tmp, ".julix", "figures"), NO_SESSION);
+  const run = path.join(tmp, ".julix", "figures", "r1");
+  fs.mkdirSync(run, { recursive: true });
+  fs.copyFileSync(path.join(import.meta.dirname, "fixtures/scenes/fields.json"), path.join(run, "1.json"));
+  fs.writeFileSync(path.join(run, "2.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  fs.writeFileSync(
+    path.join(run, "run.json"),
+    JSON.stringify({ id: "r1", kind: "file", source: "a.jl", started: "2026-12-14T14:02:11Z" }),
+  );
+  return figures;
+}
+
+test("a pinned figure: its run's figure copied beside the Board, kept when the run's figures are cleared", (t) => {
+  const { tmp, dir, boards } = setup(t);
+  const figures = aRun(tmp);
+  boards.put("b", { name: "B", cards: [] });
+  const scene = boards.pinFigure("b", "c1", figures, "r1", 1);
+  const fields = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixtures/scenes/fields.json"), "utf8"));
+  assert.deepEqual(scene, {
+    kind: "figure",
+    run: "r1",
+    n: 1,
+    source: "a.jl",
+    time: "2026-12-14T14:02:11Z",
+    mime: "application/vnd.paperboat.figure+json",
+    scene: fields,
+  });
+  const picture = boards.pinFigure("b", "c 2", figures, "r1", 2);
+  assert.equal(picture.mime, "image/svg+xml");
+  assert.equal(Buffer.from(picture.picture ?? "", "base64").toString(), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  assert.equal(picture.scene, undefined);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "b")).sort(), ["c%202.json", "c1.json"]);
+  // the run's figures cleared: the copies stay, and read as they were kept
+  figures.remove("r1");
+  assert.deepEqual(boards.pinOf("b", "c1"), scene);
+  assert.deepEqual(boards.pinOf("b", "c 2"), picture);
+  refuses(() => boards.pinFigure("b", "c3", figures, "r1", 1), 404);
+});
+
+test("a pin's data as the page sends it: a variable's kept, read back, forgotten; what isn't one refused", (t) => {
+  const { dir, boards } = setup(t);
+  const theta = {
+    kind: "variable",
+    name: "θ",
+    type: "Vector{Float64}",
+    summary: "3-element Vector{Float64}",
+    values: { kind: "vector", values: [1, null, 3] },
+    time: "2026-12-14T14:02:11Z",
+  };
+  assert.deepEqual(boards.putPin("b", "c1", theta), theta);
+  assert.deepEqual(boards.pinOf("b", "c1"), theta);
+  // a matrix, a number, none
+  for (const values of [
+    {
+      kind: "matrix",
+      rows: [
+        [1, 2],
+        [3, 4],
+      ],
+    },
+    { kind: "scalar", value: 0.25 },
+    null,
+  ])
+    assert.deepEqual((boards.putPin("b", "c2", { ...theta, values }) as { values: unknown }).values, values);
+  refuses(() => boards.putPin("b", "c1", { ...theta, values: { kind: "vector", values: ["x"] } }), 400, /values/);
+  refuses(() => boards.putPin("b", "c1", { ...theta, time: undefined }), 400, /time is missing/);
+  refuses(() => boards.putPin("b", "c1", { ...theta, kind: "plot" }), 400, /kind must be/);
+  refuses(
+    () => boards.putPin("b", "c1", { kind: "figure", run: "r1", n: 1, mime: "x", time: "t" }),
+    400,
+    /scene or its picture/,
+  );
+  refuses(() => boards.putPin("../b", "c1", theta), 400);
+  assert.deepEqual(boards.pinOf("b", "c1"), theta, "a refused copy leaves the kept one");
+  // forgotten: none
+  boards.keepPinned("b", "c1", undefined);
+  refuses(() => boards.pinOf("b", "c1"), 404);
+  // a file that isn't a copy: reported, left as it is
+  fs.writeFileSync(path.join(dir, "b", "c9.json"), "{ not json");
+  refuses(() => boards.pinOf("b", "c9"), 409);
+  assert.equal(fs.readFileSync(path.join(dir, "b", "c9.json"), "utf8"), "{ not json");
+  assert.throws(() => readPinned([]), BoardInvalid);
 });

@@ -263,3 +263,50 @@ test("the trash leaves .julix/boards/: files trashed, restored, one purged, the 
   assert.equal(snapshot(), before);
   assert.equal(fs.readFileSync(path.join(boards, "compare.toml"), "utf8"), 'name = "Compare"\n');
 });
+
+test("a pinned card's data: a run's figure copied beside the Board, a variable's kept as sent, read and forgotten", async () => {
+  const tmp = tempDir("julix-boardpins-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  seedFigures(ws, "r1", 1, "a.jl");
+  const s = await startServer(ws, { tmp });
+  try {
+    await s.call("PUT", url("b"), { board: board("B") });
+    const fig = await s.call("POST", url("b", "/pins/c1/figure"), { run: "r1", n: 1 });
+    assert.equal(fig.status, 200);
+    assert.deepEqual(
+      [fig.json.kind, fig.json.run, fig.json.n, fig.json.source, fig.json.mime],
+      ["figure", "r1", 1, "a.jl", "image/svg+xml"],
+    );
+    assert.match(Buffer.from(fig.json.picture, "base64").toString(), /^<svg /);
+    assert.ok(fs.existsSync(path.join(ws, ".julix/boards/b/c1.json")), "kept beside the Board's file");
+    // the run's figures cleared: the copy is still there
+    await s.call("POST", "/api/figures/remove", { run: "r1" });
+    assert.deepEqual((await s.call("GET", url("b", "/pins/c1"))).json, fig.json);
+    assert.equal(
+      (await s.call("POST", url("b", "/pins/c2/figure"), { run: "r1", n: 1 })).status,
+      404,
+      "no such figure now",
+    );
+
+    const theta = {
+      kind: "variable",
+      name: "θ",
+      type: "Float64",
+      summary: "0.5",
+      values: null,
+      time: "2026-12-14T14:02:11Z",
+    };
+    assert.deepEqual(
+      (await s.call("PUT", url("b", `/pins/${encodeURIComponent("ça va")}`), { pin: theta })).json,
+      theta,
+    );
+    assert.deepEqual((await s.call("GET", url("b", `/pins/${encodeURIComponent("ça va")}`))).json, theta);
+    assert.equal((await s.call("PUT", url("b", "/pins/c3"), { pin: { kind: "variable" } })).status, 400);
+    assert.equal((await s.call("DELETE", url("b", "/pins/c1"))).status, 200);
+    assert.equal((await s.call("GET", url("b", "/pins/c1"))).status, 404);
+    assert.equal((await s.call("GET", url("../x", "/pins/c1"))).status, 400);
+  } finally {
+    await s.close();
+  }
+});

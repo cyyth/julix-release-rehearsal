@@ -14,10 +14,14 @@ import {
   type BoardProblem,
   boardFile,
   isBoardFile,
+  type Pinned,
+  type PinnedFigure,
   readBoard,
+  readPinned,
 } from "../shared/boards.ts";
 import { say } from "../shared/messages.ts";
 import { parseToml, TomlError, writeBoard } from "./boardToml.ts";
+import type { Figures } from "./figures.ts";
 import { type Folder, FolderError } from "./folder.ts";
 
 /** How long a write waits for the rest of a burst of changes. */
@@ -194,6 +198,50 @@ export class Boards {
     } catch {
       return undefined;
     }
+  }
+
+  /** A pinned card's data, as the page shows it: a 404 when there is none (never pinned, or its file is gone), a 409
+   *  when its file isn't a card's data (it is left as it is). */
+  pinOf(file: string, id: string): Pinned {
+    const p = this.pin(file, id);
+    let text: string;
+    try {
+      text = fs.readFileSync(p, "utf8");
+    } catch {
+      throw new FolderError(say("julix.msg.board-pin-unknown", { card: id }), 404);
+    }
+    try {
+      return readPinned(JSON.parse(text));
+    } catch (e) {
+      throw new FolderError(say("julix.msg.board-pin-invalid", { why: why(e) }), 409);
+    }
+  }
+
+  /** Keeps what the page sends as a card's pinned data (Undo, a split carrying a pin, a variable pinned); a 400 when
+   *  it isn't a card's. */
+  putPin(file: string, id: string, value: unknown): Pinned {
+    let pin: Pinned;
+    try {
+      pin = readPinned(value);
+    } catch (e) {
+      throw new FolderError(say("julix.msg.board-pin-invalid", { why: why(e) }));
+    }
+    this.keepPinned(file, id, pin);
+    return pin;
+  }
+
+  /** Pins a figure or plot card: figure `n` of run `run` copied beside the Board (its scene, or its picture), so the
+   *  card keeps it when the run's figures are cleared. */
+  pinFigure(file: string, id: string, figures: Figures, run: string, n: number): PinnedFigure {
+    const f = figures.list().find((x) => x.run === run && x.n === n);
+    if (!f) throw new FolderError(say("julix.msg.figure-unknown"), 404);
+    const at = figures.file(run, n);
+    const time = f.time || new Date().toISOString();
+    const pin: PinnedFigure = { kind: "figure", run, n, source: f.source, time, mime: f.mime };
+    if (at.endsWith(".json")) pin.scene = JSON.parse(fs.readFileSync(at, "utf8"));
+    else pin.picture = fs.readFileSync(at).toString("base64");
+    this.keepPinned(file, id, pin);
+    return pin;
   }
 
   /** Keeps `data` as a card's pinned data (`undefined`: forgets it). */

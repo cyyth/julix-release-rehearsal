@@ -1,10 +1,11 @@
 // client/figure/layout.ts without a browser: where a figure's blocks go, on a real figure (test/fixtures/scenes/) and on
 // grids made for the cases it has none of (a twin y axis, a colour bar asked for on the left, blocks laid over each other).
+// And one plot of a figure drawn alone (a Board's plot card): the figure's plots in order, each with its colour bar.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { colorbarCellStyle, cssTracks, gridCells } from "../client/figure/layout.ts";
+import { colorbarCellStyle, cssTracks, gridCells, onePlot, onePlotGrid, plotsOf } from "../client/figure/layout.ts";
 import { type SceneGridBlock, unpackScene } from "../client/figure/scene.ts";
 
 const fields = () => {
@@ -134,4 +135,156 @@ test("the grid's tracks as CSS", () => {
     ]),
     "40px 25.00% auto minmax(0, 2fr) minmax(0, 0.05fr)",
   );
+});
+
+// ---- one plot of a figure (a Board's plot card) ----
+
+const scene = (name: string) =>
+  unpackScene(
+    JSON.parse(fs.readFileSync(path.join(import.meta.dirname, `fixtures/scenes/${name}.json`), "utf8")).scene,
+  );
+/** A grid's cells as [slot, what is in it]. */
+const shape = (g: SceneGridBlock) =>
+  gridCells(g).map((c) => [
+    c.key,
+    c.kind === "one" ? c.block.kind : c.kind,
+    c.kind === "one" ? c.colorbar?.side : undefined,
+  ]);
+
+test("a figure's plots: its axes in the layout's order, each with the colour bar that belongs to it", () => {
+  const plots = plotsOf(fields());
+  assert.deepEqual(
+    plots.map((p) => [p.title, p.items.map((it) => it.block.kind), p.bar?.block.kind]),
+    [
+      ["fields", ["axis"], "colorbar"],
+      ["", ["axis"], undefined],
+    ],
+  );
+  assert.equal(plotsOf(scene("lines").layout).length, 1, "one axis, one plot");
+  assert.deepEqual(
+    plotsOf(scene("surface").layout).map((p) => [p.title, p.items[0].block.kind]),
+    [["3d", "axis3"]],
+    "a 3D axis is a plot",
+  );
+});
+
+test("one plot drawn alone: its slot fills the figure, its colour bar beside it in the track it had", () => {
+  const [first, second] = plotsOf(fields());
+  const one = onePlotGrid(first);
+  assert.deepEqual([one.nrows, one.ncols], [1, 2]);
+  assert.deepEqual(one.cols, [
+    { kind: "fr", value: 1 },
+    { kind: "auto", value: 1 },
+  ]);
+  assert.deepEqual(one.rows, [{ kind: "fr", value: 1 }]);
+  assert.deepEqual(shape(one), [
+    ["1:2:1:2", "axis", undefined],
+    ["1:2:2:3", "colorbar", "left"],
+  ]);
+  const cb = gridCells(one)[1];
+  assert.ok(cb.kind === "one");
+  assert.equal(cb.colorbar?.axis?.title, "fields", "the bar is still drawn beside its axis");
+
+  const two = onePlotGrid(second);
+  assert.deepEqual(
+    [two.nrows, two.ncols, two.cols, two.rows],
+    [1, 1, [{ kind: "fr", value: 1 }], [{ kind: "fr", value: 1 }]],
+  );
+  assert.deepEqual(shape(two), [["1:2:1:2", "axis", undefined]]);
+  assert.equal(two.colgap, fields().colgap, "the figure's gaps are kept");
+
+  const s = scene("fields");
+  assert.deepEqual(onePlot(s, 2)?.layout, two);
+  assert.equal(onePlot(s, 2)?.title, s.title, "the rest of the figure (its paper, its size) is the figure's");
+  assert.equal(onePlot(s, 3), null, "no plot 3");
+  assert.equal(onePlot(s, 0), null);
+});
+
+test("one plot: a twin y axis goes with its axis, blocks laid over each other stay together, a grid's own plots count", () => {
+  const twin = grid([
+    [1, 1, axis({ title: "T", yaxisposition: "left" })],
+    [2, 1, axis({ title: "B" })],
+  ]);
+  twin.items.push({
+    ...twin.items[0],
+    block: unpackScene({
+      layout: {
+        kind: "grid",
+        items: [{ row: 1, rowEnd: 2, col: 1, colEnd: 2, block: axis({ yaxisposition: "right", title: "R" }) }],
+      },
+    }).layout.items[0].block,
+  });
+  const plots = plotsOf(twin);
+  assert.deepEqual(
+    plots.map((p) => [p.title, p.items.length]),
+    [
+      ["T", 2],
+      ["B", 1],
+    ],
+    "the twin is part of T, not a plot",
+  );
+  assert.deepEqual(shape(onePlotGrid(plots[0])), [["1:2:1:2", "twin", undefined]]);
+
+  const nested = grid([
+    [1, 1, axis({ title: "A" })],
+    [
+      1,
+      2,
+      {
+        kind: "grid",
+        nrows: 2,
+        ncols: 1,
+        items: [
+          { row: 1, rowEnd: 2, col: 1, colEnd: 2, block: axis({ title: "B1" }) },
+          { row: 2, rowEnd: 3, col: 1, colEnd: 2, block: axis({ title: "B2" }) },
+        ],
+      },
+    ],
+    [2, 1, axis({ title: "C" })],
+  ]);
+  assert.deepEqual(
+    plotsOf(nested).map((p) => p.title),
+    ["A", "B1", "B2", "C"],
+    "in the layout's order, a grid's in its place",
+  );
+  assert.deepEqual(shape(onePlotGrid(plotsOf(nested)[2])), [["1:2:1:2", "axis", undefined]]);
+});
+
+test("one plot: a horizontal colour bar above or below its axis goes with it, on its side", () => {
+  const below = grid([
+    [1, 1, axis({ title: "A" })],
+    [2, 1, colorbar({ vertical: false })],
+    [1, 2, axis({ title: "B" })],
+  ]);
+  const plots = plotsOf(below);
+  assert.deepEqual(
+    plots.map((p) => [p.title, p.bar?.block.kind]),
+    [
+      ["A", "colorbar"],
+      ["B", undefined],
+    ],
+  );
+  const a = onePlotGrid(plots[0]);
+  assert.deepEqual([a.nrows, a.ncols], [2, 1]);
+  assert.deepEqual(
+    a.rows,
+    [
+      { kind: "fr", value: 1 },
+      { kind: "auto", value: 1 },
+    ],
+    "a share of the height becomes what it needs",
+  );
+  assert.deepEqual(shape(a), [
+    ["1:2:1:2", "axis", undefined],
+    ["2:3:1:2", "colorbar", undefined],
+  ]);
+
+  const above = grid([
+    [1, 1, colorbar({ vertical: false })],
+    [2, 1, axis({ title: "A" })],
+  ]);
+  assert.deepEqual(shape(onePlotGrid(plotsOf(above)[0])), [
+    ["1:2:1:2", "colorbar", undefined],
+    ["2:3:1:2", "axis", undefined],
+  ]);
 });

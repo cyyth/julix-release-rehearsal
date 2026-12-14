@@ -6,14 +6,23 @@
 // places the Board shows: a file never holds two cards on one cell.
 import {
   arrange,
+  CELLS,
   layoutOf as recorded,
   placeCard,
   type BoardCard as KitCard,
   type BoardLayout,
   type Size as KitSize,
 } from "@paperboatlab/ui/board";
-import { type Board, type BoardCard, type BoardFile, type BoardSize, boardFile } from "../../shared/boards.ts";
-import type { Figure } from "../../shared/types.ts";
+import {
+  type Board,
+  type BoardCard,
+  type BoardFile,
+  type BoardSize,
+  boardFile,
+  type Pinned,
+  type PinnedVariable,
+} from "../../shared/boards.ts";
+import type { Figure, Values, Variable } from "../../shared/types.ts";
 
 /** A Board's S, M, L and XL as the kit names them. */
 export const KIT_SIZE: Record<BoardSize, KitSize> = { S: "compact", M: "normal", L: "large", XL: "xlarge" };
@@ -116,7 +125,7 @@ export const lastKey = (root: string) => `julix.board:${root}`;
  *  none. `figures` is the server's list, the newest run first. */
 export function figureOf(c: BoardCard, figures: readonly Figure[]): { figure: Figure } | { why: string } {
   const mine = figures.filter((f) => f.source === c.script);
-  if (!mine.length) return { why: `No figures from ${c.script} yet: run it (F5)` };
+  if (!mine.length) return { why: `No figures from ${c.script} now: run it (F5), and the card fills again` };
   const run = mine[0].run;
   const figure = mine.find((f) => f.run === run && f.n === c.figure);
   return figure ? { figure } : { why: `The latest run of ${c.script} made no figure ${c.figure}` };
@@ -170,3 +179,112 @@ export function withDropped(b: Board, card: BoardCard, at?: { col: number; row: 
   if (!at || !b.cards.length) return next;
   return withLayout(next, placeCard(layoutOf(next), card.id, at, "", KIT_SIZE[card.size]));
 }
+
+// ---- Splitting a figure's card into its plots (stage 7) ----
+
+/** A plot card's place in its figure: "Figure 1 · 2 of 3". */
+export const plotOf = (c: BoardCard, count?: number) => `Figure ${c.figure} · ${c.plot}${count ? ` of ${count}` : ""}`;
+
+/** Figure card `id` split into `count` plot cards, in its place: where it was in the file, one after the other, each
+ *  the figure's size (a plot needs the room its figure had to be read). When the figure had a kept place, the first
+ *  plot takes it and the next ones go beside it while they fit in the columns, then on the rows below (they take their
+ *  cells first, the other cards make room). Each follows the same script and figure, and keeps the figure's pin.
+ *  `plots` are the new cards, in order. Unchanged when `id` is no figure's card or the figure has fewer than two
+ *  plots. */
+export function withSplit(b: Board, id: string, count: number): { board: Board; plots: BoardCard[] } {
+  const index = b.cards.findIndex((c) => c.id === id);
+  const fig = b.cards[index];
+  if (fig?.kind !== "figure" || count < 2) return { board: b, plots: [] };
+  const [w, h] = fig.span ?? CELLS[KIT_SIZE[fig.size]];
+  const across = fig.at ? Math.max(1, Math.floor((b.columns - fig.at[0]) / w)) : 1;
+  const plots: BoardCard[] = [];
+  let taken: Board = b;
+  for (let p = 1; p <= count; p++) {
+    const k = p - 1;
+    const card: BoardCard = {
+      id: freshId(taken),
+      kind: "plot",
+      script: fig.script,
+      figure: fig.figure,
+      plot: p,
+      size: fig.size,
+      ...(fig.span ? { span: fig.span } : {}),
+      ...(fig.at
+        ? { at: [fig.at[0] + (k % across) * w, fig.at[1] + Math.floor(k / across) * h] as [number, number] }
+        : {}),
+      ...(fig.pinned ? { pinned: fig.pinned } : {}),
+    };
+    plots.push(card);
+    taken = { ...taken, cards: [...taken.cards, card] };
+  }
+  const cards = [...b.cards];
+  cards.splice(index, 1, ...plots);
+  const next = { ...b, cards };
+  if (!fig.at) return { board: next, plots };
+  // laid out with the plots first, so they take the figure's cells and the others make room
+  const ids = new Set(plots.map((c) => c.id));
+  const all = layoutOf(next)?.instruments ?? [];
+  const first = {
+    columns: b.columns,
+    instruments: [...all.filter((i) => ids.has(i.block)), ...all.filter((i) => !ids.has(i.block))],
+  };
+  return { board: withLayout(next, first), plots };
+}
+
+/** Undo of a split: the Board as it was before (`before`) when nothing else changed since (`after`); else the plot
+ *  cards taken away and the figure's card put back where it was in the file (in its kept place, the others making
+ *  room). */
+export function withUnsplit(b: Board, before: Board, after: Board, fig: BoardCard, plots: readonly BoardCard[]): Board {
+  if (JSON.stringify(b) === JSON.stringify(after)) return before;
+  const ids = new Set(plots.map((c) => c.id));
+  const index = before.cards.findIndex((c) => c.id === fig.id);
+  const back = withCard({ ...b, cards: b.cards.filter((c) => !ids.has(c.id)) }, fig, index);
+  if (!fig.at || back === b) return back;
+  const all = layoutOf(back)?.instruments ?? [];
+  return withLayout(back, {
+    columns: b.columns,
+    instruments: [...all.filter((i) => i.block === fig.id), ...all.filter((i) => i.block !== fig.id)],
+  });
+}
+
+// ---- Pins (stage 7): a pinned card keeps its run ----
+
+/** The card pinned to the run of `time` (its data kept beside the Board), or live again (`time` undefined). */
+export function withPin(b: Board, id: string, time: string | undefined): Board {
+  return {
+    ...b,
+    cards: b.cards.map((c) => {
+      if (c.id !== id) return c;
+      const { pinned: _was, ...rest } = c;
+      return time ? { ...rest, pinned: time } : rest;
+    }),
+  };
+}
+
+/** What a pinned variable card keeps: the variable as it is now and its numbers, from the run of `time`. */
+export const variablePin = (v: Variable, values: Values | null, time: string): PinnedVariable => ({
+  kind: "variable",
+  name: v.name,
+  type: v.type,
+  summary: v.summary,
+  values,
+  time,
+});
+
+/** Whether pinned data is a copy this card can show: a variable's for a variable card, a figure's for the others. */
+export const pinFits = (c: BoardCard, pin: Pinned | null | undefined): pin is Pinned =>
+  !!pin && !!c.pinned && (pin.kind === "variable") === (c.kind === "variable");
+
+/** A run's time as a card's caption shows it: "14:02" (today), else "12 Dec 14:02". */
+export function runTime(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const hm = d.toTimeString().slice(0, 5);
+  return d.toDateString() === now.toDateString()
+    ? hm
+    : `${d.getDate()} ${d.toLocaleString("en", { month: "short" })} ${hm}`;
+}
+
+/** What a pinned card says when its copy beside the Board is missing. */
+export const pinGone = (c: BoardCard, file: string) =>
+  `Its pinned copy is gone (.julix/boards/${file}/${c.id}.json): unpin it to follow the script again`;

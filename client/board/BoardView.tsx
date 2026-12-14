@@ -7,16 +7,37 @@
 // While a variable or a figure is dragged out of the Workspace panel (useBoardDrag.ts, stage 6), every Board is a tab,
 // with "New board" last: passing over one shows it, and letting go on it adds the card there. The Board is the kit's
 // drop target, the cells the card will take lit under the pointer; a strip above it cancels.
-import { Icon, MenuKey, type MenuEntry, type ToastNews } from "@paperboatlab/ui";
+//
+// Each card's own keys (stage 7), beside its ×: its pin, which keeps the run it shows (a copy kept beside the Board's
+// file) until it is unpinned, and its ⋯: Pin or Unpin, and for a figure with several plots Split into separate plots
+// (one plot card each, in the figure's place, the pin carried; a note to Undo).
+import { Icon, Key, MenuKey, type MenuEntry, type ToastNews } from "@paperboatlab/ui";
 import { ArrangeKey, Board, type BoardDrop, BoardTabs, type Removed } from "@paperboatlab/ui/board";
-import { type DragEvent, type KeyboardEvent, memo, type ReactNode, useMemo, useState } from "react";
-import type { Figure, Variable } from "../api.ts";
+import { type DragEvent, type KeyboardEvent, memo, type ReactNode, useCallback, useMemo, useState } from "react";
+import { api, type Figure, type Variable } from "../api.ts";
 import { HELP, toast } from "../help.ts";
-import type { BoardFile } from "../../shared/boards.ts";
-import { FigureFace, VariableFace } from "./BoardCards.tsx";
-import { DRAG_TYPE, KIT_SIZE, kitCards, layoutOf, withCard, withLayout, withoutCard } from "./model.ts";
+import { usePage } from "../state/page.tsx";
+import type { Board as BoardData, BoardCard, BoardFile } from "../../shared/boards.ts";
+import { FigureFace, figureSource, VariableFace } from "./BoardCards.tsx";
+import {
+  cardName,
+  DRAG_TYPE,
+  figureOf,
+  KIT_SIZE,
+  kitCards,
+  layoutOf,
+  runTime,
+  variablePin,
+  withCard,
+  withLayout,
+  withoutCard,
+  withPin,
+  withSplit,
+  withUnsplit,
+} from "./model.ts";
 import type { BoardDragging } from "./useBoardDrag.ts";
 import type { Boards } from "./useBoards.ts";
+import { usePins } from "./usePins.ts";
 
 type Card = ReturnType<typeof kitCards>[string];
 
@@ -43,6 +64,7 @@ export const BoardView = memo(function BoardView({
   figures,
   variables,
   show,
+  fail,
   drag,
   landed,
 }: {
@@ -54,6 +76,7 @@ export const BoardView = memo(function BoardView({
   figures: Figure[];
   variables: Variable[];
   show: (t: ToastNews) => void;
+  fail: (e: unknown) => void;
   /** A drag from the Workspace panel in hand, or null. */
   drag: BoardViewDrag | null;
   /** A card just dropped or shown from its note: it settles in its place. */
@@ -66,21 +89,112 @@ export const BoardView = memo(function BoardView({
   const cards = useMemo(() => kitCards(board), [board]);
   const layout = useMemo(() => layoutOf(board), [board]);
   const vars = useMemo(() => new Map(variables.map((v) => [v.name, v])), [variables]);
+  const pins = usePins(file, board.cards, fail);
+  // the plots' titles of each figure the cards have read, by the figure's key (BoardCards.tsx figureSource)
+  const [plots, setPlots] = useState<Record<string, string[]>>({});
+  const onPlots = useCallback(
+    (key: string, titles: string[]) =>
+      setPlots((p) => (p[key] && p[key].join("\n") === titles.join("\n") ? p : { ...p, [key]: titles })),
+    [],
+  );
+  // the run a variable pinned now keeps: the latest run's (when it started)
+  const { runs } = usePage().state.session;
+  const lastRun = runs.findLast((r) => r.started)?.started;
 
   const removed = ({ id, card }: Removed<Card>) => {
     const was = card.card;
+    const kept = pins.of(was);
     let index = -1;
     boards.change(file, (b) => {
       index = b.cards.findIndex((c) => c.id === id);
       return withoutCard(b, id);
     });
+    if (kept) pins.forget(id);
     show({
       ...toast("julix.msg.board-card-removed", { card: card.name ?? id, board: board.name }),
-      actions: [{ label: "Undo", primary: true, run: () => boards.change(file, (b) => withCard(b, was, index)) }],
+      actions: [
+        {
+          label: "Undo",
+          primary: true,
+          run: () => {
+            boards.change(file, (b) => withCard(b, was, index));
+            if (kept && was.pinned) pins.keep(id, was.pinned, kept);
+          },
+        },
+      ],
+    });
+  };
+
+  /** The card pinned to the run it shows (its copy kept beside the Board), or unpinned to follow the script again. */
+  const pin = async (c: BoardCard) => {
+    if (c.pinned) {
+      boards.change(file, (b) => withPin(b, c.id, undefined));
+      pins.forget(c.id);
+      return;
+    }
+    if (c.kind === "variable") {
+      const v = vars.get(c.name ?? "");
+      if (!v) return;
+      const values = await api.values(v.name).catch(() => null);
+      const time = lastRun ?? new Date().toISOString();
+      pins.keep(c.id, time, variablePin(v, values, time));
+      boards.change(file, (b) => withPin(b, c.id, time));
+      return;
+    }
+    const of = figureOf(c, figures);
+    if ("why" in of) return;
+    try {
+      const kept = await api.pinFigure(file, c.id, of.figure.run, of.figure.n);
+      pins.took(c.id, kept.time, kept);
+      boards.change(file, (b) => withPin(b, c.id, kept.time));
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  /** A figure's card split into one card per plot, in its place; the pin carried; a note to Undo. */
+  const split = async (c: BoardCard, count: number) => {
+    const kept = c.pinned ? await pins.load(c) : null;
+    let before: BoardData | undefined, after: BoardData | undefined;
+    let made: BoardCard[] = [];
+    boards.change(file, (b) => {
+      const r = withSplit(b, c.id, count);
+      before = b;
+      after = r.board;
+      made = r.plots;
+      return r.board;
+    });
+    if (!made.length || !before || !after) return;
+    const was = before,
+      now = after,
+      plotCards = made;
+    if (kept && c.pinned) {
+      for (const p of plotCards) pins.keep(p.id, c.pinned, kept);
+      pins.forget(c.id);
+    }
+    show({
+      ...toast("julix.msg.board-card-split", { card: cardName(c), count: String(count) }),
+      actions: [
+        {
+          label: "Undo",
+          primary: true,
+          run: () => {
+            boards.change(file, (b) => withUnsplit(b, was, now, c, plotCards));
+            if (kept && c.pinned) {
+              pins.keep(c.id, c.pinned, kept);
+              for (const p of plotCards) pins.forget(p.id);
+            }
+          },
+        },
+      ],
     });
   };
 
   const removeBoard = () => {
+    const keptPins = board.cards.flatMap((c) => {
+      const p = pins.of(c);
+      return p && c.pinned ? [{ id: c.id, time: c.pinned, pin: p }] : [];
+    });
     const gone = boards.remove(file);
     if (!gone) return;
     const next = list.find((b) => b.file !== file);
@@ -93,6 +207,7 @@ export const BoardView = memo(function BoardView({
           primary: true,
           run: () => {
             boards.restore(gone);
+            for (const k of keptPins) pins.keep(k.id, k.time, k.pin, gone.file);
             onShow(gone.file);
           },
         },
@@ -235,11 +350,41 @@ export const BoardView = memo(function BoardView({
         onLayout={(next) => boards.change(file, (b) => withLayout(b, next))}
         face={(p, c) =>
           c.card.kind === "variable" ? (
-            <VariableFace card={c.card} variable={vars.get(c.card.name ?? "")} place={p} />
+            <VariableFace
+              card={c.card}
+              variable={vars.get(c.card.name ?? "")}
+              pin={pins.of(c.card)}
+              file={file}
+              place={p}
+            />
           ) : (
-            <FigureFace card={c.card} figures={figures} />
+            <FigureFace
+              card={c.card}
+              figures={figures}
+              pin={pins.of(c.card)}
+              file={file}
+              plots={plots}
+              onPlots={onPlots}
+            />
           )
         }
+        tools={(_p, c) => {
+          const card = c.card;
+          const at = card.kind === "figure" ? figureSource(card, figures, pins.of(card), file) : undefined;
+          const count = at && "key" in at ? (plots[at.key]?.length ?? 0) : 0;
+          const can =
+            card.pinned || (card.kind === "variable" ? vars.has(card.name ?? "") : !("why" in figureOf(card, figures)));
+          return (
+            <CardKeys
+              card={card}
+              name={c.name ?? card.id}
+              canPin={!!can}
+              plots={count}
+              onPin={() => pin(card)}
+              onSplit={() => split(card, count)}
+            />
+          );
+        }}
         arrange={arrange}
         tab=""
         onTab={() => {}}
@@ -292,5 +437,78 @@ function CancelStrip({ backTo, onCancel }: { backTo: string; onCancel: () => voi
         Release here, or press <kbd>Esc</kbd>, to cancel and go back to {backTo}
       </span>
     </div>
+  );
+}
+
+/** A card's own keys, shown with its × on hover or focus: its pin, and its ⋯. */
+function CardKeys({
+  card,
+  name,
+  canPin,
+  plots,
+  onPin,
+  onSplit,
+}: {
+  card: BoardCard;
+  name: string;
+  /** There is a run to keep (its variable or figure is there now), or the card is pinned. */
+  canPin: boolean;
+  /** How many plots a figure's card has (0 until it is read, or a picture). */
+  plots: number;
+  onPin: () => void;
+  onSplit: () => void;
+}) {
+  const pinned = !!card.pinned;
+  const pinWords = pinned
+    ? `Pinned to the run of ${runTime(card.pinned ?? "")}: unpin ${name} to follow the script again`
+    : canPin
+      ? `Pin ${name}: keep this run when the script runs again`
+      : `Nothing to pin: ${name} isn't there now`;
+  const items: MenuEntry[] = [
+    ...(card.kind === "figure" && plots > 1
+      ? [
+          {
+            id: "card.split",
+            label: "Split into separate plots",
+            icon: "split-horizontal" as const,
+            meta: `${plots} cards`,
+            run: onSplit,
+          },
+        ]
+      : []),
+    {
+      id: "card.pin",
+      label: pinned ? "Unpin" : "Pin this run",
+      icon: "pin",
+      disabled: !canPin,
+      why: "it has nothing to show now",
+      run: onPin,
+    },
+  ];
+  return (
+    <>
+      <Key
+        size="sm"
+        kind="quiet"
+        round
+        icon="pin"
+        className={`board-pin${pinned ? " on" : ""}`}
+        label={pinWords}
+        aria-pressed={pinned}
+        disabled={!canPin}
+        onClick={onPin}
+      />
+      <MenuKey
+        size="sm"
+        kind="quiet"
+        round
+        icon="kebab-vertical"
+        label={`More on ${name}`}
+        menu={name}
+        items={items}
+        gap={4}
+        align="end"
+      />
+    </>
   );
 }

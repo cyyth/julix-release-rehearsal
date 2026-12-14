@@ -25,7 +25,7 @@ function preview(stage: HTMLElement): string | null {
 }
 
 /** A figure that throws while drawn (a 3D axis with no WebGL context) fails here, alone: the page stays. */
-class FigureBoundary extends Component<{ children: ReactNode }, { error: string }> {
+export class FigureBoundary extends Component<{ children: ReactNode }, { error: string }> {
   state = { error: "" };
   static getDerivedStateFromError(e: unknown) {
     return { error: String((e as Error)?.message ?? e) };

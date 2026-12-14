@@ -1,6 +1,7 @@
 // The Board as Julix keeps it and as the kit's Board takes it (client/board/model.ts): the layout made from the cards,
 // an arrangement written back into them with no two cards on one cell, Reset layout, a removal and its Undo, new names
-// and files, the figure a card shows and how a variable shows; a card dropped on a Board (stage 6).
+// and files, the figure a card shows and how a variable shows; a card dropped on a Board (stage 6); a figure's card
+// split into its plots and the Undo, and a pin's data (stage 7).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as Kit from "@paperboatlab/ui/board";
@@ -20,11 +21,18 @@ const {
   kitCards,
   lastUsed,
   layoutOf,
+  pinFits,
+  plotOf,
+  runTime,
   showOf,
+  variablePin,
   withCard,
   withDropped,
   withLayout,
   withoutCard,
+  withPin,
+  withSplit,
+  withUnsplit,
 } = await bundled<typeof Model>("client/board/model.ts");
 const { arrange, moveInstrument, resizeInstrument, spanInstrument } = await bundled<typeof Kit>(
   "node_modules/@paperboatlab/ui/src/board/layout.ts",
@@ -166,7 +174,7 @@ test("a figure card follows its script's latest run; a variable shows by what it
     (figureOf({ ...card, figure: 3 }, figures) as { why: string }).why,
     /latest run of a\.jl made no figure 3/,
   );
-  assert.match((figureOf({ ...card, script: "c.jl" }, figures) as { why: string }).why, /No figures from c\.jl yet/);
+  assert.match((figureOf({ ...card, script: "c.jl" }, figures) as { why: string }).why, /No figures from c\.jl now/);
   assert.equal(showOf(v("x"), "scalar"), "number");
   assert.equal(showOf(v("x"), "vector"), "plot");
   assert.equal(showOf(v("x"), "matrix"), "table");
@@ -223,4 +231,146 @@ test("a card dropped on a cell takes it, the others make room; on a tab or an em
   );
   // an empty Board: the card, in the automatic order
   assert.deepEqual(withDropped({ ...BOARD, cards: [] }, card, { col: 3, row: 2 }).cards, [card]);
+});
+
+// ---- stage 7: splitting a figure's card, pins ----
+
+test("a split: one plot card per plot where the figure was in the file, each the figure's size, following it", () => {
+  const { board, plots } = withSplit(BOARD, "f", 3);
+  assert.deepEqual(
+    board.cards.map((c) => c.id),
+    [plots[0].id, plots[1].id, plots[2].id, "a", "b", "c"],
+    "in the figure's place, in the order of its plots",
+  );
+  assert.deepEqual(plots, [
+    { id: "c5", kind: "plot", script: "a.jl", figure: 1, plot: 1, size: "L" },
+    { id: "c6", kind: "plot", script: "a.jl", figure: 1, plot: 2, size: "L" },
+    { id: "c7", kind: "plot", script: "a.jl", figure: 1, plot: 3, size: "L" },
+  ]);
+  assert.equal(new Set(board.cards.map((c) => c.id)).size, board.cards.length, "every id its own");
+  // in the automatic order: they show first, where the figure was
+  const shown = arranged(board).instruments;
+  assert.deepEqual(
+    plots.map((p) => shown.find((i) => i.block === p.id)).map((i) => [i?.col, i?.row]),
+    [
+      [0, 0],
+      [2, 0],
+      [4, 0],
+    ],
+  );
+  assert.equal(plotOf(plots[1], 3), "Figure 1 · 2 of 3");
+  assert.equal(plotOf(plots[1]), "Figure 1 · 2");
+  // a figure's own span: each plot takes it too
+  const spanned = withSplit({ ...BOARD, cards: [{ ...BOARD.cards[0], span: [3, 2] }] }, "f", 2).plots;
+  assert.deepEqual(
+    spanned.map((p) => [p.size, p.span]),
+    [
+      ["L", [3, 2]],
+      ["L", [3, 2]],
+    ],
+  );
+});
+
+test("a split of a figure in a kept place: the first plot takes it, the next beside it while they fit, then below", () => {
+  const kept = withLayout(BOARD, moveInstrument(arranged(BOARD), "f", 2, 1));
+  const f = kept.cards.find((c) => c.id === "f");
+  assert.deepEqual(f?.at, [2, 1]);
+  const at = (r: ReturnType<typeof withSplit>) => r.plots.map((p) => r.board.cards.find((c) => c.id === p.id)?.at);
+  const two = withSplit(kept, "f", 2);
+  assert.deepEqual(at(two), [
+    [2, 1],
+    [4, 1],
+  ]);
+  fits(two.board);
+  // three: two fit beside each other from column 2 of 6, the third goes on the rows below
+  const three = withSplit(kept, "f", 3);
+  assert.deepEqual(at(three), [
+    [2, 1],
+    [4, 1],
+    [2, 3],
+  ]);
+  fits(three.board);
+  // the cards that were on the plots' cells made room; the others stayed
+  const before = new Map(kept.cards.map((c) => [c.id, c.at]));
+  const cells = (x: [number, number] | undefined, size: BoardCard["size"]) => {
+    const [w, h] = CELLS[size];
+    return Array.from({ length: w * h }, (_, i) => `${(x?.[0] ?? 0) + (i % w)},${(x?.[1] ?? 0) + Math.floor(i / w)}`);
+  };
+  const plotCells = new Set(at(three).flatMap((x) => cells(x as [number, number], "L")));
+  for (const c of three.board.cards)
+    if (before.has(c.id) && !cells(before.get(c.id), c.size).some((k) => plotCells.has(k)))
+      assert.deepEqual(c.at, before.get(c.id), `${c.id} stays where it was`);
+});
+
+test("a split carries the pin; a figure of one plot, a plot card or a variable doesn't split", () => {
+  const pinned = withPin(BOARD, "f", "2026-12-14T14:02:11Z");
+  assert.equal(pinned.cards[0].pinned, "2026-12-14T14:02:11Z");
+  const { plots } = withSplit(pinned, "f", 2);
+  assert.deepEqual(
+    plots.map((p) => p.pinned),
+    ["2026-12-14T14:02:11Z", "2026-12-14T14:02:11Z"],
+    "each plot keeps the same run",
+  );
+  assert.equal(withSplit(BOARD, "f", 1).board, BOARD);
+  assert.equal(withSplit(BOARD, "a", 2).board, BOARD);
+  assert.equal(withSplit(BOARD, "nope", 2).board, BOARD);
+  const once = withSplit(BOARD, "f", 2);
+  assert.equal(withSplit(once.board, once.plots[0].id, 2).board, once.board, "a plot card doesn't split again");
+});
+
+test("a split's Undo: the Board as it was; after other changes, the plots go and the figure is back in its place", () => {
+  const kept = withLayout(BOARD, moveInstrument(arranged(BOARD), "f", 2, 1));
+  const fig = kept.cards[0];
+  const { board: after, plots } = withSplit(kept, "f", 3);
+  assert.equal(withUnsplit(after, kept, after, fig, plots), kept, "nothing else changed: exactly as it was");
+  // a card removed meanwhile: the plots go, the figure is back first in the file at its place, the removal kept
+  const changed = withoutCard(after, "b");
+  const back = withUnsplit(changed, kept, after, fig, plots);
+  assert.deepEqual(
+    back.cards.map((c) => c.id),
+    ["f", "a", "c"],
+  );
+  assert.deepEqual(back.cards[0].at, [2, 1]);
+  fits(back);
+  // in the automatic order, too
+  const auto = withSplit(BOARD, "f", 2);
+  const backAuto = withUnsplit(withoutCard(auto.board, "a"), BOARD, auto.board, BOARD.cards[0], auto.plots);
+  assert.deepEqual(backAuto.cards, [BOARD.cards[0], BOARD.cards[2], BOARD.cards[3]]);
+});
+
+test("a pin's data: a variable's kept as it is now, with its run; a copy fits the card it is for", () => {
+  const theta = { name: "θ", type: "Vector{Float64}", summary: "3-element Vector{Float64}" };
+  const pin = variablePin(theta, { kind: "vector", values: [1, 2, 3] }, "2026-12-14T14:02:11Z");
+  assert.deepEqual(pin, {
+    kind: "variable",
+    name: "θ",
+    type: "Vector{Float64}",
+    summary: "3-element Vector{Float64}",
+    values: { kind: "vector", values: [1, 2, 3] },
+    time: "2026-12-14T14:02:11Z",
+  });
+  const card = v("θ", { pinned: pin.time });
+  assert.equal(pinFits(card, pin), true);
+  assert.equal(pinFits(v("θ"), pin), false, "a live card shows no copy");
+  assert.equal(pinFits(card, null), false, "no copy on disk");
+  const figPin = {
+    kind: "figure" as const,
+    run: "r1",
+    n: 1,
+    source: "a.jl",
+    time: pin.time,
+    mime: "image/svg+xml",
+    picture: "",
+  };
+  assert.equal(pinFits(card, figPin), false, "a figure's copy isn't a variable's");
+  assert.equal(pinFits({ ...BOARD.cards[0], pinned: pin.time }, figPin), true);
+  // unpinned: live again, the rest of the card as it was
+  assert.deepEqual(withPin(withPin(BOARD, "a", pin.time), "a", undefined), BOARD);
+});
+
+test("a run's time in a card's caption: the time today, the day before it otherwise", () => {
+  const now = new Date(2026, 11, 14, 18, 0);
+  assert.equal(runTime(new Date(2026, 11, 14, 14, 2).toISOString(), now), "14:02");
+  assert.equal(runTime(new Date(2026, 11, 12, 9, 5).toISOString(), now), "12 Dec 09:05");
+  assert.equal(runTime("", now), "");
 });
