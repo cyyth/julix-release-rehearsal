@@ -413,6 +413,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     tabItems,
     trashList,
     treeActions,
+    treeView,
     undoWords,
   } = useFiles({
     ws,
@@ -662,6 +663,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
               actions={treeActions}
               menu={menuFor}
               reveal={revealed}
+              treeView={treeView}
               onChosen={setChosenFiles}
               ws={ws}
               home={home}

@@ -10,6 +10,7 @@ import {
   type FileActions,
   type FileEntry,
   type FileStep,
+  type FileTreeHandle,
   type TrashItem,
 } from "@paperboatlab/ui/files";
 import { folderOf } from "@paperboatlab/ui/hub";
@@ -115,7 +116,10 @@ export function useFiles(o: FilesOf) {
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   /** What follows a move: tabs, pinned tabs, the shown file, the kept editor states. */
+  // the kit's tree (FilesPanel's): a rename or move, and their undo, keep its open folders open where they went
+  const treeView = useRef<FileTreeHandle>(null);
   const movedTo = (from: string, to: string) => {
+    treeView.current?.moved(from, to);
     docStates.rename(from, to);
     dispatch({ type: "tabs/moved", from, to });
   };
@@ -484,6 +488,7 @@ export function useFiles(o: FilesOf) {
     setHidden((h) => ({ ...h, b: false }));
   };
   return {
+    treeView,
     revealed,
     appLabels,
     askFolder,

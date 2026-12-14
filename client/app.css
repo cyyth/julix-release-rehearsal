@@ -797,10 +797,13 @@ button.drow.on {
 .ws.start {
   padding: 0 var(--gutter);
 }
+/* Files' body a flex column: the kit's tree takes the room left (flex: 1; min-height: 0) and scrolls itself, so its
+   band shows (paperboat-ui#361); the foot keeps its height */
 .filesp .panel-body {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
-.filesp .panel-body > * {
+.filesp .panel-body > :not(.files-tree) {
   flex: none;
 }

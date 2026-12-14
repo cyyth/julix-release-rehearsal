@@ -11,7 +11,7 @@ import {
   type FileTreeHandle,
 } from "@paperboatlab/ui/files";
 import { HubMark } from "@paperboatlab/ui/hub";
-import { useRef } from "react";
+import { type RefObject, useRef } from "react";
 import { tilde } from "@paperboatlab/ui/workspace";
 import type { Entry, Workspace } from "./api.ts";
 import { files as filesOf, rows } from "./entries.ts";
@@ -41,6 +41,7 @@ export function FilesPanel({
   ws,
   home,
   reveal,
+  treeView,
   ...panel
 }: ReturnType<ReturnType<typeof usePanelFit>["panel"]> & {
   /** The server's tree. */
@@ -58,9 +59,12 @@ export function FilesPanel({
   home: string | undefined;
   /** Reveal in Files (a tab's menu): the tree goes to it. */
   reveal?: { path: string };
+  /** The kit's tree, shared with the file actions (a rename keeps its open folders open). */
+  treeView?: RefObject<FileTreeHandle | null>;
 }) {
   const { current } = usePage().state.tabs;
-  const ref = useRef<FileTreeHandle>(null);
+  const own = useRef<FileTreeHandle>(null);
+  const ref = treeView ?? own;
   const collapse = <CollapseAllKey onClick={() => ref.current?.collapseAll()} />;
   return (
     <Panel
