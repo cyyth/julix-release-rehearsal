@@ -60,8 +60,8 @@ Files
 
 The folder's files, as a tree; the count of files beside its name.
 
-- **The head's keys**: **New script** (:kbd:`Ctrl N`), **New folder**, **⋯** (undo and redo the last step, and
-  **Trash**), and the key that hides the panel (:kbd:`Ctrl B`).
+- **The head's keys**: **New script** (:kbd:`Ctrl N`), **New folder**, **Collapse all** (closes every folder, from
+  0.4.2), **⋯** (undo and redo the last step, and **Trash**), and the key that hides the panel (:kbd:`Ctrl B`).
 - **A click** on a script opens it in the preview tab; a double click keeps it open.
 - **A row's menu** (right click): for a script, **Open**, **Open to the side**, **Run** (:kbd:`F5`), **Rename…**
   (:kbd:`F2`), **Duplicate**, **Copy path**, **Reveal in file manager**, **Make a package from these…** and **Move to
@@ -73,7 +73,8 @@ The folder's files, as a tree; the count of files beside its name.
   Space`, :kbd:`Ctrl A`; :kbd:`Escape` lets them go.
 - **The foot**: the folder's path, or *history kept by Malachite* in a hub.
 
-In an example, the tree only opens files and copies paths. Undo, the trash and choosing several are the same in
+In an example, the tree only opens files and copies paths, and its head has **Collapse all** and the key that hides
+the panel. Undo, the trash and choosing several are the same in
 every app; see :pb:`Files <paperboat/reference/interface#files>`.
 
 Script

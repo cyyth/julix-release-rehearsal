@@ -4,6 +4,19 @@ Release notes
 What changed in each release of Julix, newest first. Every release on
 `GitHub <https://github.com/paperboatlab/julix/releases>`_ has the full list.
 
+0.4.3
+-----
+
+Not released yet.
+
+- **A folder whose** ``Manifest.toml`` **doesn't parse** (a merge's conflict markers, say) starts Julia again, as in
+  0.4.1: ``include`` then says where the file is wrong, in one line. In 0.4.2 Julia didn't start: Julix reinstalled the
+  packages, which can't mend the file, and stopped. A reinstall that fails now starts Julia anyway.
+- **"Julia didn't start"** shows its reason in a few lines, so the notification stays inside the window; it was the
+  package manager's whole stack.
+- **A folder that pins JulixPlot 0.2.0 in its own Manifest** keeps it: how to move it to 0.2.1 is in
+  :doc:`guides/use-a-package`.
+
 0.4.2
 -----
 
@@ -12,7 +25,8 @@ What changed in each release of Julix, newest first. Every release on
 - **Figures in Paperboat's faces**: with JulixPlot 0.2.1, a saved figure has its title, axis labels and legend in
   Schibsted Grotesk and its tick numbers in IBM Plex Mono, both shipped with JulixPlot (julix#239). The Julix examples
   and the julixplot package's example use it. If you installed the julixplot package before, ``paperboat package
-  update julixplot`` brings it.
+  update julixplot`` brings it. A folder whose own ``Manifest.toml`` pins JulixPlot 0.2.0 keeps it; see
+  :doc:`guides/use-a-package` to move it.
 - **The JulixPlot example plots** when you run it whole (F5), not only its figure cell (paperboat-examples#98).
 - **Examples open about 2 s faster** when Paperboat already holds their packages: nothing is installed again
   (julix#236). A package whose files are incomplete is still installed again before the session starts (julix#239).

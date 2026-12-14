@@ -14,6 +14,7 @@ import {
   recipe,
   recorded,
   slug,
+  tail,
   userHasJulixPlot,
 } from "../server/packages.ts";
 
@@ -243,4 +244,19 @@ test("a package in the depot without an artifact it needs is missing: a partial 
   assert.deepEqual(missing(d, own, deps), []);
   fs.rmSync(path.join(deps, "artifacts"), { recursive: true });
   assert.deepEqual(missing(d, own, deps), ["Cairo"]);
+});
+
+test("a Pkg failure in a message: from its last ERROR line, whole lines, its stack left out (QA 0.4.2, F9)", () => {
+  const stack = Array.from({ length: 60 }, (_, i) => `   [${i}] f${i}(x::Int) @ Pkg.API ~/pkg/src/API.jl:${i}`).join(
+    "\n",
+  );
+  const log = `\x1b[32m  Activating\x1b[39m project\nERROR: LoadError: TOML Parser error:\n/work/project/Manifest.toml:96:1 invalid key\n<<<<<<< HEAD\nStacktrace:\n${stack}\n`;
+  const t = tail(log);
+  assert.match(t, /^ERROR: LoadError: TOML Parser error:\n\/work\/project\/Manifest.toml:96:1 invalid key/);
+  assert.equal(t.split("\n").length, 8);
+  assert.ok(!t.includes("\x1b"));
+  assert.equal(tail("a\nb\nc"), "a\nb\nc"); // no ERROR: its last lines
+  const long = tail(`ERROR: ${"x".repeat(3000)}`);
+  assert.equal(long.length, 1500);
+  assert.ok(long.endsWith("…"));
 });

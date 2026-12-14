@@ -287,9 +287,24 @@ async function exec(
     }
     const { text } = await control.call<{ text: string }>("logs", { lease: lease.id, tail: 4000 });
     const out = parse(text);
-    if (!out.done) throw new PackageError(say("julix.msg.package-manager-stopped", { output: text.slice(-1500) }));
+    if (!out.done) throw new PackageError(say("julix.msg.package-manager-stopped", { output: tail(text) }));
     return out.packages;
   } finally {
     control.call("release", { lease: lease.id }).catch(() => {});
   }
+}
+
+/** What Pkg said last, for a message: from its last `ERROR:` line on (its stack after it left out past `lines`), else
+ *  its last lines; whole lines, at most `chars`. */
+export function tail(log: string, lines = 8, chars = 1500): string {
+  const all = log
+    .replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, "g"), "") // the colour codes
+    .replace(/\r/g, "")
+    .split("\n")
+    .filter((l) => l.trim());
+  const at = all.findLastIndex((l) => /^\s*ERROR:/.test(l));
+  let out = at >= 0 ? all.slice(at, at + lines) : all.slice(-lines);
+  while (out.length > 1 && out.join("\n").length > chars) out = at >= 0 ? out.slice(0, -1) : out.slice(1);
+  const text = out.join("\n");
+  return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
 }

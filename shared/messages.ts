@@ -650,3 +650,12 @@ export type Said = KitSaid<MessageId>;
 /** The catalogue's lookups (the kit's, plain JavaScript, so the server runs them as the page does): `say(id, values)`,
  *  its words filled in; `messageSpec(id)`, its entry. */
 export const { say, spec: messageSpec } = catalogue(MESSAGES);
+
+/** Why a session didn't start, short enough for a toast that stays inside the window (its title always shows): the
+ *  first `lines` lines, at most `chars`, and "…" where it was cut. A Pkg stack is 60 lines. */
+export function brief(why: string, lines = 6, chars = 480): string {
+  const all = why.split("\n");
+  let out = all.slice(0, lines).join("\n");
+  if (out.length > chars) out = out.slice(0, chars).replace(/\s+\S*$/, "");
+  return out.length < why.trimEnd().length ? `${out}…` : out;
+}

@@ -271,7 +271,11 @@ export class JuliaSession {
         const lacking = missing(root, own, shared);
         if (lacking.length) {
           step(`Installing ${lacking.length === 1 ? lacking[0] : `${lacking.length} packages`} from the Manifest`);
-          await instantiate(this.control, this.folder, step);
+          // a Manifest that doesn't parse (a merge's conflict markers) can't be installed from: Julia starts anyway, and
+          // the run's `include` says where the file is wrong, in one line, as before 0.4.2 (QA 0.4.2, F9)
+          await instantiate(this.control, this.folder, step).catch((e) => {
+            if (!/Could not parse manifest/.test(String((e as Error)?.message))) throw e;
+          });
         } else trusted = fs.existsSync(path.join(root, "Manifest.toml"));
       }
       // ponytail: one retry; a Julia that ends while starting (seen once, exit 0, no output) usually starts the second time
@@ -310,7 +314,8 @@ export class JuliaSession {
         rt.close();
         await this.control.call("release", { lease: lease.id }).catch(() => {});
         step("Reinstalling the Manifest's packages");
-        await instantiate(this.control, this.folder, step);
+        // a reinstall that fails starts Julia anyway, as one never tried would: the run then says what doesn't load
+        await instantiate(this.control, this.folder, step).catch(() => {});
         ({ lease, rt } = await start().catch(() => start()));
         rt.onClose = () => this.drop();
         step("Precompiling");

@@ -3,6 +3,7 @@
 import { type Example, readStored, type useToasts, writeStored } from "@paperboatlab/ui";
 import { type RefObject, useCallback, useEffect } from "react";
 import { api, type Paused } from "./api.ts";
+import { brief } from "../shared/messages.ts";
 import { setDocsVersion, toast } from "./help.ts";
 import { usePage } from "./state/page.tsx";
 import type { How } from "./state/tabs.ts";
@@ -138,7 +139,7 @@ export function useNotStarted(show: Toasts["show"], fail: Toasts["fail"]) {
     (error: string, id: number | null) =>
       show({
         ...(id !== null ? { id } : {}),
-        ...toast("julix.msg.julia-not-started", { error }),
+        ...toast("julix.msg.julia-not-started", { error: brief(error) }),
         actions: [
           {
             label: "Retry",

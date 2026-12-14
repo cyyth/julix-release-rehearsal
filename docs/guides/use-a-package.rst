@@ -23,7 +23,17 @@ Variations
   package for you, once, when your package indexes have it. Otherwise it adds JulixPlot to the folder's project. To
   install it yourself, from its repository at a release (Paperboat 0.5.0 or later)::
 
-     paperboat package add julia https://github.com/paperboatlab/JulixPlot.jl@v0.2.0
+     paperboat package add julia https://github.com/paperboatlab/JulixPlot.jl@v0.2.1
+
+- **A folder whose own** ``Manifest.toml`` **pins JulixPlot** keeps the version it pins, as a Manifest is meant to: one
+  that pins 0.2.0 draws its saved figures in TeX Gyre Heros, not Schibsted Grotesk and IBM Plex Mono (from 0.4.2). To
+  move it to 0.2.1, set these three lines of the ``[[deps.JulixPlot]]`` entry in its ``Manifest.toml``, or copy the
+  JulixPlot example's ``Manifest.toml`` into the folder, then restart the session (**Kernel › Restart**): Julix installs
+  it before the session starts. A Julix session has no network, so ``] add`` in it can't fetch JulixPlot::
+
+     git-tree-sha1 = "ef9d431a9ff2bd6d2cd9afec28d0a972b8fdf7c2"
+     repo-rev = "13f23afbc3e237643dd965eb14e9b5875d7e39fc"
+     version = "0.2.1"
 
 Julix has no package manager of its own: **Kernel › Julia packages…** is greyed and says where packages are
 managed, and **Kernel › Manage runtimes…** opens the Launcher's **Runtimes** page.

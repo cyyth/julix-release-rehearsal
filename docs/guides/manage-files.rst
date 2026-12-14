@@ -16,7 +16,7 @@ Variations
 - **Redo:** :kbd:`Ctrl Shift Z` in **Files**. **Edit › Undo** names the step (*Undo rename of fit.jl*) while **Files**
   has the focus; in the script, it is the script's own undo.
 - **Duplicate**, **Copy path** and **Reveal in file manager** are in a row's menu.
-- **Find your way in deep folders:** :kbd:`Left` and :kbd:`Backspace` go up to the folder above (only :kbd:`Del`
+- **Find your way in deep folders** (from 0.4.2): :kbd:`Left` and :kbd:`Backspace` go up to the folder above (only :kbd:`Del`
   deletes). Folders start closed but the open script's, the ones you open are kept for this folder or hub, and
   **Collapse all** at the top of **Files** closes them. Deep down, a band over the tree names the folders above; click
   one to go up to it.

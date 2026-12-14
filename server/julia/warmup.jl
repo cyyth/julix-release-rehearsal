@@ -3,11 +3,19 @@
 let id = Base.identify_package("JulixPlot")
   if id !== nothing
     # a package that doesn't load (a depot missing a file the server's check can't see) says so: the session
-    # instantiates and starts again (server/session.ts)
+    # instantiates and starts again (server/session.ts). Not when the Manifest doesn't parse (a merge's conflict
+    # markers): a reinstall can't mend that, and the run's own `include` says where, in one line
     P = try
       Base.require(id)
     catch e
-      error("JULIX-LOAD-FAILED: ", sprint(showerror, e))
+      # as loading reads it; only a parse error counts (no Manifest, or anything else: the reinstall is tried)
+      parses = try
+        Base.parsed_toml(joinpath(ENV["PAPERBOAT_PROJECT"], "Manifest.toml"))
+        true
+      catch err
+        !(err isa Base.TOML.ParserError)
+      end
+      parses ? error("JULIX-LOAD-FAILED: ", sprint(showerror, e)) : rethrow()
     end
     Base.invokelatest() do
       fig = P.Figure(; size = (400, 300))
