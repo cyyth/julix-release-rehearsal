@@ -18,7 +18,7 @@ import { FIGURE } from "../shared/types.ts";
 
 import type { FigureRef } from "./state/figures.ts";
 import type { Dragged } from "./board/model.ts";
-import { finiteSamples, toNumber, toNumbers } from "../shared/numbers.ts";
+import { exactCells, finiteSamples, type Num, toNumber, toNumbers } from "../shared/numbers.ts";
 import { arraySize, ValuesTable } from "./ValuesTable.tsx";
 
 /** What a type is, briefly: `Matrix{Float64}` stays, a long parametric type keeps its head. */
@@ -63,7 +63,12 @@ export function WorkspacePanel({
   }, [figures]);
   const [sel, setSel] = useState<string | null>(null);
   // the variable editor (the kit's): numbers as a table that edits the session's variable; anything else as text
-  const [editing, setEditing] = useState<{ v: Variable; value: ValueGridValue | string } | null>(null);
+  // `was`: what it opened on, exactly (the grid holds doubles: NaN, Inf and a big integer need it to go back unchanged)
+  const [editing, setEditing] = useState<{
+    v: Variable;
+    value: ValueGridValue | string;
+    was?: Num | Num[] | Num[][];
+  } | null>(null);
   const edit = (v: Variable) =>
     api.values(v.name).then(
       (r) =>
@@ -78,6 +83,14 @@ export function WorkspacePanel({
                 : r.kind === "matrix"
                   ? r.rows.map(toNumbers)
                   : v.summary,
+          was:
+            r?.kind === "scalar"
+              ? r.value
+              : r?.kind === "vector"
+                ? r.values
+                : r?.kind === "matrix"
+                  ? r.rows
+                  : undefined,
         }),
       () => setEditing({ v, value: v.summary }),
     );
@@ -196,7 +209,10 @@ export function WorkspacePanel({
           tags={[editing.v.type, typeof editing.value === "string" ? "read-only" : "edits the session"]}
           onChange={(value) => {
             setEditing({ ...editing, value });
-            api.setValues(editing.v.name, value as number | number[] | number[][]).catch(onError);
+            const grid = value as number | number[] | number[][];
+            api
+              .setValues(editing.v.name, editing.was === undefined ? grid : exactCells(grid, editing.was))
+              .catch(onError);
           }}
           onClose={() => setEditing(null)}
         />

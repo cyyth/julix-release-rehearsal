@@ -15,6 +15,13 @@ Not released yet.
   table in the Workspace panel, as on the Board. The editor's result chips tell a vector's first values and a matrix's
   size instead of drawing a sparkline or a heatmap. **Save board as .pbr** writes a vector as a plain table, with no
   time view for a results viewer to graph.
+- **A number as Julia shows it, and values that fit**: a number's card and chip show Julia's own text (``0.3333333333333333``,
+  ``9007199254740993``, ``1.0e20``, ``-0.0``, ``0x07``), sized to fit its card. A chip stays clear of its line's code: it
+  ends in an ellipsis where the line leaves little room, and is hidden where it leaves none. A small card's vector cuts a
+  long value with an ellipsis, never at the card's edge. The variable editor keeps the values you did not change
+  (``Inf``, ``-Inf``, ``NaN`` and integers past 2^53 stayed as they were; they became ``NaN`` or failed). Dragging a
+  variable out of the Workspace panel shows the Board over a script you have been editing, and a drop that misses the Board
+  never types its name into the script.
 
 0.5.0
 -----

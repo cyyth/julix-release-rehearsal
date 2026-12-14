@@ -137,3 +137,37 @@ test("a graph gets the samples that are numbers: a missing value is left out, no
   assert.deepEqual(finiteSamples(t, y), { times: [0, 3], values: [1, 4] });
   assert.equal(finiteSamples(t, y), finiteSamples(t, y), "the same channel, the same samples");
 });
+
+test("a scalar carries Julia's own text for it, and its number for anything numeric (V2s)", () => {
+  // what values.jl prints for a scalar: the number, a tab, `show` of it
+  assert.deepEqual(parseValues("s9007199254740993\t9007199254740993"), {
+    kind: "scalar",
+    value: "9007199254740993",
+    text: "9007199254740993",
+  });
+  assert.deepEqual(parseValues("s0.3333333333333333\t0.3333333333333333"), {
+    kind: "scalar",
+    value: 0.3333333333333333,
+    text: "0.3333333333333333",
+  });
+  assert.deepEqual(parseValues("s1.0e20\t1.0e20"), { kind: "scalar", value: 1e20, text: "1.0e20" });
+  assert.deepEqual(parseValues("s-0.0\t-0.0"), { kind: "scalar", value: -0, text: "-0.0" });
+  assert.deepEqual(parseValues("s7\t0x07"), { kind: "scalar", value: 7, text: "0x07" });
+  assert.deepEqual(parseValues("sNaN\tNaN"), { kind: "scalar", value: "NaN", text: "NaN" });
+  assert.deepEqual(parseValues("s1234567\t1234567"), { kind: "scalar", value: 1234567, text: "1234567" });
+  assert.deepEqual(parseValues("s2.5"), { kind: "scalar", value: 2.5 }, "a text-less line is as it was");
+});
+
+test("a chip says a few digits of a float, as Julia's compact show does, and an integer exactly", () => {
+  assert.equal(showNum(0.9386562311243736, "Float64", true), "0.938656");
+  assert.equal(showNum(0.4855900237489621, "Float64", true), "0.48559");
+  assert.equal(showNum(1 / 3, "Float64", true), "0.333333");
+  assert.equal(showNum(1e20, "Float64", true), "1.0e20");
+  assert.equal(showNum(123456.789, "Float64", true), "123457.0");
+  assert.equal(showNum(1e-12, "Float64", true), "1.0e-12");
+  assert.equal(showNum(-0.000123456789, "Float64", true), "-0.000123457");
+  assert.equal(showNum("Inf", "Float64", true), "Inf");
+  assert.equal(showNum(1234567, "Int64", true), "1234567", "an integer is never cut");
+  assert.equal(showNum("9007199254740993", "Int64", true), "9007199254740993");
+  assert.equal(showNum(0.1, "Float64"), "0.1", "not compact: as before");
+});

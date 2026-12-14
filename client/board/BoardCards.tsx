@@ -8,9 +8,9 @@
 import { Icon, Spinner } from "@paperboatlab/ui";
 import type { Placed } from "@paperboatlab/ui/board";
 import { BoardGone } from "@paperboatlab/ui/board";
-import { DisplayInstrument, GraphInstrument, Instrument, TexText } from "@paperboatlab/ui/plot";
+import { GraphInstrument, Instrument, TexText } from "@paperboatlab/ui/plot";
 import { baseName } from "@paperboatlab/ui/workspace";
-import { Suspense, lazy, memo, useCallback, useEffect, useState } from "react";
+import { type CSSProperties, Suspense, lazy, memo, useCallback, useEffect, useState } from "react";
 import { api, type Figure, type Values, type Variable } from "../api.ts";
 import { finiteSamples } from "../../shared/numbers.ts";
 import { arraySize, ValuesTable } from "../ValuesTable.tsx";
@@ -191,9 +191,23 @@ export const VariableFace = memo(function VariableFace({
         />
       </Instrument>
     );
-  const latest = vals?.kind === "scalar" && typeof vals.value === "number" ? vals.value : variable.summary; // NaN, Inf: as Julia says
-  return <DisplayInstrument name={name} detail={detail} latest={latest} size={place.size} />;
+  // a number as Julia's `show` says it (the session's own text, or what the variable's summary says: a pin from before
+  // that was kept has none): never the kit's four digits, nor a double that is not the value (2^53 + 1)
+  const text = vals?.kind === "scalar" && vals.text !== undefined ? vals.text : variable.summary;
+  return <ScalarFace name={name} detail={detail} text={text} />;
 });
+
+/** A number or any one value, large on its card as Julia prints it. The text is fitted to the card: its size shrinks
+ *  with its length, and what still doesn't fit ends in an ellipsis (its title says all of it). */
+function ScalarFace({ name, detail, text }: { name: string; detail: string; text: string }) {
+  return (
+    <Instrument name={name} detail={detail} className="display board-scalar">
+      <span className="rd" style={{ "--chars": Math.max(4, text.length) * 0.62 } as CSSProperties}>
+        <output title={text}>{text}</output>
+      </span>
+    </Instrument>
+  );
+}
 
 /** The most rows a card's table shows, by its size: it scrolls inside the card to them, then says how many more. */
 const ROWS_BY_SIZE: Record<string, number> = { compact: 50, normal: 100, large: 200, xlarge: 500 };

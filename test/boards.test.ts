@@ -493,6 +493,9 @@ test("a pin's data as the page sends it: a variable's kept, read back, forgotten
       ],
     },
     { kind: "scalar", value: 0.25 },
+    // a number with Julia's own text (V2s): 2^53 + 1, 1//3, 0x07 are what that says, not what the double does
+    { kind: "scalar", value: "9007199254740993", text: "9007199254740993" },
+    { kind: "scalar", value: 0.3333333333333333, text: "1//3" },
     null,
   ])
     assert.deepEqual((boards.putPin("b", "c2", { ...theta, values }) as { values: unknown }).values, values);

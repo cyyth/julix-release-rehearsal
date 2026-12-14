@@ -22,7 +22,7 @@ import {
 } from "./packages.ts";
 import { newsNote, packageNews, usedKinds } from "./changes.ts";
 import { say } from "../shared/messages.ts";
-import { type Num, readNum } from "../shared/numbers.ts";
+import { elementType, type Num, readNum } from "../shared/numbers.ts";
 import {
   type Breakpoint,
   FIGURE,
@@ -39,11 +39,44 @@ import {
 
 const PACKAGE_KINDS = usedKinds();
 
-/** What values.jl printed, read: s<scalar>, v<vector>, m<columns>;<rows>, or a time series as t<times> and, for each
+/** The element type the variable editor keeps: an integer type or Float16, Float32, Float64 as the variable's own type
+ *  says it (Vector{Int8}, Matrix{Float32}, UInt64); anything else (a Bool, a range of Float64) is written as Float64. */
+export function editedType(type: string): string {
+  const of = elementType(type);
+  return /^(U?Int(8|16|32|64|128)?|BigInt|Float(16|32|64))$/.test(of) ? of : "Float64";
+}
+
+/** The Julia code that sets variable `name` (of `type`) to what the variable editor sends: a number, a vector or a matrix
+ *  of `Num`s. Each is written as the literal it is: an integer's digits exactly (Int64's typemax, a BigInt), NaN, Inf and
+ *  -Inf as Julia's own, a float as JS says it (an integer type takes it rounded). */
+export function valueCode(name: string, type: string, value: Num | null | (Num | null)[] | (Num | null)[][]): string {
+  const T = editedType(type);
+  const integer = /^(U?Int|BigInt)/.test(T);
+  const lit = (x: Num | null): string => {
+    if (x === null || x === "NaN") return "NaN";
+    if (x === "Inf" || x === "-Inf") return x;
+    if (typeof x === "string") return x; // an integer's digits
+    if (!Number.isFinite(x)) return x > 0 ? "Inf" : x < 0 ? "-Inf" : "NaN";
+    if (integer) return BigInt(Math.round(x)).toString();
+    const t = String(x);
+    return t.includes(".") || /e/i.test(t) ? t : `${t}.0`;
+  };
+  const code = !Array.isArray(value)
+    ? `${T}(${lit(value)})`
+    : Array.isArray(value[0])
+      ? `${T}[${(value as (Num | null)[][]).map((r) => r.map(lit).join(" ")).join("; ")}]`
+      : `${T}[${(value as (Num | null)[]).map(lit).join(", ")}]`;
+  return `Core.eval(@__MODULE__, :(${name} = ${code}));`;
+}
+
+/** What values.jl printed, read: s<scalar>[<tab><its text in Julia>], v<vector>, m<columns>;<rows>, or a time series as t<times> and, for each
  *  channel, a line "<label>\t<unit>" and a line of its values; null for anything else (it printed nothing). */
 export function parseValues(text: string): Values | null {
   const list = (s: string | undefined) => (s ? s.split(",").map(readNum) : []);
-  if (text.startsWith("s")) return { kind: "scalar", value: readNum(text.slice(1)) };
+  if (text.startsWith("s")) {
+    const [value, shown] = text.slice(1).split("\t"); // the number, then Julia's own text for it
+    return { kind: "scalar", value: readNum(value), ...(shown ? { text: shown } : {}) };
+  }
   if (text.startsWith("v")) return { kind: "vector", values: list(text.slice(1)) };
   if (text.startsWith("t")) {
     const [times, ...rest] = text.slice(1).split("\n");
@@ -601,25 +634,12 @@ export class JuliaSession {
     return parseShared(text);
   }
 
-  /** The variable editor's change: the same name, the new numbers, its element type kept (Int stays Int). */
-  async setValues(name: string, value: number | number[] | number[][]): Promise<void> {
+  /** The variable editor's change: the same name, the new numbers, its element type kept (Int8 stays Int8, Float32
+   *  Float32; anything else Float64). */
+  async setValues(name: string, value: Num | Num[] | Num[][]): Promise<void> {
     if (!this.known(name)) throw new Error(`${name} isn't a variable of the session`);
-    const ints = /^(Int|Vector\{Int|Matrix\{Int|Array\{Int)/.test(
-      this.variables.find((v) => v.name === name)?.type ?? "",
-    );
-    const lit = (x: number) => {
-      // biome-ignore lint/suspicious/noSelfCompare: x !== x is the NaN test
-      if (!Number.isFinite(x)) return x !== x ? "NaN" : x > 0 ? "Inf" : "-Inf";
-      return ints ? String(Math.round(x)) : String(x).includes(".") || /e/i.test(String(x)) ? String(x) : `${x}.0`;
-    };
-    const T = ints ? "Int" : "Float64";
-    const code =
-      typeof value === "number"
-        ? lit(value)
-        : Array.isArray(value[0])
-          ? `${T}[${(value as number[][]).map((r) => r.map(lit).join(" ")).join("; ")}]`
-          : `${T}[${(value as number[]).map(lit).join(", ")}]`;
-    await this.quiet(`Core.eval(@__MODULE__, :(${name} = ${code}));`, "variable editor", false);
+    const code = valueCode(name, this.variables.find((v) => v.name === name)?.type ?? "", value);
+    await this.quiet(code, "variable editor", false);
     await this.refreshVariables();
   }
 

@@ -69,11 +69,12 @@ export type Run = {
 /** A variable of the session, as the Workspace panel lists it. */
 export type Variable = { name: string; type: string; summary: string; size?: number };
 
-/** A numeric variable's values, for the Workspace panel and a Board's card: a number, a vector or a matrix (shown as
+/** A numeric variable's values, for the Workspace panel and a Board's card: a number (`value`; `text`: as Julia's `show`
+ *  prints it, the form to show: 2^53 + 1, 1/3 as 1//3 for a Rational, 0x07, -0.0), a vector or a matrix (shown as
  *  their values, never as a graph), or a time series (JulixBase's `Series`, `ResultSeries` or `SystemRun`: times and
  *  one or more channels of values at those times, shown as a graph). */
 export type Values =
-  | { kind: "scalar"; value: Num }
+  | { kind: "scalar"; value: Num; text?: string }
   | { kind: "vector"; values: Num[] }
   | { kind: "matrix"; rows: Num[][] }
   | { kind: "series"; t: Num[]; channels: SeriesChannel[] };

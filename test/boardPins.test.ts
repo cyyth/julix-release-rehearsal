@@ -132,7 +132,7 @@ test(
       // run again: a figure of one plot, θ now a number; the run's own figures cleared
       seedScene(ws, "r2", "lines", R2);
       await call("POST", "/api/figures/remove", { run: "r1" });
-      setValues(page, { kind: "scalar", value: 42 });
+      setValues(page, { kind: "scalar", value: 42, text: "42.0" }); // as Julia shows it
       await ran(page, "r2", R2);
       await variablesSay(page, [{ ...THETA, type: "Float64", summary: "42.0" }]);
       await page.waitForTimeout(600);
@@ -152,7 +152,7 @@ test(
       assert.equal(fs.existsSync(pinData(ws, "f1")), false, "its copy is forgotten");
       await (await key(page, "θ", /unpin θ/)).click();
       await onDisk(ws, "compare", (b) => !b.cards[1].pinned, "θ's card live again");
-      await cardOn(page, "θ").getByText("42", { exact: true }).waitFor();
+      await cardOn(page, "θ").getByText("42.0", { exact: true }).waitFor();
     }),
 );
 

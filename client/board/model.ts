@@ -177,7 +177,7 @@ export function showOf(c: BoardCard, kind: Values["kind"] | undefined): "number"
 }
 
 /** A variable's type that holds an array of numbers (a vector, a range, a matrix), shown as its values. */
-export const ARRAY_TYPE =
+const ARRAY_TYPE =
   /^((Base|LinearAlgebra)\.)?(Vector|Matrix|Array|BitVector|BitMatrix|BitArray|Adjoint|Transpose|SubArray|OneTo|StepRange|UnitRange|LinRange|StepRangeLen|AbstractRange)\b/;
 /** A variable's type that may be one of JulixBase's time series (the session says, by its module), shown as a graph. */
 export const SERIES_TYPE = /^(JulixBase\.)?(Series|ResultSeries|SystemRun)$/;

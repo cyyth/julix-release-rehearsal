@@ -213,7 +213,11 @@ function nullsAsNaN(values: Values): Values {
   const fix = (xs: unknown[]) => xs.map((x) => x ?? "NaN") as never;
   switch (values.kind) {
     case "scalar":
-      return { kind: "scalar", value: values.value ?? "NaN" };
+      return {
+        kind: "scalar",
+        value: values.value ?? "NaN",
+        ...(values.text !== undefined ? { text: values.text } : {}),
+      };
     case "vector":
       return { kind: "vector", values: fix(values.values) };
     case "matrix":
@@ -250,7 +254,9 @@ export function readPinned(v: unknown): Pinned {
     if (values !== null) {
       const ok =
         isObject(values) &&
-        ((values.kind === "scalar" && isNumber(values.value)) ||
+        ((values.kind === "scalar" &&
+          isNumber(values.value) &&
+          (values.text === undefined || typeof values.text === "string")) ||
           (values.kind === "vector" && Array.isArray(values.values) && values.values.every(isNumber)) ||
           (values.kind === "matrix" &&
             Array.isArray(values.rows) &&

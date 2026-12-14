@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyRun, resultsOf, short } from "../client/results.ts";
+import { applyRun, resultsOf } from "../client/results.ts";
 
 test("a run's top-level lines: names, functions, figures; a block's lines are its own", () => {
   const code = [
@@ -37,13 +37,6 @@ test("a run's top-level lines: names, functions, figures; a block's lines are it
       [27, ["C"], false, false],
     ],
   );
-});
-
-test("numbers as a chip says them", () => {
-  assert.equal(short("0.08686000000000008"), "0.08686");
-  assert.equal(short("600.0"), "600");
-  assert.equal(short("1.6740984680432243e-12"), "1.67e-12");
-  assert.equal(short("Axis(2 plots)"), "Axis(2 plots)");
 });
 
 test("a run replaces its lines' results; a failed one clears them; the console has none", () => {

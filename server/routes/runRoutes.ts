@@ -1,6 +1,7 @@
 // The folder's Julia session: runs, a debug run's steps, interrupt and restart, the variables and their values, the
 // editor's lint and completion, and Help.
 import { say } from "../../shared/messages.ts";
+import { isNum, type Num } from "../../shared/numbers.ts";
 import type { Kind } from "../../shared/types.ts";
 import { FolderError } from "../folder.ts";
 import type { FolderCtx, Routes } from "./context.ts";
@@ -59,16 +60,14 @@ export const runRoutes: Routes<FolderCtx> = {
     return { result: await session.ask(op, body.args && typeof body.args === "object" ? body.args : {}) };
   },
   "GET /api/values": async ({ q, session }) => await session.values(q("name")),
-  // the variable editor: the same name, new numbers
+  // the variable editor: the same name, new numbers, each a JSON number or its text where JSON has none ("NaN", "Inf",
+  // "-Inf", an integer's digits past 2^53); null, from an older page, is NaN
   "PUT /api/values": async ({ body, str, session }) => {
     const v = body.value;
-    const ok = (x: unknown) => typeof x === "number" || x === null; // JSON has no Inf or NaN: null stands for NaN
+    const ok = (x: unknown) => isNum(x);
     if (!(ok(v) || (Array.isArray(v) && v.every((r) => ok(r) || (Array.isArray(r) && r.every(ok))))))
       throw new FolderError(say("julix.msg.bad-request", { why: "value is a number, a list or a list of rows" }));
-    await session.setValues(
-      str("name"),
-      JSON.parse(JSON.stringify(v), (_k, x) => (x === null ? NaN : x)),
-    );
+    await session.setValues(str("name"), v as Num | Num[] | Num[][]);
     return {};
   },
   "GET /api/help": async ({ url, session }) => await session.helpItems(url.searchParams.get("q") ?? ""),

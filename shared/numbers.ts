@@ -87,13 +87,14 @@ function shortest(x: number, bits: 32 | 64): { digits: string; exp: number } {
 }
 
 /** A float as Julia's `show` prints it: the shortest digits that read back the same, "1.0e20" from 1e6 up and
- *  "1.0e-5" below 1e-4, "-0.0", NaN, Inf and -Inf. */
-export function showFloat(x: number, bits: 32 | 64 = 64): string {
+ *  "1.0e-5" below 1e-4, "-0.0", NaN, Inf and -Inf. `compact`: as `show` does with `:compact => true`, at most 6
+ *  significant digits (0.9386562311243736 is 0.938656): a glance at a value, as a chip says it. */
+export function showFloat(x: number, bits: 32 | 64 = 64, compact = false): string {
   if (Number.isNaN(x)) return "NaN";
   if (!Number.isFinite(x)) return x > 0 ? "Inf" : "-Inf";
   if (x === 0) return Object.is(x, -0) ? "-0.0" : "0.0";
   const sign = x < 0 ? "-" : "";
-  const { digits, exp } = shortest(Math.abs(x), bits);
+  const { digits, exp } = shortest(compact ? Number(Math.abs(x).toPrecision(6)) : Math.abs(x), compact ? 64 : bits);
   if (exp < -4 || exp >= 6) return `${sign}${digits[0]}.${digits.slice(1) || "0"}e${exp}`;
   if (exp < 0) return `${sign}0.${"0".repeat(-exp - 1)}${digits}`;
   const whole = digits.slice(0, exp + 1).padEnd(exp + 1, "0");
@@ -101,11 +102,48 @@ export function showFloat(x: number, bits: 32 | 64 = 64): string {
 }
 
 /** A variable's number as Julia prints it, by its element type (`elementType`): an integer type exactly, a Bool as
- *  true or false, a Float32 as its own shortest digits, anything else as a Float64. */
-export function showNum(x: Num | null, of: string): string {
+ *  true or false, a Float32 as its own shortest digits, anything else as a Float64 (`compact`: at most 6 digits). */
+export function showNum(x: Num | null, of: string, compact = false): string {
   if (x === null) return "NaN";
   if (typeof x === "string") return x;
   if (of === "Bool") return x ? "true" : "false";
   if (INTEGER.test(of) && Number.isInteger(x)) return BigInt(x).toString();
-  return showFloat(x, of === "Float32" ? 32 : 64);
+  return showFloat(x, of === "Float32" ? 32 : 64, compact);
+}
+
+/** What the variable editor holds: a number, a vector or a matrix, as numbers (the kit's grid: JS doubles). */
+export type Grid = number | number[] | number[][];
+
+const asGrid = (x: Num | readonly Num[] | readonly (readonly Num[])[]): (readonly Num[])[] => {
+  if (!Array.isArray(x)) return [[x as Num]];
+  return Array.isArray(x[0]) ? (x as (readonly Num[])[]) : (x as Num[]).map((v) => [v]);
+};
+
+/** What the editor changed, as the server takes it: a `Num` for each cell. The editor holds JS doubles, which have no
+ *  NaN or Inf in JSON and an integer past 2^53 only rounded, so a cell that holds what it held (the double of its
+ *  `was`) goes back as that `Num` and is never read from its double: NaN, Inf, -Inf and Int64's typemax stay what they
+ *  are. A cell the editor moved (a row dropped, a column added) is found by its value, where that says which it was;
+ *  one that was typed is its number (NaN, Inf and -Inf as text). `was`: the values the editor opened on. */
+export function exactCells(
+  edited: Grid,
+  was: Num | readonly Num[] | readonly (readonly Num[])[],
+): Num | Num[] | Num[][] {
+  const old = asGrid(was);
+  const same = (a: number, b: number) => Object.is(a, b) || a === b;
+  const byValue = new Map<number, Num | null>(); // a double that is one `Num` only (null: it is several)
+  for (const row of old)
+    for (const x of row) {
+      const d = toNumber(x);
+      byValue.set(d, byValue.has(d) && byValue.get(d) !== x ? null : x);
+    }
+  const typed = (n: number): Num => (Number.isFinite(n) ? n : Number.isNaN(n) ? "NaN" : n > 0 ? "Inf" : "-Inf");
+  const cell = (n: number, r: number, c: number): Num => {
+    const at = old[r]?.[c];
+    if (at !== undefined && same(toNumber(at), n)) return at;
+    const found = byValue.get(n);
+    return found ?? typed(n);
+  };
+  if (typeof edited === "number") return cell(edited, 0, 0);
+  if (Array.isArray(edited[0])) return (edited as number[][]).map((row, r) => row.map((n, c) => cell(n, r, c)));
+  return (edited as number[]).map((n, r) => cell(n, r, 0));
 }

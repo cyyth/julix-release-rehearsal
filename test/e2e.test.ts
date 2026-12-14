@@ -165,8 +165,29 @@ PBFig()`,
       ],
     });
     assert.deepEqual(await s.values("h").then((v) => v && v.kind === "vector" && v.values.length), 200);
-    assert.deepEqual(await s.values("K"), { kind: "scalar", value: 4.97 });
+    assert.deepEqual(await s.values("K"), { kind: "scalar", value: 4.97, text: "4.97" });
     assert.equal(await s.values("nope"), null); // only a name the session listed
+
+    // a scalar comes with Julia's own `show` of it, besides its number (V2s): what a double cannot say, it says
+    await done(
+      s.run(
+        "console",
+        "console",
+        "s_big = 2^53 + 1; s_third = 1/3; s_e20 = 1e20; s_negzero = -0.0; s_u8 = UInt8(7); s_rat = 1//3; s_true = true; s_f32 = 0.1f0",
+      ),
+    );
+    const texts = async (names: string[]) =>
+      Promise.all(names.map(async (n) => (await s.values(n)) as { value: unknown; text: string }));
+    assert.deepEqual(await texts(["s_big", "s_third", "s_e20", "s_negzero", "s_u8", "s_rat", "s_true", "s_f32"]), [
+      { kind: "scalar", value: "9007199254740993", text: "9007199254740993" },
+      { kind: "scalar", value: 1 / 3, text: "0.3333333333333333" },
+      { kind: "scalar", value: 1e20, text: "1.0e20" },
+      { kind: "scalar", value: -0, text: "-0.0" },
+      { kind: "scalar", value: 7, text: "0x07" },
+      { kind: "scalar", value: 1 / 3, text: "1//3" },
+      { kind: "scalar", value: 1, text: "true" },
+      { kind: "scalar", value: Math.fround(0.1), text: "0.1f0" },
+    ]);
 
     // the variable editor sets the same name, keeping its element type
     await s.setValues("M", [
@@ -187,6 +208,23 @@ PBFig()`,
     ]);
     assert.equal(s.variables.find((v) => v.name === "Mi")?.type, "Matrix{Int64}");
     await assert.rejects(s.setValues("nope", 1));
+    // what it did not change stays: NaN, Inf, -Inf, Int64's typemax and typemin, an Int8 stays an Int8 (E1)
+    await done(
+      s.run(
+        "console",
+        "console",
+        "vn = [1.0, NaN, Inf, -Inf, 0.5]; vx = [typemax(Int64), typemin(Int64), 5]; v8 = Int8[1, 2]",
+      ),
+    );
+    await s.setValues("vn", [1, "NaN", "Inf", "-Inf", 0.25]);
+    assert.deepEqual(await s.values("vn"), { kind: "vector", values: [1, "NaN", "Inf", "-Inf", 0.25] });
+    await s.setValues("vx", ["9223372036854775807", "-9223372036854775808", 7]);
+    assert.deepEqual(await s.values("vx"), {
+      kind: "vector",
+      values: ["9223372036854775807", "-9223372036854775808", 7],
+    });
+    await s.setValues("v8", [1, 3]);
+    assert.equal(s.variables.find((v) => v.name === "v8")?.type, "Vector{Int8}");
 
     // Help: names the session reaches, and a docstring as HTML
     assert.ok((await s.helpItems("argmin")).some((i) => i.id === "Base.argmin" && i.kind === "function"));

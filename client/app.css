@@ -938,6 +938,19 @@ button.drow.on {
   padding: 0;
   overflow: hidden;
 }
+/* a number's card (ScalarFace): the kit's readout, its size fitted to the text (--chars: its width in em) so that Julia's
+   own digits show whole at S (10 px at the least); what still doesn't fit ends in an ellipsis */
+.board-view .instrument.board-scalar .rd {
+  font-size: max(10px, min(30px, 14cqi, calc((100cqi - 24px) / var(--chars))));
+}
+.board-view :is(.size-large, .size-xlarge) .instrument.board-scalar .rd {
+  font-size: max(10px, min(56px, 14cqi, calc((100cqi - 24px) / var(--chars))));
+}
+.board-view .instrument.board-scalar .rd output {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* a vector's or a matrix's card: its values by index on the screen, scrolling inside the card */
 .board-view .instrument.board-array > .screen {
   overflow: auto;
@@ -945,6 +958,19 @@ button.drow.on {
 }
 .board-view .instrument.board-array .values-table {
   color: var(--text-on-screen);
+}
+/* a vector's values fit the card: its index column as wide as its digits, the values in the rest, right-aligned, each
+   cut only by an ellipsis at its end (its title says all of it), never by the card's edge: 0.1 is not "0" */
+.board-view .instrument.board-array .values-table.vector {
+  table-layout: fixed;
+  width: 100%;
+}
+.board-view .instrument.board-array .values-table.vector :is(th, td):first-child {
+  width: calc(max(var(--index-chars), 5) * 1ch + 4px); /* "index" is the header */
+}
+.board-view .instrument.board-array .values-table.vector td {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .board-view .instrument.board-array .values-table :is(th, .more) {
   color: var(--text-on-screen-muted);

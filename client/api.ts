@@ -5,6 +5,7 @@ import { editorFromToml, type Session } from "@paperboatlab/ui/editor";
 import type { FileOpReason, FileOps, Stamp, TrashItem } from "@paperboatlab/ui/files";
 import { docsUrl } from "./help.ts";
 import type { Board, BoardFile, BoardList, Pinned, PinnedFigure } from "../shared/boards.ts";
+import type { Num } from "../shared/numbers.ts";
 import type {
   Breakpoint,
   Entry,
@@ -174,7 +175,7 @@ export const api = {
   variables: () => call<Variable[]>("GET", "/api/variables"),
   runs: () => call<Run[]>("GET", "/api/runs"),
   values: (name: string) => call<Values | null>("GET", `/api/values?name=${q(name)}`),
-  setValues: (name: string, value: number | number[] | number[][]) => call("PUT", "/api/values", { name, value }),
+  setValues: (name: string, value: Num | Num[] | Num[][]) => call("PUT", "/api/values", { name, value }),
   helpItems: (query: string) =>
     call<{ id: string; title: string; kind: string; summary: string }[]>("GET", `/api/help?q=${q(query)}`),
   helpPage: (id: string) => call<{ html: string }>("GET", `/api/help/page?id=${q(id)}`),

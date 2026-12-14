@@ -3,6 +3,7 @@
 # values. A time series is one of JulixBase's (Series, a flow run's; ResultSeries, a results file's; SystemRun), found
 # by its module's name, so the session needs no JulixBase loaded for the rest. A missing value is NaN. An integer array
 # prints its integers (exact, past 2^53 too; a Bool as 1 or 0), anything else Float64; NaN, Inf and -Inf print as such.
+# A scalar prints its number, a tab and Julia's own `show` of it (2^53 + 1, 1//3, 0x07, 1.0e20, -0.0): the text to show.
 # {{VARIABLE}}: the variable, read from the session's namespace.
 let v = {{VARIABLE}}
   T = typeof(v)
@@ -17,7 +18,7 @@ let v = {{VARIABLE}}
     end
   end
   if v isa Real
-    print("s", Float64(v))
+    print("s", v isa Bool ? Int(v) : v isa Integer ? v : Float64(v), "\t", line(sprint(show, v)))
   elseif julixbase && nameof(T) in (:Series, :ResultSeries) && reals(v.t) && length(v.t) <= 100_000
     unit = something(hasproperty(v, :unit) ? v.unit : nothing, "")
     if reals(v.value)

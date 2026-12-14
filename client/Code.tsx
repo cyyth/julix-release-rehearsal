@@ -26,7 +26,7 @@ import { useMemo, useRef } from "react";
 import { cellAround, cellAt, isHead } from "./cells.ts";
 import { elementType, showNum } from "../shared/numbers.ts";
 import { api, type Breakpoint, type Variable } from "./api.ts";
-import { short, type Result } from "./results.ts";
+import type { Result } from "./results.ts";
 
 function cellLines(view: EditorView): DecorationSet {
   const doc = view.state.doc,
@@ -115,7 +115,7 @@ function running(busy: { from: number; to: number }) {
 
 // Inline results: a chip at a line's right end, as long as the line reads as it did when it ran.
 type Chip = {
-  kind: "text" | "vector" | "matrix" | "figure";
+  kind: "text" | "scalar" | "vector" | "matrix" | "figure";
   label: string;
   key: string;
   name?: string;
@@ -126,6 +126,14 @@ type Chip = {
 const shortType = (t: string) => t.replace(/\{.*$/, "").replace(/^.*\./, "");
 /** How many of a vector's first values its chip shows. */
 const PREVIEW = 4;
+/** What a vector's or a matrix's chip says before its values are read, and when there are none to read (past 100 000
+ *  values, 400 × 400): its size and element type, clearly a size ("1000000-element Float64", "1000 × 1000 Float64"). */
+function sizeOf(v: Variable, matrix: boolean): string {
+  const of = elementType(v.type);
+  const dims = matrix ? /^(\d+)\s*[×x]\s*(\d+)/.exec(v.summary) : null;
+  if (dims) return `${dims[1]} × ${dims[2]} ${of}`;
+  return matrix ? `${v.size ?? "?"} elements ${of}` : `${v.size}-element ${of}`;
+}
 
 function chipOf(e: Result, vars: Map<string, Variable>, onFigure: (run: string, n: number) => void): Chip | null {
   const key = `${e.run}:${e.r.line}`,
@@ -137,23 +145,59 @@ function chipOf(e: Result, vars: Map<string, Variable>, onFigure: (run: string, 
     if (vs.length > 1)
       return {
         kind: "text",
-        label: vs.map((v) => (v.size === 1 ? short(v.summary) : shortType(v.type))).join(", "),
+        label: vs.map((v) => (v.size === 1 ? v.summary : shortType(v.type))).join(", "),
         key,
       };
     const v = vs[0];
     if (/^JulixPlot\./.test(v.type)) return figure ?? { kind: "text", label: shortType(v.type), key };
     if (/^(Vector|Array\{[^,]+, ?1\}|.*Range|LinRange)/.test(v.type) && (v.size ?? 0) > 1)
-      return { kind: "vector", label: `${v.size}`, key, name: v.name, type: v.type };
+      return { kind: "vector", label: sizeOf(v, false), key, name: v.name, type: v.type };
     if (/^(Matrix|Array\{[^,]+, ?2\})/.test(v.type))
-      return { kind: "matrix", label: `${v.size}`, key, name: v.name, type: v.type };
+      return { kind: "matrix", label: sizeOf(v, true), key, name: v.name, type: v.type };
+    // a number as Julia shows it (its own text, read below; the summary until then), never rounded
     if (v.size === 1 && /^(Float|Int|UInt|Bool|Rational|Irrational|BigFloat|BigInt)/.test(v.type))
-      return { kind: "text", label: short(v.summary), key };
+      return { kind: "scalar", label: v.summary, key, name: v.name };
     if (v.type === "String")
       return { kind: "text", label: v.summary.length > 24 ? `${v.summary.slice(0, 23)}…` : v.summary, key };
     return { kind: "text", label: shortType(v.type), key };
   }
   return e.r.plot ? figure : null;
 }
+
+/** A chip sits at its editor's right edge, so a line that runs under it is covered. The chip takes what its line leaves:
+ *  its width is limited to the room between the line's code and the edge (an ellipsis ends what is longer), and one with
+ *  no room to say anything is hidden: the code stays readable at any width of the editor. */
+const CHIP_EDGE = 8;
+const CHIP_GAP = 12;
+const CHIP_LEAST = 40;
+const fitChips = ViewPlugin.fromClass(
+  class {
+    constructor(view: EditorView) {
+      this.fit(view);
+    }
+    update(u: ViewUpdate) {
+      this.fit(u.view);
+    }
+    fit(view: EditorView) {
+      view.requestMeasure({
+        read: () => {
+          const edge = view.scrollDOM.getBoundingClientRect().right - CHIP_EDGE - view.scrollDOM.scrollLeft;
+          return [...view.dom.querySelectorAll<HTMLElement>(".cm-content .res")].map((chip) => {
+            const pos = view.posAtDOM(chip);
+            const end = view.coordsAtPos(view.state.doc.lineAt(pos).to, -1);
+            return { chip, room: end ? edge - end.right - CHIP_GAP : Number.POSITIVE_INFINITY };
+          });
+        },
+        write: (fits) => {
+          for (const { chip, room } of fits) {
+            chip.style.maxWidth = Number.isFinite(room) ? `${Math.max(0, Math.floor(room))}px` : "";
+            chip.style.visibility = room < CHIP_LEAST ? "hidden" : "";
+          }
+        },
+      });
+    }
+  },
+);
 
 class ChipWidget extends WidgetType {
   chip: Chip;
@@ -179,19 +223,22 @@ class ChipWidget extends WidgetType {
         open();
       };
     }
-    if (c.name && (c.kind === "vector" || c.kind === "matrix")) {
-      s.title = `${c.name}: ${c.kind === "vector" ? "the values" : "the matrix"}`;
-      // a short summary of the values, never a plot: a vector's first values, a matrix's size
+    if (c.name && (c.kind === "scalar" || c.kind === "vector" || c.kind === "matrix")) {
+      s.title = `${c.name}: ${c.kind === "scalar" ? "its value" : c.kind === "vector" ? "the values" : "the matrix"}`;
+      // a short summary of the values, never a plot: a number as Julia shows it, a vector's first values (to six
+      // digits), a matrix's size
       const of = elementType(c.type ?? "");
       api.values(c.name).then(
         (v) => {
-          if (v?.kind === "vector" && v.values.length > 1)
+          if (v?.kind === "scalar" && v.text !== undefined) label.textContent = v.text;
+          else if (v?.kind === "vector" && v.values.length > 1)
             label.textContent = `[${v.values
               .slice(0, PREVIEW)
-              .map((x) => showNum(x, of))
+              .map((x) => showNum(x, of, true))
               .join(", ")}${v.values.length > PREVIEW ? ", …" : ""}]`;
           else if (v?.kind === "matrix" && v.rows.length)
             label.textContent = `${v.rows.length} × ${v.rows[0].length} ${of}`;
+          s.title = `${s.title}\n${label.textContent}`;
         },
         () => {},
       );
@@ -220,17 +267,20 @@ function chips(results: Result[], vars: Variable[], onFigure: (run: string, n: n
       }
       return b.finish();
     }),
+    fitChips,
     EditorView.theme({
       // at the editor's right edge, at its line's height (absolute, no top: it keeps its place in the line)
       ".cm-scroller": { position: "relative" },
       ".res": {
         position: "absolute",
-        right: "8px",
+        right: `${CHIP_EDGE}px`,
         marginTop: "1px",
         display: "inline-flex",
         alignItems: "center",
+        boxSizing: "border-box",
         gap: "5px",
         height: "18px",
+        maxWidth: "60%", // fitChips limits it to what its line leaves
         padding: "0 6px",
         borderRadius: "var(--radius-sm)",
         border: "1px solid var(--line)",
@@ -240,6 +290,7 @@ function chips(results: Result[], vars: Variable[], onFigure: (run: string, n: n
         whiteSpace: "nowrap",
         lineHeight: "16px",
       },
+      ".res > span": { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }, // a long chip ends in an ellipsis
       ".res.fig": {
         color: "var(--accent-text)",
         borderColor: "color-mix(in srgb, var(--accent) 35%, var(--line))",

@@ -80,11 +80,3 @@ export function resultsOf(code: string, first: number): LineResult[] {
   });
   return out;
 }
-
-/** A number as a chip says it: four significant digits, no trailing zeros. */
-export const short = (s: string) => {
-  const x = Number(s);
-  if (s.trim() === "" || !Number.isFinite(x)) return s;
-  if (Number.isInteger(x) && Math.abs(x) < 1e6) return String(x);
-  return Math.abs(x) >= 1e-3 && Math.abs(x) < 1e6 ? String(Number(x.toPrecision(4))) : x.toExponential(2);
-};
