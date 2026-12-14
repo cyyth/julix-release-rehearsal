@@ -84,9 +84,11 @@ import { saveBoard } from "./board/saveBoard.ts";
 import { boardOfPbr } from "./board/boardResults.ts";
 import { useBoards } from "./board/useBoards.ts";
 import { cardFor, cardOf, draggedName, lastUsed, withDropped, withoutCard } from "./board/model.ts";
-import { DropNote, type DropNews } from "./board/DropNote.tsx";
 import { say } from "../shared/messages.ts";
 import { useBoardDrag } from "./board/useBoardDrag.ts";
+
+/** The id of the toast a drop on a Board leaves: shown again with the next drop's news, it is that one toast, replaced. */
+const DROP_NOTE = 372_000_001;
 
 /** Screenshot and annotate's files, as base64 for the server (POST /api/screenshots). */
 async function saveShots(files: ShotFile[]) {
@@ -274,8 +276,12 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const boards = useBoards(ws?.root ?? null, fail, show);
   const boardsNow = useRef(boards);
   boardsNow.current = boards;
-  // the one note a drop leaves (DropNote.tsx): the next drop's replaces it
-  const [dropNote, setDropNote] = useState<(DropNews & { key: number }) | null>(null);
+  // the one note a drop leaves is the kit's toast, shown by a fixed id: the next drop's replaces it, never stacks
+  const dropNote = (news: {
+    title: string;
+    detail?: string;
+    actions: { label: string; run: () => void; primary?: boolean }[];
+  }) => show({ ...news, id: DROP_NOTE, state: "done" });
   const [viewing, setViewing] = useState<string | null>(null);
   const shownBoard =
     boards.list.find((b) => b.file === viewing) ??
@@ -332,8 +338,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       // what is on the Board already isn't added again: the note shows where it is
       const there = cardFor(to.board, item);
       if (there) {
-        setDropNote({
-          key: Date.now(),
+        dropNote({
           title: say("julix.msg.board-card-there", { card: draggedName(item), board: to.board.name }).title,
           actions: [{ label: "Show", run: goShow(there.id) }],
         });
@@ -348,8 +353,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
         return withDropped(b, card, at);
       });
       setLanded(id);
-      setDropNote({
-        key: Date.now(),
+      dropNote({
         title: say("julix.msg.board-card-added", { card: draggedName(item), board: to.board.name }).title,
         detail: "live",
         actions: [
@@ -1074,7 +1078,6 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   onRun={runConsole}
                   onFigure={(run, n) => showFigure({ run, n })}
                 />
-                <DropNote note={dropNote} onClose={() => setDropNote(null)} />
               </div>
 
               <Panel

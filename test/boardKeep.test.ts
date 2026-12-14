@@ -27,7 +27,6 @@ import {
   tab,
   variable,
   variablesSay,
-  workspace,
 } from "./boardPage.ts";
 import { hearServer, seedFigures } from "./figurePage.ts";
 import { tempDir } from "./helpers.ts";
@@ -264,7 +263,7 @@ test(
 );
 
 test(
-  "F5: a drop leaves one compact note, the next drop's replaces it, and it is never over the Workspace panel",
+  "F5: a drop leaves one note, the kit's toast, and the next drop's replaces it: one at a time, never stacked",
   { skip, timeout: 180_000 },
   () =>
     withApp(
@@ -281,27 +280,24 @@ test(
         await letGoAt(page, await cell(page, 0, 3));
         const first = note(page, "c added to Compare damping");
         await first.waitFor();
-        const box = await first.boundingBox();
-        const panel = await workspace(page).boundingBox();
-        assert.ok(box && panel);
-        assert.ok(box.height <= 48, `one line (${box.height} px high)`);
-        assert.ok(box.x + box.width <= panel.x, "beside the Workspace panel, never over it");
         assert.equal(await first.getByText("Learn more").count(), 0, "no Learn more in a drop's note");
         assert.deepEqual(await first.getByRole("button").allInnerTexts(), ["Show", "Undo", ""], "Show, Undo and its ×");
-        assert.equal(await page.locator(".toast", { hasText: "added to" }).count(), 0, "not a stacked toast");
+        assert.equal(await first.getByRole("button", { name: "Dismiss" }).count(), 1, "the kit's own ×");
 
-        // dragged at once from the panel's last row (ω): the note is never in the way
+        // dragged at once from the panel's last row (ω): the toast, in the corner, is no hindrance
         await out(page, row(page, "ω"));
         await letGoAt(page, await cell(page, 3, 3));
         await onDisk(ws, "compare-damping", (b) => b.cards.length === 3, "the second drop kept");
         await note(page, "ω added to Compare damping").waitFor();
-        assert.equal(await page.locator(".drop-note").count(), 1, "one note: the newest replaces the one before");
+        await first.waitFor({ state: "detached" });
+        assert.equal(await page.locator(".toast").count(), 1, "one note: the newest replaces the one before");
         // what is on the Board already isn't added again: the note says where it is
         await out(page, row(page, "energy"));
         await letGoAt(page, await cell(page, 4, 4));
         await note(page, "energy is on Compare damping already").waitFor();
         assert.equal(boardOnDisk(ws, "compare-damping").cards.length, 3, "no second energy card");
-        assert.equal(await page.locator(".drop-note").count(), 1, "one note: the newest replaces the one before");
+        await page.locator(".toast", { hasText: "ω added" }).waitFor({ state: "detached" });
+        assert.equal(await page.locator(".toast").count(), 1, "one note: the newest replaces the one before");
       },
     ),
 );
@@ -386,7 +382,7 @@ test(
 );
 
 test(
-  "F5 (QA N5): a drop's note leaves on its own after one before it was closed with the focus in it; Esc closes one",
+  "F5 (QA N5): a drop's note leaves on its own after one before it was closed with the focus in it",
   { skip, timeout: 180_000 },
   () =>
     withApp(
@@ -401,7 +397,7 @@ test(
         const page = await pageOn(app);
         await out(page, row(page, "c"));
         await letGoAt(page, await cell(page, 0, 3));
-        await note(page, "c added to Compare damping").getByRole("button", { name: "Close the note" }).click();
+        await note(page, "c added to Compare damping").getByRole("button", { name: "Dismiss" }).click();
         await out(page, row(page, "ω"));
         await letGoAt(page, await cell(page, 3, 3));
         const next = note(page, "ω added to Compare damping");
@@ -409,13 +405,6 @@ test(
         const from = Date.now();
         await next.waitFor({ state: "detached", timeout: 15_000 });
         assert.ok(Date.now() - from > 5000, "it stayed its while first");
-        // Esc with the focus in a note closes it
-        await out(page, row(page, "energy"));
-        await letGoAt(page, await cell(page, 4, 4));
-        const there = note(page, "energy is on Compare damping already");
-        await there.getByRole("button", { name: "Show" }).focus();
-        await page.keyboard.press("Escape");
-        await there.waitFor({ state: "detached", timeout: 2000 });
       },
     ),
 );

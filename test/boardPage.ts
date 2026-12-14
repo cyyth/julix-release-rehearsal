@@ -83,7 +83,8 @@ export const selectedTab = (page: Page) =>
     .getByRole("tab", { selected: true })
     .innerText()
     .then((t) => t.split("\n")[0].trim());
-export const note = (page: Page, text: string) => page.locator(".drop-note", { hasText: text });
+/** The note a drop leaves: the kit's toast, one at a time (shown by a fixed id). */
+export const note = (page: Page, text: string) => page.locator(".toast", { hasText: text });
 export const files = (ws: string) =>
   fs
     .readdirSync(path.join(ws, ".julix", "boards"))

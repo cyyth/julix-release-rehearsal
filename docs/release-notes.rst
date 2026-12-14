@@ -22,6 +22,9 @@ Not released yet.
   (``Inf``, ``-Inf``, ``NaN`` and integers past 2^53 stayed as they were; they became ``NaN`` or failed). Dragging a
   variable out of the Workspace panel shows the Board over a script you have been editing, and a drop that misses the Board
   never types its name into the script.
+- **The note after a drop is a normal notification** (paperboat-ui#372): the card you dropped on a Board shows as the
+  kit's toast in the corner, with **Show** and **Undo**, like any other; a new drop replaces it, and its time stops
+  while the pointer or the focus is on it.
 
 0.5.0
 -----
