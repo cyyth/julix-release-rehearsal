@@ -4,11 +4,19 @@ Release notes
 What changed in each release of Julix, newest first. Every release on
 `GitHub <https://github.com/paperboatlab/julix/releases>`_ has the full list.
 
-0.4.3
+0.5.0
 -----
 
 Not released yet.
 
+- **The figure Board** (julix#245 to #254): a Board is a page of figures you arrange yourself.
+  The Figure pane is there only when there is a figure: not on a fresh folder, it opens when a run plots or when you
+  choose a figure, and **Ctrl Alt F** brings it back. :kbd:`Alt B` (or **View › Board**) shows the Board view; drag a
+  figure to a Board to put it there, pin what stays in place, and split a Board's page. **Save board as .pbr** writes
+  the Board as a results ``.pbr``. Every change you make to a Board is kept, and a Board you removed stays removed.
+- **Read-only files take Vim and Helix keys** (julix#241): with a file open read-only, the keys of the Vim and Helix
+  editing modes move and select; they don't change the text.
+- **The kit is pinned** (julix#252): a split file name keeps its whole name as its label.
 - **A folder whose** ``Manifest.toml`` **doesn't parse** (a merge's conflict markers, say) starts Julia again, as in
   0.4.1: ``include`` then says where the file is wrong, in one line. In 0.4.2 Julia didn't start: Julix reinstalled the
   packages, which can't mend the file, and stopped. A reinstall that fails now starts Julia anyway.
