@@ -431,6 +431,7 @@ export const BoardView = memo(function BoardView({
         </ul>
       )}
       <Board<Card>
+        touch
         cards={cards}
         layout={layout}
         onLayout={(next) => boards.change(file, layoutChange(board, next))}

@@ -239,7 +239,7 @@ test(
       await cardOn(page, "θ").locator("table.values-table").waitFor();
       // cleared: the card stays, greyed, saying why; nothing to pin
       await variablesSay(page, []);
-      const gone = cardOn(page, "θ").locator(".instrument.board-gone");
+      const gone = cardOn(page, "θ").locator(".instrument.pb-board-gone");
       await gone.waitFor();
       assert.match(await gone.innerText(), /θ is gone: cleared, or not made by the last run/);
       assert.equal(await gone.evaluate((e) => getComputedStyle(e).filter), "grayscale(1)", "greyed");
@@ -247,19 +247,19 @@ test(
       // made again: filled
       await variablesSay(page, [THETA]);
       await cardOn(page, "θ").locator("table.values-table").waitFor();
-      assert.equal(await cardOn(page, "θ").locator(".board-gone").count(), 0, "no longer greyed");
+      assert.equal(await cardOn(page, "θ").locator(".pb-board-gone").count(), 0, "no longer greyed");
 
       // the run's figures cleared: the figure's card greyed, saying why; plotted again, filled
       await plotsAre(page, "Figure 1", 2, "drawn");
       await call("POST", "/api/figures/remove", { run: "r1" });
       await serverSays(page, { type: "figures" });
-      const fig = cardOn(page, "Figure 1").locator(".instrument.board-gone");
+      const fig = cardOn(page, "Figure 1").locator(".instrument.pb-board-gone");
       await fig.waitFor();
       assert.match(await fig.innerText(), /No figures from a\.jl/);
       await shot(page, "gone");
       seedScene(ws, "r2", "fields", R2);
       await ran(page, "r2", R2);
       await plotsAre(page, "Figure 1", 2, "filled again by the new run");
-      assert.equal(await cardOn(page, "Figure 1").locator(".board-gone").count(), 0);
+      assert.equal(await cardOn(page, "Figure 1").locator(".pb-board-gone").count(), 0);
     }),
 );

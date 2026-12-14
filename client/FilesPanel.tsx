@@ -76,6 +76,7 @@ export function FilesPanel({
       icon="folder"
       width={FILES_W}
       className="filesp"
+      fill
       tools={
         readOnly ? (
           collapse

@@ -865,17 +865,6 @@ button.drow.on {
 .ws.start {
   padding: 0 var(--gutter);
 }
-/* Files' body a flex column: the kit's tree takes the room left (flex: 1; min-height: 0) and scrolls itself, so its
-   band shows (paperboat-ui#361); the foot keeps its height */
-.filesp .panel-body {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.filesp .panel-body > :not(.files-tree) {
-  flex: none;
-}
-
 /* the Board (julix#224 stage 5; client/board/): the work and the Board laid out one over the other (the kit's
    BoardSwitch), cross-faded on --glide; on the Board, Files and the Workspace panel are slim bars at its sides */
 .ws-switch {
@@ -980,55 +969,10 @@ button.drow.on {
   height: 100%;
   object-fit: contain;
 }
-/* a card with nothing to show now (its variable or figure gone, its pinned copy missing): greyed (its dashed, empty
-   frame), saying why in words as readable as any muted text (never faded), whole: in a small card they scroll */
-.board-view .instrument.board-gone {
-  filter: grayscale(1);
-}
-.board-view .instrument.board-gone > .screen {
-  display: flex;
-  align-items: safe center;
-  justify-content: center;
-  overflow-y: auto;
-}
-.board-view .instrument.board-gone .instrument-hint,
-.board-view .instrument.board-gone .screen > .instrument-hint:only-child {
-  position: static;
-  transform: none;
-  margin: auto 0;
-  padding: 4px 8px;
-  white-space: normal;
-  overflow: visible;
-  overflow-wrap: anywhere;
-  text-align: center;
-  color: var(--text-muted);
-}
-/* a card's own keys (its pin, its ⋯) beside its ×, as raised as the × on any face, light or dark; each at least 32 px
-   across, for a finger */
-.board-view .board-cell-keys .key.round.sm,
-.board-view .board-cell-keys .remove,
-.board-view .board-cell-tools .remove {
-  width: 32px;
-  height: 32px;
-  min-height: 0;
-  padding: 0;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-1);
-}
-/* a card's size (S, M, L, XL) in Arrange: each at least 32 px, for a finger */
-.board-view .board-cell-tools .seg button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-width: 32px;
-  min-height: 32px;
-}
-/* the Board's own keys: Arrange, its ⋯, its tabs, and the slim bars' keys at its sides, at least 32 px for a finger */
+/* the Board's head keys (its ⋯, its tabs), and the slim bars' keys at its sides, at least 32 px for a finger; a card's keys
+   and Arrange's are the kit Board's own (touch) */
 .board-view .board-head .key,
 .board-view .board-head .tabs button,
-.board-view .board-arrange .key,
-.board-view .board-arrange button,
 .board-ws .panel-slim .key,
 .board-ws .panel-slim button {
   min-width: 32px;

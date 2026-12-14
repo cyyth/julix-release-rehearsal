@@ -258,7 +258,7 @@ for (const scheme of ["light", "dark"] as const)
             const page = await pageOn(app, width);
             await page.emulateMedia({ colorScheme: scheme });
             await onTheBoard(page);
-            const gone = page.locator(".board-layer-board .instrument.board-gone").first();
+            const gone = page.locator(".board-layer-board .instrument.pb-board-gone").first();
             await gone.waitFor();
             const seen = await gone.evaluate((card) => {
               const hint = card.querySelector<HTMLElement>(".instrument-hint");

@@ -7,9 +7,10 @@
 // comes back.
 import { Icon, Spinner } from "@paperboatlab/ui";
 import type { Placed } from "@paperboatlab/ui/board";
+import { BoardGone } from "@paperboatlab/ui/board";
 import { DisplayInstrument, GraphInstrument, Instrument, TexText } from "@paperboatlab/ui/plot";
 import { baseName } from "@paperboatlab/ui/workspace";
-import { type ReactNode, Suspense, lazy, memo, useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, memo, useCallback, useEffect, useState } from "react";
 import { api, type Figure, type Values, type Variable } from "../api.ts";
 import { arraySize, ValuesTable } from "../ValuesTable.tsx";
 import type { BoardCard, Pinned, PinnedFigure } from "../../shared/boards.ts";
@@ -29,11 +30,6 @@ function RunTime({ time, pinned }: { time: string; pinned?: boolean }) {
     </span>
   );
 }
-
-/** A card with nothing to show: its frame, greyed, saying why. */
-const Gone = ({ name, detail, why }: { name: ReactNode; detail?: ReactNode; why: string }) => (
-  <Instrument name={name} detail={detail} idle hint={why} className="board-gone" />
-);
 
 /** What a figure or plot card draws now, and the key its figure's plots are known by: figure n of its script's latest
  *  run (live), or the copy it keeps (pinned); or why there is nothing (undefined while a pinned copy is read). */
@@ -82,10 +78,10 @@ export const FigureFace = memo(function FigureFace({
   const detail = isPlot ? plotOf(card, titles?.length) : script;
   const pinned = !!card.pinned;
   if (!at) return <Instrument name={name} detail={detail} value={<RunTime time={card.pinned ?? ""} pinned />} />;
-  if ("why" in at) return <Gone name={name} detail={detail} why={at.why} />;
+  if ("why" in at) return <BoardGone name={name} detail={detail} why={at.why} />;
   if (isPlot && titles && (card.plot ?? 1) > titles.length)
     return (
-      <Gone
+      <BoardGone
         name={name}
         detail={detail}
         why={
@@ -147,13 +143,13 @@ export const VariableFace = memo(function VariableFace({
   const read = useValues(card.pinned ? undefined : now);
   const name = cardName(card);
   if (card.pinned && pin === undefined) return <Instrument name={name} value={<RunTime time={card.pinned} pinned />} />;
-  if (card.pinned && !pinFits(card, pin)) return <Gone name={name} why={pinGone(card, file)} />;
+  if (card.pinned && !pinFits(card, pin)) return <BoardGone name={name} why={pinGone(card, file)} />;
   const kept = card.pinned && pin?.kind === "variable" ? pin : null;
   const variable = kept ?? now;
   const vals = kept ? kept.values : read;
   if (!variable)
     return (
-      <Gone
+      <BoardGone
         name={name}
         why={`${name} is gone: cleared, or not made by the last run. Run the script that makes it (F5); the card fills again`}
       />

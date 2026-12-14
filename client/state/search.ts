@@ -7,6 +7,7 @@ import {
   type Command,
   type Example,
   type SearchItem,
+  clockTime,
 } from "@paperboatlab/ui";
 import { extOf } from "@paperboatlab/ui/files";
 import { folderOf } from "@paperboatlab/ui/hub";
@@ -54,7 +55,7 @@ export function searchItems(o: {
       (f): SearchItem => ({
         id: `g:${f.run}:${f.n}`,
         label: `Figure ${f.n}`,
-        detail: `${baseName(f.source)} · ${f.time ? new Date(f.time).toTimeString().slice(0, 5) : ""}`,
+        detail: `${baseName(f.source)} · ${clockTime(f.time)}`,
         group: "Figures",
         scope: "Figures",
         icon: "file-media",

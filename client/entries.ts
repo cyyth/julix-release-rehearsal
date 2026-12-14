@@ -1,4 +1,4 @@
-// The server's records as the kit's pieces take them: the tree's rows, a hub, when a file changed.
+// The server's records as the kit's pieces take them: the tree's rows, a hub.
 import type { FileEntry } from "@paperboatlab/ui/files";
 import type { Hub } from "@paperboatlab/ui/hub";
 import type { Entry, HubInfo } from "./api.ts";
@@ -25,14 +25,6 @@ export const entryAt = (es: Entry[], p: string): Entry | undefined => {
     const c = e.children && entryAt(e.children, p);
     if (c) return c;
   }
-};
-/** When a file changed: "today 14:12", else the day and time. */
-export const day = (ms: number) => {
-  const d = new Date(ms),
-    hm = d.toTimeString().slice(0, 5);
-  return d.toDateString() === new Date().toDateString()
-    ? `today ${hm}`
-    : `${d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })} ${hm}`;
 };
 export const files = (es: Entry[]): string[] =>
   es.flatMap((e) => (e.kind === "dir" ? files(e.children ?? []) : [e.path]));

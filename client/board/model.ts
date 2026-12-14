@@ -4,6 +4,7 @@
 // Where a card sits is kept in its own [[card]] table (`size`, `at`, `span`), so the kit's layout is made from the
 // cards (`layoutOf`) and an arrangement it hands back is written into them again (`withLayout`), resolved to the
 // places the Board shows: a file never holds two cards on one cell.
+import { shortWhen } from "@paperboatlab/ui";
 import {
   arrange,
   CELLS,
@@ -329,14 +330,7 @@ export const pinFits = (c: BoardCard, pin: Pinned | null | undefined): pin is Pi
   !!pin && !!c.pinned && (pin.kind === "variable") === (c.kind === "variable");
 
 /** A run's time as a card's caption shows it: "14:02" (today), else "12 Dec 14:02". */
-export function runTime(iso: string, now = new Date()): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const hm = d.toTimeString().slice(0, 5);
-  return d.toDateString() === now.toDateString()
-    ? hm
-    : `${d.getDate()} ${d.toLocaleString("en", { month: "short" })} ${hm}`;
-}
+export const runTime = (iso: string, now = new Date()): string => shortWhen(iso, { now, time: true });
 
 /** What a pinned card says when its copy beside the Board is missing. */
 export const pinGone = (c: BoardCard, file: string) =>

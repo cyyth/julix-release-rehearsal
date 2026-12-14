@@ -1,6 +1,15 @@
 // The Workspace card: the session's variables (filtered by name), the debugger (Debug.tsx), and every
 // figure kept, by run. A variable's row and a figure's card are dragged out of it to a Board (board/useBoardDrag.ts).
-import { Key, RemoveKey, Tabs, VariableEditor, VariableList, VariableRow, type ValueGridValue } from "@paperboatlab/ui";
+import {
+  clockTime,
+  Key,
+  RemoveKey,
+  Tabs,
+  VariableEditor,
+  VariableList,
+  VariableRow,
+  type ValueGridValue,
+} from "@paperboatlab/ui";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { Plot2D } from "@paperboatlab/ui/plot";
 import { type DragEvent, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -10,7 +19,6 @@ import { FIGURE } from "../shared/types.ts";
 import type { FigureRef } from "./state/figures.ts";
 import { ARRAY_TYPE, type Dragged, SERIES_TYPE } from "./board/model.ts";
 import { arraySize, ValuesTable } from "./ValuesTable.tsx";
-const time = (iso: string) => (iso ? new Date(iso).toTimeString().slice(0, 5) : "");
 
 /** What a type is, briefly: `Matrix{Float64}` stays, a long parametric type keeps its head. */
 const short = (t: string) => (t.length > 28 ? `${t.slice(0, t.indexOf("{") > 0 ? t.indexOf("{") : 26)}{…}` : t);
@@ -137,7 +145,7 @@ export function WorkspacePanel({
             <div key={run}>
               <div className="frun">
                 <b>{baseName(fs[0].source)}</b>
-                {time(fs[0].time)}
+                {clockTime(fs[0].time)}
                 <span>
                   {fs.length} {fs.length === 1 ? "figure" : "figures"}
                 </span>
