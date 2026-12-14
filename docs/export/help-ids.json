@@ -459,6 +459,26 @@
       "title": "no such figure"
     },
     {
+      "id": "julix.msg.board-file",
+      "kind": "message",
+      "title": "{file} can't be the name of a Board's file"
+    },
+    {
+      "id": "julix.msg.board-invalid",
+      "kind": "message",
+      "title": "That isn't a Board: {why}"
+    },
+    {
+      "id": "julix.msg.board-unknown",
+      "kind": "message",
+      "title": "No Board called {file}"
+    },
+    {
+      "id": "julix.msg.board-file-bad",
+      "kind": "message",
+      "title": "{file}.toml isn't a Board file ({why}); Julix leaves it as it is"
+    },
+    {
       "id": "julix.msg.package-name",
       "kind": "message",
       "title": "{name} isn't a package name: a-z, 0-9 and -"

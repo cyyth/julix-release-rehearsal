@@ -150,6 +150,9 @@ export type ServerEvent =
   | { type: "variables"; variables: Variable[] }
   /** The figures changed: the page asks for the list again. */
   | { type: "figures" }
+  /** The files of these Boards (their names, without `.toml`) changed on disk, by anyone, Julix's own writes too, or
+   *  went: the page asks for the list again. */
+  | { type: "boards"; changed: string[] }
   /** A debug run stopped (`paused`), went on (null), or `ended`. */
   | { type: "debug"; run: string; paused: Paused | null; ended?: true }
   /** The session's state; `detail`: the step it is on while starting; `error`: why it didn't start. */

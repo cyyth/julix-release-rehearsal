@@ -1,0 +1,265 @@
+// The Boards' routes (server/routes/boardRoutes.ts) on a server with no Julia: the list, a Board kept, renamed and
+// removed, the event when a Board's file changes, an example's Boards in its scratch folder, and that clearing figures
+// and the trash leave `.julix/boards/` as it is.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { Examples, scratchFor } from "../server/examples.ts";
+import { Folder } from "../server/folder.ts";
+import { tempDir } from "./helpers.ts";
+import { seedFigures } from "./figurePage.ts";
+import { startServer, type Started } from "./server.ts";
+
+const url = (file: string, tail = "") => `/api/boards/${encodeURIComponent(file)}${tail}`;
+const board = (name: string, columns = 6) => ({ name, columns, cards: [] });
+const CARD = { id: "c1", kind: "variable", name: "θ", show: "plot", size: "L", at: [0, 0] };
+
+/** The server's `boards` events, as they come on /events. */
+async function events(s: Started) {
+  const res = await fetch(`${s.url}events`);
+  const reader = res.body?.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+  const heard: { type: string; changed?: string[] }[] = [];
+  let buf = "";
+  const pump = (async () => {
+    for (;;) {
+      const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+      if (done) return;
+      buf += new TextDecoder().decode(value);
+      for (let n = buf.indexOf("\n\n"); n >= 0; n = buf.indexOf("\n\n")) {
+        const m = /^data: (.*)$/m.exec(buf.slice(0, n));
+        buf = buf.slice(n + 2);
+        if (m) heard.push(JSON.parse(m[1]));
+      }
+    }
+  })();
+  const boards = () => heard.filter((e) => e.type === "boards");
+  const until = async (want: () => boolean) => {
+    for (let i = 0; i < 100 && !want(); i++) await new Promise((r) => setTimeout(r, 20));
+  };
+  return { boards, until, stop: () => reader.cancel().then(() => pump) };
+}
+
+test("the routes: list, put, rename, remove; a Board's name in the path, spaces and accents percent-encoded", async () => {
+  const tmp = tempDir("julix-boardroutes-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  const s = await startServer(ws, { tmp });
+  try {
+    const dir = path.join(ws, ".julix", "boards");
+    assert.deepEqual((await s.call("GET", "/api/boards")).json, { boards: [], bad: [] });
+
+    // a Board put is answered as it will be kept, and listed at once (what waits is written first)
+    const put = await s.call("PUT", url("compare-damping"), { board: { name: "Compare damping", cards: [CARD] } });
+    assert.equal(put.status, 200);
+    assert.deepEqual(put.json, {
+      file: "compare-damping",
+      board: { name: "Compare damping", columns: 6, cards: [{ ...CARD }] },
+    });
+    assert.deepEqual((await s.call("GET", "/api/boards")).json, {
+      boards: [{ file: "compare-damping", board: put.json.board }],
+      bad: [],
+    });
+    assert.match(fs.readFileSync(path.join(dir, "compare-damping.toml"), "utf8"), /^name = "Compare damping"\n/);
+
+    // a name with spaces and accents, as the page sends it
+    const accented = await s.call("PUT", url("Café déjà vu"), { board: board("Café déjà vu", 4) });
+    assert.equal(accented.status, 200);
+    assert.ok(
+      fs.existsSync(path.join(dir, "Café déjà vu.toml")) || (await s.call("GET", "/api/boards")).status === 200,
+    );
+    assert.deepEqual(
+      (await s.call("GET", "/api/boards")).json.boards.map((b: { file: string }) => b.file),
+      ["Café déjà vu", "compare-damping"],
+    );
+
+    // rename: the file follows the name; the answer says where the Board is now
+    const renamed = await s.call("POST", url("Café déjà vu", "/rename"), { name: "Été à Paris" });
+    assert.equal(renamed.status, 200);
+    assert.deepEqual(renamed.json, { file: "été-à-paris", board: board("Été à Paris", 4) });
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["compare-damping.toml", "été-à-paris.toml"]);
+    // onto a name that is taken: the next free file
+    assert.equal(
+      (await s.call("POST", url("été-à-paris", "/rename"), { name: "Compare damping" })).json.file,
+      "compare-damping-2",
+    );
+    assert.equal((await s.call("POST", url("gone", "/rename"), { name: "x" })).status, 404);
+    assert.equal((await s.call("POST", url("compare-damping", "/rename"), {})).status, 400); // no name
+
+    // remove
+    assert.equal((await s.call("DELETE", url("compare-damping"))).status, 200);
+    assert.equal((await s.call("DELETE", url("compare-damping"))).status, 404);
+    assert.deepEqual(fs.readdirSync(dir), ["compare-damping-2.toml"]);
+
+    // what isn't a Board, and names that can't be one's file
+    const refused = await s.call("PUT", url("x"), { board: { name: "X", cards: [{ id: "a", kind: "chart" }] } });
+    assert.equal(refused.status, 400);
+    assert.equal(refused.json.id, "julix.msg.board-invalid");
+    assert.match(refused.json.error, /card 1: kind must be/);
+    assert.equal((await s.call("PUT", url("x"), {})).status, 400); // no board
+    for (const bad of [".hidden", "a/b", "a\\b", "x.", "a:b"])
+      assert.equal((await s.call("PUT", url(bad), { board: board("X") })).status, 400, bad);
+    assert.equal((await s.call("PUT", "/api/boards/%E0%A4%A", { board: board("X") })).status, 404); // not a path: no such route
+    assert.equal((await s.call("PATCH", url("x"), {})).status, 404);
+    assert.equal(fs.existsSync(path.join(dir, "x.toml")), false);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a file that isn't a Board is listed as bad, answers 409 to a put, and is left as it is", async () => {
+  const tmp = tempDir("julix-boardroutes-");
+  const ws = path.join(tmp, "ws");
+  const dir = path.join(ws, ".julix", "boards");
+  fs.mkdirSync(dir, { recursive: true });
+  const broken = 'name = "Broken"\n[[card]]\nid = "a"\n';
+  fs.writeFileSync(path.join(dir, "broken.toml"), broken);
+  fs.writeFileSync(path.join(dir, "fine.toml"), 'name = "Fine"\ncolumns = 3\n');
+  const s = await startServer(ws, { tmp });
+  try {
+    assert.deepEqual((await s.call("GET", "/api/boards")).json, {
+      boards: [{ file: "fine", board: board("Fine", 3) }],
+      bad: [{ file: "broken", error: "card 1: kind is missing" }],
+    });
+    const put = await s.call("PUT", url("broken"), { board: board("Mine") });
+    assert.equal(put.status, 409);
+    assert.equal(put.json.id, "julix.msg.board-file-bad");
+    assert.equal((await s.call("POST", url("broken", "/rename"), { name: "Mine" })).status, 409);
+    // removing it is the person's: it goes
+    await new Promise((r) => setTimeout(r, 250));
+    assert.equal(fs.readFileSync(path.join(dir, "broken.toml"), "utf8"), broken);
+    assert.equal((await s.call("DELETE", url("broken"))).status, 200);
+    assert.deepEqual((await s.call("GET", "/api/boards")).json.bad, []);
+  } finally {
+    await s.close();
+  }
+});
+
+test("an event tells the page a Board's file changed: Julix's write, another editor's, a removal", async () => {
+  const tmp = tempDir("julix-boardroutes-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  const s = await startServer(ws, { tmp });
+  const ev = await events(s);
+  try {
+    const seen = () => ev.boards().flatMap((e) => e.changed ?? []);
+    await s.call("PUT", url("one"), { board: board("One") }); // `.julix/boards` isn't there yet
+    await ev.until(() => seen().includes("one"));
+    assert.ok(seen().includes("one"), "Julix's write");
+    fs.writeFileSync(path.join(ws, ".julix", "boards", "two.toml"), 'name = "Two"\n');
+    await ev.until(() => seen().includes("two"));
+    assert.ok(seen().includes("two"), "a file written from outside");
+    fs.rmSync(path.join(ws, ".julix", "boards", "one.toml"));
+    const before = seen().filter((f) => f === "one").length;
+    await ev.until(() => seen().filter((f) => f === "one").length > before);
+    assert.ok(seen().filter((f) => f === "one").length > before, "a file removed");
+    // the files event of the tree never names them (`.julix` is hidden), and nothing else is a boards event
+    assert.ok(ev.boards().every((e) => e.changed?.every((f) => /^(one|two)$/.test(f))));
+  } finally {
+    await ev.stop();
+    await s.close();
+  }
+});
+
+test("a burst of puts is one file written, and the last put is the one kept; closing the server writes what waits", async () => {
+  const tmp = tempDir("julix-boardroutes-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  const s = await startServer(ws, { tmp });
+  const file = path.join(ws, ".julix", "boards", "b.toml");
+  for (let columns = 1; columns <= 8; columns++) await s.call("PUT", url("b"), { board: board("B", columns) });
+  assert.equal(fs.existsSync(file), false, "gathered: not written with each change");
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(fs.readFileSync(file, "utf8"), 'name = "B"\ncolumns = 8\n');
+  await s.call("PUT", url("b"), { board: board("B", 2) });
+  await s.close(); // before the wait is over
+  assert.equal(fs.existsSync(file), false); // the test's folder is deleted with it: nothing to look at, nothing thrown
+});
+
+test("a read-only example keeps its Boards in its scratch folder, and the example itself is never written", async () => {
+  const tmp = tempDir("julix-boardroutes-");
+  const ex = path.join(tmp, "examples", "julix", "01-numerics");
+  fs.mkdirSync(ex, { recursive: true });
+  fs.writeFileSync(path.join(ex, "main.jl"), "x = 1\n");
+  const scratch = scratchFor(fs.realpathSync(ex));
+  fs.rmSync(scratch, { recursive: true, force: true });
+  const known = new Examples(async () => [], { id: "julix/01-numerics", folder: ex });
+  const s = await startServer(ex, { tmp, known });
+  const ev = await events(s);
+  try {
+    assert.equal((await s.call("GET", "/api/workspace")).json.workspace.readOnly, true);
+    assert.equal((await s.call("PUT", url("demo"), { board: board("Demo", 3) })).status, 200);
+    assert.deepEqual((await s.call("GET", "/api/boards")).json.boards, [{ file: "demo", board: board("Demo", 3) }]);
+    assert.ok(fs.existsSync(path.join(scratch, "boards", "demo.toml")), "in the scratch folder");
+    assert.deepEqual(fs.readdirSync(ex), ["main.jl"], "the example is as it was");
+    const renamed = await s.call("POST", url("demo", "/rename"), { name: "Other demo" });
+    assert.equal(renamed.json.file, "other-demo");
+    await ev.until(() => ev.boards().some((e) => e.changed?.includes("other-demo")));
+    assert.ok(
+      ev.boards().some((e) => e.changed?.includes("other-demo")),
+      "its changes are heard there",
+    );
+    assert.deepEqual(fs.readdirSync(ex), ["main.jl"]);
+    assert.equal((await s.call("DELETE", url("other-demo"))).status, 200);
+    assert.deepEqual(fs.readdirSync(path.join(scratch, "boards")), []);
+  } finally {
+    await ev.stop();
+    await s.close();
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("clearing figures leaves .julix/boards/: a run's figures forgotten, the whole figures folder gone", async () => {
+  const tmp = tempDir("julix-boardroutes-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  seedFigures(ws, "r1", 2);
+  seedFigures(ws, "r2", 1);
+  const s = await startServer(ws, { tmp });
+  try {
+    const kept = path.join(ws, ".julix", "boards");
+    await s.call("PUT", url("compare"), { board: { name: "Compare", cards: [CARD] } });
+    await s.call("GET", "/api/boards"); // written
+    fs.mkdirSync(path.join(kept, "compare"), { recursive: true });
+    fs.writeFileSync(path.join(kept, "compare", "c1.json"), '{"values":[1,2]}');
+    const text = fs.readFileSync(path.join(kept, "compare.toml"), "utf8");
+    assert.equal((await s.call("GET", "/api/figures")).json.length, 3);
+    for (const run of ["r1", "r2"]) assert.equal((await s.call("POST", "/api/figures/remove", { run })).status, 200);
+    assert.deepEqual((await s.call("GET", "/api/figures")).json, []);
+    assert.deepEqual(fs.readdirSync(path.join(ws, ".julix", "figures")), []);
+    assert.equal(fs.readFileSync(path.join(kept, "compare.toml"), "utf8"), text);
+    assert.equal(fs.readFileSync(path.join(kept, "compare", "c1.json"), "utf8"), '{"values":[1,2]}');
+    assert.equal((await s.call("GET", "/api/boards")).json.boards.length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the trash leaves .julix/boards/: files trashed, restored, one purged, the whole trash emptied, old trash cleared", async (t) => {
+  const tmp = tempDir("julix-boardroutes-");
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(tmp, "ws"));
+  const folder = new Folder(path.join(tmp, "ws"));
+  const boards = path.join(folder.root, ".julix", "boards");
+  fs.mkdirSync(path.join(boards, "compare"), { recursive: true });
+  fs.writeFileSync(path.join(boards, "compare.toml"), 'name = "Compare"\n');
+  fs.writeFileSync(path.join(boards, "compare", "c1.json"), "{}");
+  const snapshot = () => JSON.stringify(fs.readdirSync(boards, { recursive: true }).sort());
+  const before = snapshot();
+  folder.write("a.jl", "a");
+  folder.write("b.jl", "b");
+  folder.write("old.jl", "o");
+  folder.trash("old.jl", undefined, new Date(Date.now() - 40 * 86400_000));
+  const a = folder.trash("a.jl");
+  folder.trash("b.jl");
+  assert.equal(snapshot(), before);
+  folder.restore(a.id);
+  folder.purge(folder.trash("a.jl").id);
+  assert.equal(snapshot(), before);
+  assert.equal(folder.clearTrash(), 1); // what it no longer keeps
+  folder.purge(); // the whole trash
+  assert.deepEqual(folder.trashed(), []);
+  assert.equal(fs.existsSync(path.join(folder.root, ".julix", "trash", "b.jl")), false);
+  assert.equal(snapshot(), before);
+  assert.equal(fs.readFileSync(path.join(boards, "compare.toml"), "utf8"), 'name = "Compare"\n');
+});

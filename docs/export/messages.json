@@ -654,6 +654,51 @@
       "fix": "Run the script again."
     },
     {
+      "id": "julix.msg.board-file",
+      "level": "error",
+      "from": "server",
+      "title": "{file} can't be the name of a Board's file",
+      "params": {
+        "file": "the name asked for"
+      },
+      "meaning": "A Board is kept in one file in the folder's .julix/boards/: its name is one name, with no folders in it, no dot first, and none of / \\ : * ? \" < > |.",
+      "fix": "Name the Board with letters and numbers."
+    },
+    {
+      "id": "julix.msg.board-invalid",
+      "level": "error",
+      "from": "server",
+      "title": "That isn't a Board: {why}",
+      "params": {
+        "why": "what is wrong with it, in the Board's words"
+      },
+      "meaning": "The Board sent to be kept lacks a name or a card's id or kind, or holds a value that can't be one.",
+      "fix": "Reload the page. If it comes again, report it with what you did."
+    },
+    {
+      "id": "julix.msg.board-unknown",
+      "level": "error",
+      "from": "server",
+      "title": "No Board called {file}",
+      "params": {
+        "file": "the Board's file name"
+      },
+      "meaning": "The Board's file is gone: removed or renamed, here or from outside Julix.",
+      "fix": "Look at the list of Boards again."
+    },
+    {
+      "id": "julix.msg.board-file-bad",
+      "level": "error",
+      "from": "server",
+      "title": "{file}.toml isn't a Board file ({why}); Julix leaves it as it is",
+      "params": {
+        "file": "the Board's file name, without .toml",
+        "why": "what is wrong with the file, with its line"
+      },
+      "meaning": "A file in .julix/boards/ doesn't read as a Board (it was edited by hand, or by another version). Julix doesn't change or replace it, so nothing in it is lost.",
+      "fix": "Correct the file, or remove it; the Board's file is a plain TOML file."
+    },
+    {
       "id": "julix.msg.package-name",
       "level": "error",
       "from": "server",

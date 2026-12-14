@@ -1,0 +1,155 @@
+// A Board's data, shared by the server (which keeps it in `.julix/boards/<file>.toml`) and the page: the types, what a
+// Board must hold to be one (`readBoard`, which both the file's reader and the PUT route check with), and the name of
+// the file a Board's name makes (`boardFile`).
+
+export const SIZES = ["S", "M", "L", "XL"] as const;
+export type BoardSize = (typeof SIZES)[number];
+export const KINDS = ["figure", "plot", "variable"] as const;
+export type BoardKind = (typeof KINDS)[number];
+export const SHOWS = ["number", "table", "plot"] as const;
+export type BoardShow = (typeof SHOWS)[number];
+
+/** One card of a Board. A figure or plot card follows figure `figure` of `script`'s latest run (a plot card: its plot
+ *  `plot`, after a split); a variable card follows the variable `name`. `pinned`: the run it keeps (absent: live). */
+export type BoardCard = {
+  id: string;
+  kind: BoardKind;
+  script?: string;
+  figure?: number;
+  plot?: number;
+  name?: string;
+  show?: BoardShow;
+  size: BoardSize;
+  /** [column, row] of a kept place; absent: the automatic order. */
+  at?: [number, number];
+  pinned?: string;
+};
+
+export type Board = {
+  name: string;
+  columns: number;
+  cards: BoardCard[];
+};
+
+/** A Board and the file it is kept in (the file's name, without `.toml`). */
+export type BoardFile = { file: string; board: Board };
+/** A file in `.julix/boards/` that isn't a Board: left as it is, and said why. */
+export type BoardProblem = { file: string; error: string };
+/** `GET /api/boards`. */
+export type BoardList = { boards: BoardFile[]; bad: BoardProblem[] };
+
+export const DEFAULT_COLUMNS = 6;
+export const MAX_COLUMNS = 24;
+const MAX_NAME = 200;
+
+/** A thrown reason a value is not a Board; the words say where. */
+export class BoardInvalid extends Error {}
+
+const fail = (why: string): never => {
+  throw new BoardInvalid(why);
+};
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (o: Record<string, unknown>, key: string, where: string, required = false): string | undefined => {
+  const v = o[key];
+  if (v === undefined) return required ? fail(`${where}: ${key} is missing`) : undefined;
+  if (typeof v !== "string" || (required && !v.trim())) return fail(`${where}: ${key} must be text`);
+  return v;
+};
+const whole = (o: Record<string, unknown>, key: string, where: string, min: number, max = 1e9): number | undefined => {
+  const v = o[key];
+  if (v === undefined) return undefined;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max)
+    return fail(`${where}: ${key} must be a whole number from ${min}${max < 1e9 ? ` to ${max}` : ""}`);
+  return v;
+};
+const oneOf = <T extends string>(
+  o: Record<string, unknown>,
+  key: string,
+  where: string,
+  of: readonly T[],
+): T | undefined => {
+  const v = o[key];
+  if (v === undefined) return undefined;
+  if (typeof v !== "string" || !of.includes(v as T)) return fail(`${where}: ${key} must be ${of.join(", ")}`);
+  return v as T;
+};
+
+/** A card as a Board holds it, or a `BoardInvalid` saying what is wrong; `n` is its place in the Board (from 1). */
+function readCard(v: unknown, n: number): BoardCard {
+  const where = `card ${n}`;
+  if (!isObject(v)) return fail(`${where} must be a table`);
+  const id = text(v, "id", where, true) as string;
+  const kind = oneOf(v, "kind", where, KINDS);
+  if (!kind) return fail(`${where}: kind is missing`);
+  const card: BoardCard = { id, kind, size: oneOf(v, "size", where, SIZES) ?? "M" };
+  if (kind === "variable") card.name = text(v, "name", where, true);
+  else {
+    card.script = text(v, "script", where, true);
+    card.figure = whole(v, "figure", where, 1);
+    if (card.figure === undefined) return fail(`${where}: figure is missing`);
+    if (kind === "plot") {
+      card.plot = whole(v, "plot", where, 1);
+      if (card.plot === undefined) return fail(`${where}: plot is missing`);
+    }
+  }
+  const show = oneOf(v, "show", where, SHOWS);
+  if (show) card.show = show;
+  if (v.at !== undefined) {
+    const at = v.at;
+    if (
+      !Array.isArray(at) ||
+      at.length !== 2 ||
+      !at.every((x) => typeof x === "number" && Number.isInteger(x) && x >= 0 && x < 1e6)
+    )
+      return fail(`${where}: at must be [column, row], two whole numbers`);
+    card.at = [at[0], at[1]];
+  }
+  const pinned = text(v, "pinned", where);
+  if (pinned !== undefined) card.pinned = pinned;
+  return card;
+}
+
+/** `v` as a Board (what is not a Board's is left out), or a `BoardInvalid` saying why it is none. */
+export function readBoard(v: unknown): Board {
+  if (!isObject(v)) return fail("a Board is a table with a name and cards");
+  const name = (text(v, "name", "the Board", true) as string).trim();
+  if (name.length > MAX_NAME) return fail(`the Board: name is longer than ${MAX_NAME} letters`);
+  const columns = whole(v, "columns", "the Board", 1, MAX_COLUMNS) ?? DEFAULT_COLUMNS;
+  const raw = v.card ?? v.cards ?? [];
+  if (!Array.isArray(raw)) return fail("the Board: cards must be a list");
+  const cards = raw.map((c, i) => readCard(c, i + 1));
+  const seen = new Set<string>();
+  for (const c of cards) {
+    if (seen.has(c.id)) return fail(`two cards are called ${c.id}`);
+    seen.add(c.id);
+  }
+  return { name, columns, cards };
+}
+
+/** The file's name (without `.toml`) a Board's name makes: lower case, each run of anything but letters and digits one
+ *  dash, accents kept ("Compare damping" is `compare-damping`, "Été" is `été`). A name with no letter or digit is
+ *  `board`. */
+export function boardFile(name: string): string {
+  const s = name
+    .normalize("NFC")
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/, "");
+  return s || "board";
+}
+
+/** Whether `file` can be the name of a Board's file: one name, not a path or a hidden file, nothing a file system
+ *  mangles. (Hand-made files may have spaces and capitals: those are fine.) */
+export function isBoardFile(file: string): boolean {
+  return (
+    file.length > 0 &&
+    file.length <= 120 &&
+    file === file.normalize("NFC") &&
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this refuses
+    !/[/\\\0-\x1f\x7f:*?"<>|]/.test(file) &&
+    !file.startsWith(".") &&
+    !/[. ]$/.test(file)
+  );
+}

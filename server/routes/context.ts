@@ -4,6 +4,7 @@
 import type http from "node:http";
 import type { HubInfo, ServerEvent, Workspace } from "../../shared/types.ts";
 import type { Control } from "../control.ts";
+import type { Boards } from "../boards.ts";
 import type { Examples } from "../examples.ts";
 import type { Folder } from "../folder.ts";
 import type { JuliaSession } from "../session.ts";
@@ -22,6 +23,8 @@ export type Ctx = {
   res: http.ServerResponse;
   /** `"METHOD /path"`. */
   route: string;
+  /** What the `:name`s of the route's path matched, decoded (none for a route with no `:name`). */
+  params: Record<string, string>;
   /** Sends an event to every page on `/events`. */
   emit: (e: ServerEvent) => void;
   control: Control;
@@ -33,6 +36,7 @@ export type Ctx = {
   workspace: () => Workspace | null;
   folder: () => Folder | null;
   session: () => JuliaSession | null;
+  boards: () => Boards | null;
   /** Works in `root` (null: none, the Start page), a hub when `hub` is given; the old folder's session ends. */
   workIn: (root: string | null, hub?: { id: string; name: string }) => Workspace | null;
   /** A folder by its whole path: a hub when it is one's folder, else a plain folder. */
@@ -48,9 +52,10 @@ export type Ctx = {
 };
 
 /** A route that works in the open folder: the folder, its session and the workspace, there. */
-export type FolderCtx = Omit<Ctx, "folder" | "session" | "workspace"> & {
+export type FolderCtx = Omit<Ctx, "folder" | "session" | "boards" | "workspace"> & {
   folder: Folder;
   session: JuliaSession;
+  boards: Boards;
   ws: Workspace;
 };
 
@@ -69,3 +74,43 @@ export const ANSWERED = Symbol("answered");
 /** A route's handler: what it returns is the JSON body of a 200, a `Reply`, or `ANSWERED`. */
 export type Handler<C> = (c: C) => Promise<unknown>;
 export type Routes<C> = Record<string, Handler<C>>;
+
+/** Routes found by `"METHOD /path"`; a path with `:name` parts (`PUT /api/boards/:file`) matches any one segment there,
+ *  and gives it decoded as a param. A route with none is found by its text alone, first. */
+export class Router<C> {
+  private exact = new Map<string, Handler<C>>();
+  private patterns: { method: string; parts: string[]; handler: Handler<C> }[] = [];
+
+  constructor(routes: Routes<C>) {
+    for (const [route, handler] of Object.entries(routes)) {
+      const [method, path] = route.split(" ");
+      if (path.includes(":")) this.patterns.push({ method, parts: path.split("/"), handler });
+      else this.exact.set(route, handler);
+    }
+  }
+
+  /** The handler of a request, with the params its path gave; undefined when none matches. A segment that isn't
+   *  properly percent-encoded matches no route. */
+  find(method: string, pathname: string): { handler: Handler<C>; params: Record<string, string> } | undefined {
+    const handler = this.exact.get(`${method} ${pathname}`);
+    if (handler) return { handler, params: {} };
+    const parts = pathname.split("/");
+    for (const p of this.patterns) {
+      if (p.method !== method || p.parts.length !== parts.length) continue;
+      const params: Record<string, string> = {};
+      let ok = true;
+      for (let i = 0; ok && i < parts.length; i++) {
+        if (p.parts[i].startsWith(":")) {
+          try {
+            params[p.parts[i].slice(1)] = decodeURIComponent(parts[i]);
+          } catch {
+            ok = false;
+          }
+          ok &&= params[p.parts[i].slice(1)] !== "";
+        } else ok = p.parts[i] === parts[i];
+      }
+      if (ok) return { handler: p.handler, params };
+    }
+    return undefined;
+  }
+}

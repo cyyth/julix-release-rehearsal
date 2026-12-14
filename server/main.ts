@@ -7,6 +7,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { type Boards, boardsOf } from "./boards.ts";
 import { Control, ControlError } from "./control.ts";
 import { Examples, scratchFor } from "./examples.ts";
 import { Folder, FolderError, watchTree } from "./folder.ts";
@@ -20,7 +21,8 @@ import type { ServerEvent, Workspace } from "../shared/types.ts";
 import { Share } from "./share.ts";
 import { file, json, refusal, send } from "./responses.ts";
 import { absolute, real, within } from "./paths.ts";
-import { ANSWERED, type Ctx, type FolderCtx, type Handler, Reply } from "./routes/context.ts";
+import { ANSWERED, type Ctx, type FolderCtx, type Handler, Reply, Router } from "./routes/context.ts";
+import { boardRoutes } from "./routes/boardRoutes.ts";
 import { figureRoutes } from "./routes/figureRoutes.ts";
 import { fileRoutes } from "./routes/fileRoutes.ts";
 import { exampleRoutes } from "./routes/exampleRoutes.ts";
@@ -34,9 +36,13 @@ export { DOCS_VERSION, VERSION } from "./version.ts";
 const WITHOUT_FOLDER = new Map(
   Object.entries<Handler<Ctx>>({ ...workspaceRoutes, ...hubRoutes, ...exampleRoutes, ...packRoutes }),
 );
-const IN_FOLDER = new Map(
-  Object.entries<Handler<FolderCtx>>({ ...fileRoutes, ...runRoutes, ...figureRoutes, ...makeRoutes }),
-);
+const IN_FOLDER = new Router<FolderCtx>({
+  ...fileRoutes,
+  ...runRoutes,
+  ...figureRoutes,
+  ...boardRoutes,
+  ...makeRoutes,
+});
 
 /** How a server runs. Each option left out takes its default: Julix's home port, paperboatd's own control socket, no
  *  share, the examples the CLI knows, not eager. */
@@ -101,6 +107,9 @@ export function serve(
       }, 120);
     });
   let watcher: { close(): void } | null = null;
+  // the folder's Boards (`.julix/boards`, an example's in its scratch folder), and their files' changes
+  let boards: Boards | null = null;
+  let boardsWatcher: { close(): void } | null = null;
 
   // the workspace, switched at runtime: a new folder is a new Folder, a new Julia session (the old one is
   // released) and a new watcher; null is no workspace (Start). What opens goes first in recent.json.
@@ -109,6 +118,8 @@ export function serve(
     if (r !== (folder?.root ?? null)) {
       session?.restart(false);
       watcher?.close();
+      boardsWatcher?.close();
+      boards?.close(); // what it was gathering is written
       clearTimeout(timer);
       pending = new Set();
       folder = r ? new Folder(r, { locked: (p) => known.locked(p), scratch: scratchFor, hub: !!hub }) : null;
@@ -119,6 +130,8 @@ export function serve(
       } // what it no longer keeps
       session = folder && new JuliaSession(folder, control, emit, { eager });
       watcher = folder && watch(folder.root);
+      boards = folder && boardsOf(folder);
+      boardsWatcher = boards && folder ? watchBoards(boards, folder) : null;
       if (eager) session?.start(); // Julia starts now, in the background (#43)
     }
     const example = folder?.readOnly ? known.at(folder.root) : undefined;
@@ -133,6 +146,14 @@ export function serve(
     if (ws && !ws.readOnly) remember({ kind: ws.kind, path: ws.root, hub: ws.hub }); // an example in place is in no recent list
     emit({ type: "folder" });
     return ws;
+  };
+  /** A Board's file changed on disk: every page reads the list again. */
+  const watchBoards = (b: Boards, f: Folder) => {
+    // the folder always there: the folder itself, or an example's scratch folder (made, so it can be watched)
+    const mine = within(f.root, f.data);
+    if (!mine) fs.mkdirSync(f.data, { recursive: true });
+    const floor = mine ? f.root : f.data;
+    return b.watch(floor, (changed) => emit({ type: "boards", changed }));
   };
   /** The hubs Malachite knows, less the examples' (an example hub opened in place is no hub of the user's). */
   const userHubs = async () => {
@@ -233,6 +254,8 @@ export function serve(
         workspace: () => ws,
         folder: () => folder,
         session: () => session,
+        boards: () => boards,
+        params: {},
         workIn,
         openFolder,
         openFile,
@@ -244,8 +267,9 @@ export function serve(
       const free = WITHOUT_FOLDER.get(route);
       if (free) return respond(res, await free(c));
       if (!folder || !session || !ws) throw new FolderError(say("julix.msg.no-folder-open"), 409);
-      const inFolder = IN_FOLDER.get(route);
-      if (inFolder) return respond(res, await inFolder({ ...c, folder, session, ws }));
+      const inFolder = IN_FOLDER.find(req.method ?? "GET", url.pathname);
+      if (inFolder && boards)
+        return respond(res, await inFolder.handler({ ...c, params: inFolder.params, folder, session, boards, ws }));
       return send(res, 404, refusal(say("julix.msg.bad-request", { why: `no ${route}` })));
     } catch (e) {
       if (e instanceof FolderError) return send(res, e.status, { error: e.message, id: e.id });
@@ -263,10 +287,17 @@ export function serve(
     unwatch();
     share?.close();
     watcher?.close();
+    boardsWatcher?.close();
+    boards?.close();
     session ? session.close() : control.close();
     for (const c of clients) c.end();
   });
-  return { server, ready };
+  return {
+    server,
+    ready,
+    /** Writes what the Boards are gathering, now (the server's process ends). */
+    flush: () => boards?.flush(),
+  };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
@@ -286,7 +317,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   delete process.env.PAPERBOAT_EXAMPLE;
   // the package changes Julix makes through paperboat say so in the Launcher's bell (paperboat#258); `app open` sets it
   process.env.PAPERBOAT_FROM ||= "julix";
-  const { server } = serve(dir, {
+  const { server, flush } = serve(dir, {
     port,
     share: new Share(),
     known: new Examples(examples, { id: example, folder: dir }),
@@ -300,6 +331,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   for (const s of ["SIGINT", "SIGTERM"])
     process.on(s, () => {
       server.close();
+      flush();
       process.exit(0);
     });
 }
