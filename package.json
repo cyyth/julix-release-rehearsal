@@ -1,7 +1,7 @@
 {
   "name": "julix",
   "private": true,
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Paperboat Julix: a Julia workbench",
   "license": "GPL-3.0-only",
   "repository": {
@@ -34,7 +34,7 @@
     "@codemirror/search": "^6.7.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#f293285c78db5ac3ace86c30a81a1dfb1afb54b5",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#98e443f7fee5ac4c87785ca5f77793d73260f0e1",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

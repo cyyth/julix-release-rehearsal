@@ -2,6 +2,13 @@
 
 What changed in each release of Julix, newest first. Every release on [GitHub](https://github.com/paperboatlab/julix/releases) has the full list.
 
+## 0.5.2
+
+Not released yet.
+
+- **A hub on a synced drive always opens as the hub** (julix#267): Julix knows a hub by its own `.malachite/hub.toml`, so a hub on Google Drive, Dropbox or OneDrive never opens as a plain folder while the drive is busy.
+- **Open in Julix opens the file in its hub** (julix#268), even after Julix moved to another folder since it opened that hub.
+
 ## 0.5.1
 
 Not released yet.
