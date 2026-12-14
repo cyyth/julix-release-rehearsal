@@ -4,6 +4,24 @@ Release notes
 What changed in each release of Julix, newest first. Every release on
 `GitHub <https://github.com/paperboatlab/julix/releases>`_ has the full list.
 
+0.4.2
+-----
+
+14 December 2026. Tested on Paperboat 0.7.0.
+
+- **Figures in Paperboat's faces**: with JulixPlot 0.2.1, a saved figure has its title, axis labels and legend in
+  Schibsted Grotesk and its tick numbers in IBM Plex Mono, both shipped with JulixPlot (julix#239). The Julix examples
+  and the julixplot package's example use it. If you installed the julixplot package before, ``paperboat package
+  update julixplot`` brings it.
+- **The JulixPlot example plots** when you run it whole (F5), not only its figure cell (paperboat-examples#98).
+- **Examples open about 2 s faster** when Paperboat already holds their packages: nothing is installed again
+  (julix#236). A package whose files are incomplete is still installed again before the session starts (julix#239).
+- **Files keeps deep folders readable** (julix#238): from the third level a band above the tree names where you are,
+  long names are cut in the middle, folders start closed apart from the open script's, and **Collapse all** closes
+  them. :kbd:`Left` and :kbd:`Backspace` go up, and only :kbd:`Del` deletes. See :doc:`guides/manage-files`.
+- **Notifications** queue past four and show failures first; one you hold the pointer over waits, then goes on where it
+  left off, and none stays longer than 10 s (julix#228, julix#231, julix#233).
+
 0.4.1
 -----
 

@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-keys/1",
   "app": "julix",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "keys": [
     {
       "keys": "Ctrl N",
