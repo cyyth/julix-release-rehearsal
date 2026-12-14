@@ -3,7 +3,8 @@
 // again once the server has written it. No Julia: the variables and runs are the news the server sends.
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "playwright-core";
+import assert from "node:assert/strict";
+import type { Locator, Page } from "playwright-core";
 import { readBoard } from "../shared/boards.ts";
 import type { Board, BoardCard } from "../shared/boards.ts";
 import { parseToml, writeBoard } from "../server/boardToml.ts";
@@ -63,3 +64,80 @@ export const onBoard = (page: Page) =>
 /** A card on the Board shown, by its name. */
 export const cardOn = (page: Page, name: string) =>
   page.locator(".board-layer-board .board-cell", { has: page.locator("figcaption b", { hasText: name }) });
+
+// ---- dragging out of the Workspace panel to a Board (as a person does, with the mouse) ----
+
+/** The switch's --glide (300 ms), and a little more. */
+export const GLIDE = 450;
+export const workspace = (page: Page) => page.locator('.board-layer-work .panel[aria-label="Workspace"]');
+export const row = (page: Page, name: string) =>
+  workspace(page).locator(".var-row-head", { has: page.locator(".var-row-name b", { hasText: name }) });
+export const figureCard = (page: Page, n: number) =>
+  workspace(page)
+    .locator(".frow", { hasText: `Figure ${n}` })
+    .first();
+export const tabs = (page: Page) => page.locator(".board-layer-board").getByRole("tablist", { name: "Boards" });
+export const tab = (page: Page, name: string) => tabs(page).getByRole("tab", { name: new RegExp(name) });
+export const selectedTab = (page: Page) =>
+  tabs(page)
+    .getByRole("tab", { selected: true })
+    .innerText()
+    .then((t) => t.split("\n")[0].trim());
+export const note = (page: Page, text: string) => page.locator(".drop-note", { hasText: text });
+export const files = (ws: string) =>
+  fs
+    .readdirSync(path.join(ws, ".julix", "boards"))
+    .filter((f) => f.endsWith(".toml"))
+    .sort();
+export const onFile = (ws: string, file: string) =>
+  fs.readFileSync(path.join(ws, ".julix/boards", `${file}.toml`), "utf8");
+
+export type Point = { x: number; y: number };
+export const centre = async (l: Locator): Promise<Point> => {
+  const b = await l.boundingBox();
+  assert.ok(b, "on the page");
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
+export const moveTo = (page: Page, p: Point, steps = 8) => page.mouse.move(p.x, p.y, { steps });
+/** Picks `from` up and moves the pointer, in small steps, to each point in turn. */
+export async function drag(page: Page, from: Locator, ...to: Point[]) {
+  const a = await centre(from);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(a.x - 8, a.y, { steps: 4 });
+  for (const p of to) await moveTo(page, p);
+}
+/** A point past the Workspace panel's left edge, over the work. */
+export async function pastTheEdge(page: Page): Promise<Point> {
+  const p = await workspace(page).boundingBox();
+  assert.ok(p);
+  return { x: p.x - 200, y: p.y + 200 };
+}
+/** Picks `from` up and carries it out of the Workspace panel: the Board shows. */
+export async function out(page: Page, from: Locator) {
+  await drag(page, from, await pastTheEdge(page));
+  await page.waitForTimeout(GLIDE);
+  assert.equal(await onBoard(page), true, "past the panel's edge, the Board shows");
+}
+/** The middle of cell (col, row) of the Board shown. */
+export const cell = (page: Page, col: number, r: number): Promise<Point> =>
+  page.locator(".board-layer-board .board-grid").evaluate(
+    (e, [c, r]) => {
+      const s = getComputedStyle(e);
+      const b = e.getBoundingClientRect();
+      const cols = s.gridTemplateColumns.split(" ").map(parseFloat);
+      const gap = parseFloat(s.columnGap) || 0;
+      const rowH = parseFloat(s.gridAutoRows) || cols[0];
+      return {
+        x: b.x + parseFloat(s.paddingLeft) + c * (cols[0] + gap) + cols[0] / 2,
+        y: b.y + parseFloat(s.paddingTop) + r * (rowH + gap) + rowH / 2,
+      };
+    },
+    [col, r],
+  );
+export async function letGoAt(page: Page, p: Point) {
+  await moveTo(page, p, 6);
+  await page.waitForTimeout(80);
+  await page.mouse.up();
+  await page.waitForTimeout(GLIDE);
+}

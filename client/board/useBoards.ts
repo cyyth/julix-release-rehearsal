@@ -1,17 +1,74 @@
 // The folder's Boards as the page holds them: read from the server (GET /api/boards) and again when a Board's file
 // changes on disk (the `boards` event), each change shown at once and sent to be kept (the server gathers a burst into
 // one write). The Board used last is kept per folder in the browser: a convenience, not part of the folder.
+//
+// A change is a function of the Board (`change(file, next)`), kept until the server has taken it. Each is sent with the
+// revision of the Board it was made on: when another page (or an editor) changed the Board meanwhile, the server
+// refuses it with the Board as it is now, and the changes waiting are made again on that one and sent again. A list
+// read while none waits takes the server's Boards; one read while changes wait makes them again on its Boards. So two
+// pages on one folder never undo each other's changes. A change the server can't take now (it is unreachable) is kept
+// and sent again; one it refuses is said in a note and taken back. A Board the server can't write is said in a note
+// (`board-write`), which says again when it is saved.
 import { readStored, writeStored } from "@paperboatlab/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, listen } from "../api.ts";
+import { toast } from "../help.ts";
+import type { ToastNews } from "@paperboatlab/ui";
 import { type Board, type BoardFile, type BoardProblem, DEFAULT_COLUMNS } from "../../shared/boards.ts";
 import { freshFile, freshName, lastKey, lastUsed } from "./model.ts";
 
 export type Boards = ReturnType<typeof useBoards>;
 
-export function useBoards(root: string | null, fail: (e: unknown) => void) {
+/** A change to a Board, made again on a newer one when the server has moved on. */
+type Change = (b: Board) => Board;
+/** A Board as this page and the server hold it. */
+type Entry = {
+  /** As the server has it (null: not there yet), and its revision. */
+  base: Board | null;
+  rev: string | null;
+  /** What the changes apply to while the server has none (a Board new here). */
+  start: Board;
+  /** The changes the server hasn't taken yet, oldest first. */
+  queue: Change[];
+  /** Something to send (a change, or a new Board). */
+  dirty: boolean;
+  /** A put on its way. */
+  flying: boolean;
+  /** Refused in a row because the Board moved on. */
+  conflicts: number;
+  /** Failed in a row (the server unreachable): sent again after a while. */
+  tries: number;
+  wait?: ReturnType<typeof setTimeout>;
+  /** Removed here: nothing more is sent. */
+  gone?: boolean;
+};
+/** The entry for `file`'s Board, made from what shows when the server hasn't told of it (a new Board). */
+function entryOf(entries: Map<string, Entry>, file: string, now: Board): Entry {
+  let e = entries.get(file);
+  if (!e || e.gone) {
+    e = { base: null, rev: null, start: now, queue: [], dirty: false, flying: false, conflicts: 0, tries: 0 };
+    entries.set(file, e);
+  }
+  return e;
+}
+const shownOf = (e: Entry): Board => e.queue.reduce((b, f) => f(b), e.base ?? e.start);
+const same = (a: Board, b: Board) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/** A note's id for a Board's file: its write's notes replace one another. */
+export const writeNoteId = (file: string) => {
+  let h = 7;
+  for (const ch of file) h = (h * 31 + (ch.codePointAt(0) ?? 0)) | 0;
+  return -1 - Math.abs(h);
+};
+
+export function useBoards(
+  root: string | null,
+  fail: (e: unknown) => void,
+  show?: (t: ToastNews & { id?: number }) => void,
+) {
   const [list, setList] = useState<BoardFile[]>([]);
   const [bad, setBad] = useState<BoardProblem[]>([]);
+  const [where, setWhere] = useState<{ dir?: string; scratch?: boolean }>({});
   const [loaded, setLoaded] = useState(false);
   // a Board not yet in a file: the one the key shows in a folder with none, until something is done with it
   const [draft, setDraft] = useState<BoardFile | null>(null);
@@ -23,9 +80,55 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
   }, [root]);
   const listRef = useRef(list);
   listRef.current = list;
-  // puts on their way: the list read meanwhile may be older than what shows, so it waits for them
+  const badRef = useRef<string[]>([]);
+  badRef.current = bad.map((b) => b.file);
+  const entries = useRef(new Map<string, Entry>());
+  // each file's requests, one after the other (a removal never overtakes a put, nor a put a removal)
+  const chains = useRef(new Map<string, Promise<unknown>>());
+  const chain = useCallback(<T>(file: string, run: () => Promise<T>): Promise<T> => {
+    const p = (chains.current.get(file) ?? Promise.resolve()).then(run, run);
+    chains.current.set(
+      file,
+      p.catch(() => {}),
+    );
+    return p;
+  }, []);
+  // requests on their way: the list read meanwhile may be older than what shows, so it waits for them
   const sending = useRef(0);
   const stale = useRef(false);
+  const failing = useRef(new Set<string>());
+  const showRef = useRef(show);
+  showRef.current = show;
+  const failRef = useRef(fail);
+  failRef.current = fail;
+
+  /** The list shown with `file`'s Board as `board` (added when it isn't there; `null`: taken out). */
+  const display = useCallback((file: string, board: Board | null) => {
+    const at = listRef.current.findIndex((b) => b.file === file);
+    let next: BoardFile[];
+    if (board === null) {
+      if (at < 0) return;
+      next = listRef.current.filter((b) => b.file !== file);
+    } else if (at < 0) next = [...listRef.current, { file, board }];
+    else {
+      if (same(listRef.current[at].board, board)) return;
+      next = listRef.current.map((b) => (b.file === file ? { file, board } : b));
+    }
+    listRef.current = next;
+    setList(next);
+  }, []);
+
+  /** A Board's write failed (`error`), or it is written after that (null): said in a note of its own. */
+  const writeNews = useCallback((file: string, name: string, error: string | null) => {
+    if (error) {
+      failing.current.add(file);
+      showRef.current?.({
+        ...toast("julix.msg.board-write-failed", { board: name, why: error }),
+        id: writeNoteId(file),
+      });
+    } else if (failing.current.delete(file))
+      showRef.current?.({ ...toast("julix.msg.board-write-saved", { board: name }), id: writeNoteId(file) });
+  }, []);
 
   const reload = useCallback(() => {
     if (!root) return;
@@ -39,19 +142,65 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
           stale.current = true;
           return;
         }
-        setList(r.boards);
+        const seen = new Set<string>();
+        const next: BoardFile[] = [];
+        for (const b of r.boards) {
+          seen.add(b.file);
+          const e = entries.current.get(b.file);
+          if (e && !e.gone && (e.queue.length || e.dirty)) {
+            // changes not yet sent: made again on the Board as it is now
+            e.base = b.board;
+            e.rev = b.rev ?? null;
+            next.push({ file: b.file, board: shownOf(e) });
+          } else {
+            entries.current.set(b.file, {
+              base: b.board,
+              rev: b.rev ?? null,
+              start: b.board,
+              queue: [],
+              dirty: false,
+              flying: false,
+              conflicts: 0,
+              tries: 0,
+            });
+            next.push({ file: b.file, board: b.board });
+          }
+        }
+        // a Board new here and not yet taken stays; any other the server no longer has is gone
+        for (const [file, e] of entries.current) {
+          if (seen.has(file)) continue;
+          if (!e.gone && e.base === null && e.dirty) {
+            const was = listRef.current.find((b) => b.file === file);
+            if (was) next.push({ file, board: shownOf(e) });
+          } else entries.current.delete(file);
+        }
+        const kept = next.map((b) => {
+          const was = listRef.current.find((x) => x.file === b.file);
+          return was && same(was.board, b.board) ? was : b;
+        });
+        listRef.current = kept;
+        setList(kept);
         setBad(r.bad);
+        setWhere({ dir: r.dir, scratch: r.scratch });
+        const now = new Set((r.failing ?? []).map((f) => f.file));
+        for (const f of r.failing ?? [])
+          if (!failing.current.has(f.file))
+            writeNews(f.file, r.boards.find((b) => b.file === f.file)?.board.name ?? f.file, f.error);
+        for (const file of [...failing.current])
+          if (!now.has(file)) writeNews(file, r.boards.find((b) => b.file === file)?.board.name ?? file, null);
         setLoaded(true);
       },
       () => setLoaded(true),
     );
-  }, [root]);
+  }, [root, writeNews]);
   useEffect(() => {
+    entries.current = new Map();
     reload();
     return listen((e) => {
       if (e.type === "boards") reload();
+      if (e.type === "board-write") writeNews(e.file, e.name, e.error);
     });
-  }, [reload]);
+  }, [reload, writeNews]);
 
   const setLast = useCallback(
     (file: string) => {
@@ -61,10 +210,11 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
     [root],
   );
 
-  const send = useCallback(
-    (p: Promise<unknown>) => {
+  /** A request on its way: a list read meanwhile waits for it. */
+  const sent = useCallback(
+    <T>(p: Promise<T>): Promise<T> => {
       sending.current++;
-      p.catch(fail).finally(() => {
+      return p.finally(() => {
         sending.current--;
         if (sending.current === 0 && stale.current) {
           stale.current = false;
@@ -72,12 +222,73 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
         }
       });
     },
-    [fail, reload],
+    [reload],
+  );
+
+  /** Sends what `file`'s Board has waiting, when nothing of it is on its way. */
+  const pump = useCallback(
+    (file: string) => {
+      const e = entries.current.get(file);
+      if (!e || e.gone || e.flying || !e.dirty || e.wait) return;
+      const n = e.queue.length;
+      const board = shownOf(e);
+      e.flying = true;
+      e.dirty = false;
+      sent(chain(file, () => api.putBoard(file, board, e.rev)))
+        .then(
+          (r) => {
+            e.base = r.board;
+            e.rev = r.rev ?? null;
+            e.queue.splice(0, n);
+            e.conflicts = 0;
+            e.tries = 0;
+          },
+          (err: Error & { status?: number; conflict?: { board: Board | null; rev: string | null } }) => {
+            if (err.conflict && e.conflicts < 8) {
+              // the Board moved on: every change waiting made again on it (none there now: made again as a new one)
+              e.conflicts++;
+              if (!err.conflict.board) e.start = e.base ?? e.start;
+              e.base = err.conflict.board;
+              e.rev = err.conflict.rev;
+              e.dirty = true;
+            } else if (err.status && err.status < 500) {
+              // refused: said, and taken back
+              e.queue.splice(0, n);
+              e.conflicts = 0;
+              failRef.current(err);
+            } else {
+              // the server out of reach: kept, and sent again in a while
+              if (!e.tries) failRef.current(err);
+              e.dirty = true;
+              e.wait = setTimeout(
+                () => {
+                  e.wait = undefined;
+                  pump(file);
+                },
+                Math.min(10_000, 1000 * 2 ** e.tries++),
+              );
+            }
+          },
+        )
+        .finally(() => {
+          e.flying = false;
+          if (e.gone) return;
+          if (e.base === null && !e.dirty && !e.queue.length) {
+            // a new Board the server refused: not there
+            entries.current.delete(file);
+            display(file, null);
+            return;
+          }
+          display(file, shownOf(e));
+          pump(file);
+        });
+    },
+    [chain, display, sent],
   );
 
   /** A Board changed: shown at once, kept in its file. */
   const change = useCallback(
-    (file: string, next: (b: Board) => Board) => {
+    (file: string, next: Change) => {
       const now =
         listRef.current.find((b) => b.file === file)?.board ??
         (draft?.file === file ? draft.board : spare?.file === file ? spare.board : null);
@@ -85,32 +296,62 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
       const board = next(now);
       if (board === now) return;
       const there = listRef.current.some((b) => b.file === file);
-      const list = there
-        ? listRef.current.map((b) => (b.file === file ? { file, board } : b))
-        : [...listRef.current, { file, board }];
-      listRef.current = list;
-      setList(list);
+      const e = entryOf(entries.current, file, now);
+      e.queue.push(next);
+      e.dirty = true;
+      display(file, board);
       if (!there && draft?.file === file) setDraft(null);
       if (!there && spare?.file === file) setSpare(null);
-      send(api.putBoard(file, board));
+      pump(file);
     },
-    [draft, spare, send],
+    [draft, spare, display, pump],
+  );
+
+  /** A new Board kept in a file of its own at once (`board`; else an empty one). */
+  const make = useCallback(
+    (file: string, board: Board) => {
+      const e: Entry = {
+        base: null,
+        rev: null,
+        start: board,
+        queue: [],
+        dirty: true,
+        flying: false,
+        conflicts: 0,
+        tries: 0,
+      };
+      entries.current.set(file, e);
+      display(file, board);
+      pump(file);
+    },
+    [display, pump],
   );
 
   /** A new, empty Board, kept in a file of its own at once; it becomes the one used last. */
   const create = useCallback(() => {
     const all = draft ? [...listRef.current, draft] : listRef.current;
-    const name = freshName(all);
-    const file = freshFile(name, all);
-    const board: Board = { name, columns: DEFAULT_COLUMNS, cards: [] };
-    const list = [...listRef.current, { file, board }];
-    listRef.current = list;
-    setList(list);
+    const name = freshName(all, badRef.current);
+    const file = freshFile(name, all, badRef.current);
+    make(file, { name, columns: DEFAULT_COLUMNS, cards: [] });
     setDraft(null);
     setLast(file);
-    send(api.putBoard(file, board));
     return file;
-  }, [draft, send, setLast]);
+  }, [draft, make, setLast]);
+
+  /** A Board made from one saved (a results file's): kept in a file of its own, its name made free when taken. */
+  const adopt = useCallback(
+    (board: Board): { file: string; name: string } => {
+      const all = draft ? [...listRef.current, draft] : listRef.current;
+      let name = board.name.trim() || freshName(all, badRef.current);
+      const names = new Set(all.map((b) => b.board.name));
+      for (let n = 2; names.has(name); n++) name = `${board.name} (${n})`;
+      const file = freshFile(name, all, badRef.current);
+      make(file, { ...board, name });
+      setLast(file);
+      return { file, name };
+    },
+    [draft, make, setLast],
+  );
 
   /** The Board renamed, and its file with it (the server says which file it is in now). */
   const rename = useCallback(
@@ -119,33 +360,38 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
       const v = name.trim();
       if (!was && draft?.file === file && v) {
         // the Board not yet in a file: named, it is kept in the file its name makes
-        const made = { file: freshFile(v, listRef.current), board: { ...draft.board, name: v } };
-        const list = [...listRef.current, made];
-        listRef.current = list;
-        setList(list);
+        const made = freshFile(v, listRef.current, badRef.current);
+        make(made, { ...draft.board, name: v });
         setDraft(null);
-        setLast(made.file);
-        send(api.putBoard(made.file, made.board));
+        setLast(made);
         return;
       }
       if (!v || !was || v === was.board.name) return;
-      const list = listRef.current.map((b) => (b.file === file ? { file, board: { ...b.board, name: v } } : b));
-      listRef.current = list;
-      setList(list);
-      sending.current++;
-      api
-        .renameBoard(file, v)
+      display(file, { ...was.board, name: v });
+      sent(chain(file, () => api.renameBoard(file, v)))
         .then((r) => {
-          setList((l) => l.map((b) => (b.file === file ? r : b)));
+          entries.current.delete(file);
+          entries.current.set(r.file, {
+            base: r.board,
+            rev: r.rev ?? null,
+            start: r.board,
+            queue: [],
+            dirty: false,
+            flying: false,
+            conflicts: 0,
+            tries: 0,
+          });
+          const list = listRef.current.map((b) => (b.file === file ? { file: r.file, board: r.board } : b));
+          listRef.current = list;
+          setList(list);
           if (last === file) setLast(r.file);
         }, fail)
         .finally(() => {
-          sending.current--;
           stale.current = false;
           reload();
         });
     },
-    [draft, fail, last, reload, send, setLast],
+    [chain, display, draft, fail, last, make, reload, sent, setLast],
   );
 
   /** The Board and its file gone; what Undo needs to bring it back. */
@@ -153,25 +399,30 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
     (file: string): BoardFile | undefined => {
       const was = listRef.current.find((b) => b.file === file);
       if (!was) return;
-      const list = listRef.current.filter((b) => b.file !== file);
-      listRef.current = list;
-      setList(list);
-      send(api.removeBoard(file));
+      const e = entries.current.get(file);
+      if (e) {
+        e.gone = true;
+        clearTimeout(e.wait);
+      }
+      entries.current.delete(file);
+      display(file, null);
+      // a Board the server never had is only taken off the page
+      if (!e || e.base !== null || e.flying) sent(chain(file, () => api.removeBoard(file))).catch(fail);
       return was;
     },
-    [send],
+    [chain, display, fail, sent],
   );
 
   /** A Board brought back (Undo of its removal), in its own file again. */
   const restore = useCallback(
     (b: BoardFile) => {
       if (listRef.current.some((x) => x.file === b.file)) return;
-      const list = [...listRef.current, b].sort((x, y) => x.file.localeCompare(y.file, undefined, { numeric: true }));
+      make(b.file, b.board);
+      const list = [...listRef.current].sort((x, y) => x.file.localeCompare(y.file, undefined, { numeric: true }));
       listRef.current = list;
       setList(list);
-      send(api.putBoard(b.file, b.board));
     },
-    [send],
+    [make],
   );
 
   /** The Board the key shows: the one used last; in a folder with none, a new one not yet in a file. */
@@ -179,8 +430,8 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
     const b = lastUsed(listRef.current, last);
     if (b) return b;
     if (draft) return draft;
-    const name = freshName([]);
-    const made = { file: freshFile(name, []), board: { name, columns: DEFAULT_COLUMNS, cards: [] } };
+    const name = freshName([], badRef.current);
+    const made = { file: freshFile(name, [], badRef.current), board: { name, columns: DEFAULT_COLUMNS, cards: [] } };
     setDraft(made);
     return made;
   }, [draft, last]);
@@ -189,8 +440,8 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
   const makeSpare = useCallback((): BoardFile => {
     if (spare) return spare;
     const all = draft ? [...listRef.current, draft] : listRef.current;
-    const name = freshName(all);
-    const made = { file: freshFile(name, all), board: { name, columns: DEFAULT_COLUMNS, cards: [] } };
+    const name = freshName(all, badRef.current);
+    const made = { file: freshFile(name, all, badRef.current), board: { name, columns: DEFAULT_COLUMNS, cards: [] } };
     setSpare(made);
     return made;
   }, [draft, spare]);
@@ -201,6 +452,7 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
     () => ({
       list,
       bad,
+      where,
       loaded,
       draft,
       spare,
@@ -208,6 +460,7 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
       setLast,
       change,
       create,
+      adopt,
       rename,
       remove,
       restore,
@@ -218,6 +471,7 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
     [
       list,
       bad,
+      where,
       loaded,
       draft,
       spare,
@@ -225,6 +479,7 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
       setLast,
       change,
       create,
+      adopt,
       rename,
       remove,
       restore,

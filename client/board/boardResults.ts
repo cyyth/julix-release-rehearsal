@@ -8,7 +8,14 @@ import { arrange } from "@paperboatlab/ui/board";
 import type { Plot2DLayer } from "@paperboatlab/ui/plot";
 import { type PbrWritten, pathProblem, readPbr, rewritePbr, type TomlTable } from "@paperboatlab/ui/pbr";
 import { RESULTS_LAYOUT, ResultsWriter, type ResultsValue } from "@paperboatlab/ui/results";
-import type { Board, BoardCard, Pinned, PinnedFigure, PinnedVariable } from "../../shared/boards.ts";
+import {
+  type Board,
+  type BoardCard,
+  type Pinned,
+  type PinnedFigure,
+  type PinnedVariable,
+  readBoard,
+} from "../../shared/boards.ts";
 import { FIGURE } from "../../shared/types.ts";
 import { plotsOf } from "../figure/layout.ts";
 import { type SceneAxis2D, unpackScene } from "../figure/scene.ts";
@@ -133,25 +140,32 @@ function figureLines(pin: PinnedFigure, plot: number | undefined) {
   const all = plotsOf(scene.layout);
   const plots = plot ? all.slice(plot - 1, plot) : all;
   let other = false;
-  const out: { axis: SceneAxis2D; layer: Plot2DLayer & { x: ArrayLike<number>; y: ArrayLike<number> } }[] = [];
-  for (const p of plots)
+  const out: {
+    axis: SceneAxis2D;
+    layer: Plot2DLayer & { x: ArrayLike<number>; y: ArrayLike<number> };
+    /** Its plot, from 0 (of `plots`). */
+    plot: number;
+  }[] = [];
+  plots.forEach((p, k) => {
     for (const it of [...p.items, ...(p.bar ? [p.bar] : [])]) {
       const b = it.block;
       if (b.kind === "axis")
         for (const layer of b.plots) {
           if (LINE_KINDS.has(layer.kind) && "x" in layer && "y" in layer)
-            out.push({ axis: b, layer: layer as (typeof out)[number]["layer"] });
+            out.push({ axis: b, layer: layer as (typeof out)[number]["layer"], plot: k });
           else other = true;
         }
       else if (b.kind === "axis3" || b.kind === "colorbar") other = true;
     }
+  });
   return { lines: out, other, plots: plots.length, titles: plots.map((p) => p.title) };
 }
 
 /** Why a card shows nothing, found while it is written. */
 class Gone extends Error {}
 
-/** A figure or plot card's lines as signals and its view; its scene kept when they don't hold all it draws. */
+/** A figure or plot card's lines as signals, one view per plot (named after it, as its signals are when their lines
+ *  have no label of their own); its scene kept when they don't hold all it draws. */
 function figureCard(m: Made, c: BoardCard, pin: PinnedFigure): TomlTable {
   const name = cardName(c);
   const out: TomlTable = { run: pin.run, figure_n: BigInt(pin.n), shown: pin.time };
@@ -161,72 +175,82 @@ function figureCard(m: Made, c: BoardCard, pin: PinnedFigure): TomlTable {
   }
   const f = figureLines(pin, c.kind === "plot" ? c.plot : undefined);
   if (c.kind === "plot" && !f.plots) throw new Gone(`figure ${pin.n} of ${pin.source} has no plot ${c.plot} now`);
-  const title = c.kind === "plot" ? f.titles[0] || name : name;
-  const time: string[] = [];
-  const xy: string[] = [];
-  let range: [number, number] | undefined;
+  const many = f.plots > 1;
+  const signals: string[] = [];
   // lines over the same x share a table
   const bases: { x: number[]; table: ReturnType<Made["table"]> }[] = [];
-  f.lines.forEach(({ axis, layer }, i) => {
-    const x = numbers(layer.x);
-    const y = numbers(layer.y);
-    const label = layer.label || `line ${i + 1}`;
-    const entry: TomlTable = {
-      name: label,
-      description: `${title} of ${pin.source}${axis.ylabel ? ` (${axis.ylabel})` : ""}`,
-      interpolation: interpolationOf(layer.kind),
-    };
-    if (forward(x) && x.length === y.length) {
-      let base = bases.find((b) => sameNumbers(b.x, x));
-      if (!base) {
-        base = { x, table: m.table(c.id, x, false, "1") };
-        bases.push(base);
-      }
-      time.push(
-        m.signal(
+  for (let k = 0; k < f.plots; k++) {
+    const plotTitle = f.titles[k] ?? "";
+    // the view: a plot card's its plot's; a figure's its own, or each of its plots' after its name
+    const title = c.kind === "plot" ? plotTitle || name : many ? `${name} · ${plotTitle || `plot ${k + 1}`}` : name;
+    // a line with no label of its own is called after its plot ("θ(t)"; "θ(t) 2" when the plot has several)
+    const called = plotTitle || (many ? `plot ${k + 1}` : "");
+    const lines = f.lines.filter((l) => l.plot === k);
+    const time: string[] = [];
+    const xy: string[] = [];
+    let range: [number, number] | undefined;
+    lines.forEach(({ axis, layer }, i) => {
+      const x = numbers(layer.x);
+      const y = numbers(layer.y);
+      const label =
+        layer.label || (called ? (lines.length > 1 ? `${called} ${i + 1}` : called) : `line ${signals.length + 1}`);
+      const entry: TomlTable = {
+        name: label,
+        description: `${title} of ${pin.source}${axis.ylabel ? ` (${axis.ylabel})` : ""}`,
+        interpolation: interpolationOf(layer.kind),
+      };
+      if (forward(x) && x.length === y.length) {
+        let base = bases.find((b) => sameNumbers(b.x, x));
+        if (!base) {
+          base = { x, table: m.table(c.id, x, false, "1") };
+          bases.push(base);
+        }
+        const id = m.signal(
           base.table,
           c.id,
           entry,
           y.map((v) => [v]),
           label,
-        ).id,
+        ).id;
+        time.push(id);
+        signals.push(id);
+        const [x0, x1] = axis.limits;
+        if (!range && Number.isFinite(x0) && Number.isFinite(x1) && x0 < x1) range = [x0, x1];
+        return;
+      }
+      // a curve that goes back (a phase portrait): x and y against the point's index, drawn x–y
+      const n = Math.min(x.length, y.length);
+      const t = m.table(
+        c.id,
+        Array.from({ length: n }, (_, k) => k + 1),
+        true,
+        "1",
       );
-      const [x0, x1] = axis.limits;
-      if (!range && Number.isFinite(x0) && Number.isFinite(x1) && x0 < x1) range = [x0, x1];
-      return;
-    }
-    // a curve that goes back (a phase portrait): x and y against the point's index, drawn x–y
-    const n = Math.min(x.length, y.length);
-    const t = m.table(
-      c.id,
-      Array.from({ length: n }, (_, k) => k + 1),
-      true,
-      "1",
-    );
-    const sx = m.signal(
-      t,
-      c.id,
-      {
-        ...entry,
-        name: `${label}: x`,
-        description: `${title} of ${pin.source}${axis.xlabel ? ` (${axis.xlabel})` : ""}`,
-      },
-      x.slice(0, n).map((v) => [v]),
-      `${label}.x`,
-    );
-    const sy = m.signal(
-      t,
-      c.id,
-      entry,
-      y.slice(0, n).map((v) => [v]),
-      `${label}.y`,
-    );
-    if (!xy.length) xy.push(sx.id, sy.id);
-    else xy.push(sy.id);
-  });
-  if (time.length) m.views.push({ name: title, mode: "time", signals: time, ...(range ? { x: range } : {}) });
-  else if (xy.length) m.views.push({ name: title, mode: "xy", signals: xy.slice(0, 2) });
-  const signals = [...time, ...xy];
+      const sx = m.signal(
+        t,
+        c.id,
+        {
+          ...entry,
+          name: `${label}: x`,
+          description: `${title} of ${pin.source}${axis.xlabel ? ` (${axis.xlabel})` : ""}`,
+        },
+        x.slice(0, n).map((v) => [v]),
+        `${label}.x`,
+      );
+      const sy = m.signal(
+        t,
+        c.id,
+        entry,
+        y.slice(0, n).map((v) => [v]),
+        `${label}.y`,
+      );
+      signals.push(sx.id, sy.id);
+      if (!xy.length) xy.push(sx.id, sy.id);
+      else xy.push(sy.id);
+    });
+    if (time.length) m.views.push({ name: title, mode: "time", signals: time, ...(range ? { x: range } : {}) });
+    else if (xy.length) m.views.push({ name: title, mode: "xy", signals: xy.slice(0, 2) });
+  }
   if (signals.length) out.signals = signals;
   if (f.other || !f.lines.length) m.scenes.set(c.id, JSON.stringify({ ...pin, ...(c.plot ? { plot: c.plot } : {}) }));
   return out;
@@ -352,6 +376,33 @@ export async function boardResults(input: BoardResultsInput): Promise<PbrWritten
     ]),
   );
   return rewritePbr(await readPbr(zip), { parts, layout: RESULTS_LAYOUT });
+}
+
+/** The Board a results file saved from one holds (its `[extensions.julix] board`), or null when it holds none. Each
+ *  card follows its script again: what a pin kept isn't in the file. */
+export async function boardOfPbr(bytes: Uint8Array): Promise<Board | null> {
+  let manifest: TomlTable;
+  try {
+    manifest = (await readPbr(bytes)).manifest;
+  } catch {
+    return null;
+  }
+  const table = (v: unknown): v is TomlTable => typeof v === "object" && v !== null && !Array.isArray(v);
+  const ext = manifest.extensions;
+  const julix = table(ext) ? ext.julix : undefined;
+  const b = table(julix) ? julix.board : undefined;
+  if (!table(b)) return null;
+  const plain = JSON.parse(JSON.stringify(b, (_k, v) => (typeof v === "bigint" ? Number(v) : v)));
+  const cards = Array.isArray(plain.card) ? plain.card : [];
+  try {
+    return readBoard({
+      name: plain.name,
+      columns: plain.columns,
+      card: cards.map(({ pinned: _pinned, ...c }: Record<string, unknown>) => c),
+    });
+  } catch {
+    return null;
+  }
 }
 
 /** The Board's results file as one zip. */

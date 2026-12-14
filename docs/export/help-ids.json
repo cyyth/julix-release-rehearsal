@@ -524,6 +524,41 @@
       "title": "a Board saves as a .pbr results file"
     },
     {
+      "id": "julix.msg.board-pbr-exists",
+      "kind": "message",
+      "title": "{name} is there already"
+    },
+    {
+      "id": "julix.msg.board-changed",
+      "kind": "message",
+      "title": "{file} changed since this page read it"
+    },
+    {
+      "id": "julix.msg.board-write-failed",
+      "kind": "message",
+      "title": "{board} isn't saved: {why}"
+    },
+    {
+      "id": "julix.msg.board-write-saved",
+      "kind": "message",
+      "title": "{board} is saved"
+    },
+    {
+      "id": "julix.msg.board-card-there",
+      "kind": "message",
+      "title": "{card} is on {board} already"
+    },
+    {
+      "id": "julix.msg.results-file",
+      "kind": "message",
+      "title": "{name} is a results file"
+    },
+    {
+      "id": "julix.msg.board-opened",
+      "kind": "message",
+      "title": "{name} opened as {board}"
+    },
+    {
       "id": "julix.msg.package-name",
       "kind": "message",
       "title": "{name} isn't a package name: a-z, 0-9 and -"

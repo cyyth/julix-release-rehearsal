@@ -63,6 +63,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
       reason: REASONS[r.status],
       ...(j.id ? { id: j.id, help: docsUrl(j.id) } : {}),
       ...(j.install ? { install: j.install } : {}),
+      ...(j.conflict ? { conflict: { board: j.board ?? null, rev: j.rev ?? null } } : {}),
     });
   return j as T;
 }
@@ -191,8 +192,10 @@ export const api = {
   removeFigures: (run: string) => call("POST", "/api/figures/remove", { run }),
   /** The folder's Boards (.julix/boards/), and the files there that aren't Boards. */
   boards: () => call<BoardList>("GET", "/api/boards"),
-  /** A Board kept in its file (a new file when there is none); the server writes a burst of these once. */
-  putBoard: (file: string, board: Board) => call<BoardFile>("PUT", `/api/boards/${q(file)}`, { board }),
+  /** A Board kept in its file (a new file when there is none); the server writes a burst of these once. `rev`: the
+   *  revision the change was made on (null: a new Board); refused with `conflict` (the Board now) when it moved on. */
+  putBoard: (file: string, board: Board, rev?: string | null) =>
+    call<BoardFile>("PUT", `/api/boards/${q(file)}`, { board, ...(rev !== undefined ? { rev } : {}) }),
   /** A Board renamed, its file with it: the file it is in now. */
   renameBoard: (file: string, name: string) => call<BoardFile>("POST", `/api/boards/${q(file)}/rename`, { name }),
   removeBoard: (file: string) => call("DELETE", `/api/boards/${q(file)}`),
@@ -206,7 +209,10 @@ export const api = {
     call<PinnedFigure>("POST", `/api/boards/${q(file)}/pins/${q(id)}/figure`, { run, n }),
   forgetPin: (file: string, id: string) => call("DELETE", `/api/boards/${q(file)}/pins/${q(id)}`),
   /** Save board as…: the Board's results file (a .pbr's zip, base64) written to a whole path. */
-  saveBoard: (path: string, pbr: string) => call<{ path: string }>("POST", "/api/boards/save", { path, pbr }),
+  /** A results file of the folder's, its bytes (base64): whether it holds a Board. */
+  results: (path: string) => call<{ pbr: string }>("GET", `/api/boards/results?path=${q(path)}`),
+  saveBoard: (path: string, pbr: string, replace = false) =>
+    call<{ path: string }>("POST", "/api/boards/save", { path, pbr, replace }),
   runtimes: () => call<Peek>("GET", "/api/runtimes"),
   figure: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}`,
   thumb: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}&thumb`,

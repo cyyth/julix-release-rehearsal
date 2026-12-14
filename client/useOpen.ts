@@ -9,13 +9,21 @@ import type { How } from "./state/tabs.ts";
 import type { WorkspaceTab } from "./WorkspacePanel.tsx";
 
 /** `previewTabs`: Settings › Editor › Preview tabs (off: every open is kept). */
-export function useOpen(previewTabs: boolean) {
+/** A results file: never opened as text (julix#222 will open it). */
+export const isResults = (p: string) => /\.pbr$/i.test(p);
+
+/** `previewTabs`: Settings › Editor › Preview tabs (off: every open is kept). `onResults`: a results file opened (a
+ *  .pbr isn't text: it never opens in the editor). */
+export function useOpen(previewTabs: boolean, onResults?: (p: string) => void) {
   const { dispatch } = usePage();
   // Settings › Editor › Preview tabs: off, every open is kept
   const looks = useRef(true);
   looks.current = previewTabs;
+  const results = useRef(onResults);
+  results.current = onResults;
   const open = useCallback(
     (p: string, how: How = "keep") => {
+      if (isResults(p) && results.current) return results.current(p);
       dispatch({ type: "tabs/open", path: p, keep: how !== "look" || !looks.current, side: how === "side" });
     },
     [dispatch],

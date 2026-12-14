@@ -1,8 +1,8 @@
 // Save board as… (the Board's ⋯, julix#224 stage 8): every card fixed as it shows now, live or pinned, written as a
 // results .pbr (boardResults.ts, on the kit's results writer) where the system's dialog says (the kit's usePickSave):
 // in the folder opened, or for an example its documents folder. Julix's server writes the file.
-import type { useToasts } from "@paperboatlab/ui";
-import { baseName, type PickSave, tilde } from "@paperboatlab/ui/workspace";
+import type { Ask, useToasts } from "@paperboatlab/ui";
+import { baseName, type PickSave, shell, tilde } from "@paperboatlab/ui/workspace";
 import type { BoardCard, BoardFile, Pinned } from "../../shared/boards.ts";
 import { FIGURE } from "../../shared/types.ts";
 import { api, type Figure, type Variable, type Workspace } from "../api.ts";
@@ -68,6 +68,8 @@ export type SaveContext = {
   version?: string;
   /** Where to save: the system's dialog, or a typed path (the kit's `usePickSave`). */
   pickSave: (o: PickSave) => Promise<string | null>;
+  /** Asks before a file there is replaced (the typed path's: the system's dialog asks itself). */
+  ask: (a: Ask) => void;
   show: Toasts["show"];
   fail: Toasts["fail"];
 };
@@ -84,8 +86,10 @@ export async function saveBoard(
     pinned,
     lastRun,
     pickSave,
+    ask,
     show,
     fail,
+    name,
   }: SaveContext & {
     figures: readonly Figure[];
     variables: ReadonlyMap<string, Variable>;
@@ -93,13 +97,15 @@ export async function saveBoard(
     pinned: (c: BoardCard) => Promise<Pinned | null>;
     /** When the latest run started: the run a live variable shows. */
     lastRun?: string;
+    /** The file suggested, without .pbr (default: the Board's file's name). */
+    name?: string;
   },
 ) {
   try {
     const { board, file } = shown;
     const dir = saveFolder(ws, documents ?? (home ? `${home}/Documents` : ""));
     const chosen = await pickSave({
-      name: `${dir.replace(/[\\/]+$/, "")}/${file}.pbr`,
+      name: `${dir.replace(/[\\/]+$/, "")}/${name ?? file}.pbr`,
       types: ["pbr"],
       title: "Save the Board as results",
       home,
@@ -132,14 +138,29 @@ export async function saveBoard(
         () => null,
       ),
     });
-    const r = await api.saveBoard(target, base64(bytes));
-    show(
-      toast("julix.msg.board-saved", {
-        board: board.name,
-        name: baseName(r.path),
-        where: tilde(r.path.slice(0, r.path.length - baseName(r.path).length).replace(/[\\/]+$/, ""), home),
-      }),
-    );
+    const pbr = base64(bytes);
+    const said = (r: { path: string }) =>
+      show(
+        toast("julix.msg.board-saved", {
+          board: board.name,
+          name: baseName(r.path),
+          where: tilde(r.path.slice(0, r.path.length - baseName(r.path).length).replace(/[\\/]+$/, ""), home),
+        }),
+      );
+    try {
+      // the system's dialog asked already before a file there is replaced; the typed path asks here
+      said(await api.saveBoard(target, pbr, !!shell()));
+    } catch (e) {
+      if ((e as { id?: string }).id !== "julix.msg.board-pbr-exists") throw e;
+      ask({
+        title: `Replace ${baseName(target)}?`,
+        note: `${tilde(target, home)} is there already. Replacing it writes this Board over it.`,
+        ok: "Replace",
+        danger: true,
+        help: HELP.board,
+        run: () => api.saveBoard(target, pbr, true).then(said, fail),
+      });
+    }
   } catch (e) {
     fail(e);
   }

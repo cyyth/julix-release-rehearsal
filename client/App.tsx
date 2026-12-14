@@ -81,8 +81,11 @@ import { running as isRunning } from "./state/session.ts";
 import { julixCommands, type PanelId } from "./commands.ts";
 import { BoardView } from "./board/BoardView.tsx";
 import { saveBoard } from "./board/saveBoard.ts";
+import { boardOfPbr } from "./board/boardResults.ts";
 import { useBoards } from "./board/useBoards.ts";
-import { cardOf, draggedName, lastUsed, withDropped, withoutCard } from "./board/model.ts";
+import { cardFor, cardOf, draggedName, lastUsed, withDropped, withoutCard } from "./board/model.ts";
+import { DropNote, type DropNews } from "./board/DropNote.tsx";
+import { say } from "../shared/messages.ts";
 import { useBoardDrag } from "./board/useBoardDrag.ts";
 
 /** Screenshot and annotate's files, as base64 for the server (POST /api/screenshots). */
@@ -268,7 +271,11 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   // Workspace panel slim bars at its sides. Both views stay laid out, one over the other (the kit's BoardSwitch): the
   // switch is a cross-fade on --glide and lays nothing out, and going back finds every panel as it was. The Board
   // shown is the one used last (kept per folder in the browser); the Board key (Alt B) shows it and goes back.
-  const boards = useBoards(ws?.root ?? null, fail);
+  const boards = useBoards(ws?.root ?? null, fail, show);
+  const boardsNow = useRef(boards);
+  boardsNow.current = boards;
+  // the one note a drop leaves (DropNote.tsx): the next drop's replaces it
+  const [dropNote, setDropNote] = useState<(DropNews & { key: number }) | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const shownBoard =
     boards.list.find((b) => b.file === viewing) ??
@@ -311,29 +318,50 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     onDrop: (item, file, at) => {
       const to = boards.list.find((b) => b.file === file) ?? [boards.draft, boards.spare].find((b) => b?.file === file);
       if (!to) return;
-      const card = cardOf(item, to.board);
-      const fresh = !boards.list.some((b) => b.file === file);
-      boards.change(file, (b) => withDropped(b, card, at));
+      const goShow = (id: string) => () => {
+        setViewing(file);
+        boardsNow.current.setLast(file);
+        setOnBoard(true);
+        land(id);
+      };
       boards.setLast(file);
       setViewing(file);
-      setLanded(card.id);
       setOnBoard(false);
-      show({
-        ...toast("julix.msg.board-card-added", { card: draggedName(item), board: to.board.name }),
+      // what is on the Board already isn't added again: the note shows where it is
+      const there = cardFor(to.board, item);
+      if (there) {
+        setDropNote({
+          key: Date.now(),
+          title: say("julix.msg.board-card-there", { card: draggedName(item), board: to.board.name }).title,
+          actions: [{ label: "Show", run: goShow(there.id) }],
+        });
+        return;
+      }
+      const fresh = !boards.list.some((b) => b.file === file);
+      // the card is made on the Board as it is when the change is made (again, when another page changed it meanwhile)
+      let id = cardOf(item, to.board).id;
+      boards.change(file, (b) => {
+        const card = cardOf(item, b);
+        id = card.id;
+        return withDropped(b, card, at);
+      });
+      setLanded(id);
+      setDropNote({
+        key: Date.now(),
+        title: say("julix.msg.board-card-added", { card: draggedName(item), board: to.board.name }).title,
+        detail: "live",
         actions: [
-          {
-            label: "Show",
-            run: () => {
-              setViewing(file);
-              boards.setLast(file);
-              setOnBoard(true);
-              land(card.id);
-            },
-          },
+          { label: "Show", run: () => goShow(id)() },
           {
             label: "Undo",
             primary: true,
-            run: () => (fresh ? boards.remove(file) : boards.change(file, (b) => withoutCard(b, card.id))),
+            // only this card comes off; the Board this drop made goes too while nothing else is on it
+            run: () => {
+              const b = boardsNow.current;
+              const now = b.list.find((x) => x.file === file)?.board;
+              if (fresh && now?.cards.every((c) => c.id === id)) b.remove(file);
+              else b.change(file, (x) => withoutCard(x, id));
+            },
           },
         ],
       });
@@ -377,7 +405,34 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     }
   }, [onBoard]);
 
-  const { open, keep } = useOpen(editor.previewTabs);
+  // a results file (.pbr) isn't text: it says so, and one saved from a Board opens as a Board again
+  const openResults = (p: string) => {
+    const name = baseName(p);
+    api
+      .results(p)
+      .then((r) => boardOfPbr(Uint8Array.from(atob(r.pbr), (ch) => ch.charCodeAt(0))))
+      .catch(() => null)
+      .then((board) =>
+        show({
+          ...toast("julix.msg.results-file", { name }),
+          actions: board
+            ? [
+                {
+                  label: "Open in Board",
+                  primary: true,
+                  run: () => {
+                    const made = boardsNow.current.adopt(board);
+                    setViewing(made.file);
+                    setOnBoard(true);
+                    show(toast("julix.msg.board-opened", { name, board: made.name }));
+                  },
+                },
+              ]
+            : [],
+        }),
+      );
+  };
+  const { open, keep } = useOpen(editor.previewTabs, openResults);
   // a script's line (the run notch's error): its file shown, the cursor on the line
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const showLine = useCallback(
@@ -854,6 +909,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                       fail={fail}
                       drag={boardDragging}
                       landed={landed}
+                      home={home}
                       onSave={(b, cards) =>
                         saveBoard(b, {
                           ...cards,
@@ -862,6 +918,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                           home,
                           version: info?.version,
                           pickSave: pickSave.pick,
+                          ask: setAsk,
                           show,
                           fail,
                         })
@@ -1007,6 +1064,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   onRun={runConsole}
                   onFigure={(run, n) => showFigure({ run, n })}
                 />
+                <DropNote note={dropNote} onClose={() => setDropNote(null)} />
               </div>
 
               <Panel

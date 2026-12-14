@@ -153,6 +153,9 @@ export type ServerEvent =
   /** The files of these Boards (their names, without `.toml`) changed on disk, by anyone, Julix's own writes too, or
    *  went: the page asks for the list again. */
   | { type: "boards"; changed: string[] }
+  /** A Board's file couldn't be written (`error`: why; the server keeps the Board and tries again), or was written
+   *  after that (`error` null). */
+  | { type: "board-write"; file: string; name: string; error: string | null }
   /** A debug run stopped (`paused`), went on (null), or `ended`. */
   | { type: "debug"; run: string; paused: Paused | null; ended?: true }
   /** The session's state; `detail`: the step it is on while starting; `error`: why it didn't start. */

@@ -4,6 +4,12 @@
 // Nothing here is touched by clearing figures or the trash (they work in `.julix/figures/` and `.julix/trash/`).
 // A write is gathered: the Board changes often while it is arranged (a card dragged, resized), so `put` keeps the
 // newest and writes it once, a short time after the first of a burst; every other call writes what is waiting first.
+// A write that fails (the folder can't be written) is kept and tried again, sooner and then less often, and `onWrite`
+// says so (and says when it is written after all): the Board the server holds is the one the page sees.
+// Two pages on one folder: each Board has a revision (`revOf`, a hash of its content), and a change names the one it
+// was made on; a change made on an older one is refused (`BoardChanged`, a 409 with the Board as it is now), and the
+// page makes it again on that, so neither page writes over the other's change.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -26,6 +32,9 @@ import { type Folder, FolderError } from "./folder.ts";
 
 /** How long a write waits for the rest of a burst of changes. */
 export const GATHER_MS = 150;
+/** A failed write is tried again after this, then twice as long each time, up to `RETRY_MAX_MS`. */
+export const RETRY_MS = 1000;
+const RETRY_MAX_MS = 10_000;
 const EXT = ".toml";
 
 const isDir = (p: string) => {
@@ -43,17 +52,51 @@ function parse(text: string): Board {
 const why = (e: unknown) =>
   e instanceof TomlError || e instanceof BoardInvalid ? e.message : `can't be read: ${(e as Error).message}`;
 
+/** A Board's revision: a hash of the file Julix writes for it; "" for no Board. */
+export const revOf = (b: Board | null | undefined): string =>
+  b ? createHash("sha256").update(writeBoard(b)).digest("hex").slice(0, 16) : "";
+
+/** A change made on a revision of the Board that isn't the one now (another page's, or the file edited): a 409 that
+ *  carries the Board as it is now (null: there is none). */
+export class BoardChanged extends FolderError {
+  readonly board: Board | null;
+  constructor(file: string, board: Board | null) {
+    super(say("julix.msg.board-changed", { file }), 409);
+    this.board = board;
+  }
+}
+
 export class Boards {
   readonly dir: string;
   private readonly gather: number;
   /** What `put` has taken and not yet written, by file. */
   private pending = new Map<string, Board>();
   private timer: NodeJS.Timeout | undefined;
+  /** The Boards whose last write failed, and why. */
+  private failing = new Map<string, string>();
+  private tries = 0;
+  private readonly retry: number;
+  private readonly scratch: boolean;
+  /** Told when a Board's write fails (`error`: why; it is kept and tried again) and when it is written after that
+   *  (`error` null). */
+  onWrite: ((file: string, name: string, error: string | null) => void) | undefined;
 
-  /** `dir`: the folder's `.julix/boards`. `gather`: how long a write waits (a test shortens it). */
-  constructor(dir: string, gather = GATHER_MS) {
+  /** `dir`: the folder's `.julix/boards`. `gather`: how long a write waits; `retry`: how long a failed one waits first
+   *  (a test shortens them). `scratch`: the Boards are kept in a scratch folder (a read-only example's). */
+  constructor(dir: string, gather = GATHER_MS, o: { retry?: number; scratch?: boolean } = {}) {
     this.dir = dir;
     this.gather = gather;
+    this.retry = o.retry ?? RETRY_MS;
+    this.scratch = !!o.scratch;
+  }
+
+  /** The Board the server holds for `file` now: what waits to be written, else its file's (null: none). A 409 when the
+   *  file isn't a Board. */
+  private current(file: string): Board | null {
+    const waiting = this.pending.get(file);
+    if (waiting) return waiting;
+    if (!fs.existsSync(this.path(file))) return null;
+    return this.load(file);
   }
 
   /** The path of a Board's file; a 400 when `file` can't be a file's name here. */
@@ -79,53 +122,60 @@ export class Boards {
     }
   }
 
-  /** Every Board, by file name, and every file that is none (and why). What is waiting to be written goes first. */
+  /** Every Board, by file name, with its revision, and every file that is none (and why). What is waiting to be
+   *  written goes first; a Board that can't be written now is listed as the server holds it, and in `failing`. */
   list(): BoardList {
     this.flush();
-    const out: BoardList = { boards: [], bad: [] };
-    let names: string[];
+    const out: BoardList = { boards: [], bad: [], dir: this.dir, scratch: this.scratch };
+    let names: string[] = [];
     try {
       names = fs
         .readdirSync(this.dir, { withFileTypes: true })
         .flatMap((d) => (d.isFile() && d.name.endsWith(EXT) ? [d.name.slice(0, -EXT.length)] : []));
     } catch {
-      return out; // no boards folder yet
+      // no boards folder yet
     }
+    for (const file of this.pending.keys()) if (!names.includes(file)) names.push(file);
     for (const file of names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))) {
       try {
         if (!isBoardFile(file)) throw new BoardInvalid("the file's name can't be a Board's");
-        out.boards.push({ file, board: parse(fs.readFileSync(path.join(this.dir, file + EXT), "utf8")) });
+        const board = this.pending.get(file) ?? parse(fs.readFileSync(path.join(this.dir, file + EXT), "utf8"));
+        out.boards.push({ file, board, rev: revOf(board) });
       } catch (e) {
         out.bad.push({ file, error: why(e) } satisfies BoardProblem);
       }
     }
+    if (this.failing.size) out.failing = [...this.failing].map(([file, error]) => ({ file, error }));
     return out;
   }
 
-  /** One Board, as it is on disk (what is waiting to be written goes first). */
+  /** One Board, as the server holds it (what is waiting to be written goes first). */
   read(file: string): BoardFile {
     this.flush();
-    return { file, board: this.load(file) };
+    const board = this.pending.get(file) ?? this.load(file);
+    return { file, board, rev: revOf(board) };
   }
 
   /** Takes the Board `value` as the content of `file` (a new file when there is none), and writes it in a moment. A 400
-   *  when `value` isn't a Board, a 409 when the file is there and isn't one: it is left as it is. Returns the Board as
-   *  it will be kept. */
-  put(file: string, value: unknown): BoardFile {
-    const target = this.path(file);
+   *  when `value` isn't a Board, a 409 when the file is there and isn't one: it is left as it is. `base`: the revision
+   *  the change was made on (null: made on no Board, a new one); a 409 `BoardChanged` when the Board is at another one
+   *  now. Left out, the Board is taken whatever it is now. Returns the Board as it will be kept, and its revision. */
+  put(file: string, value: unknown, base?: string | null): BoardFile {
+    this.path(file);
     let board: Board;
     try {
       board = readBoard(value);
     } catch (e) {
       throw new FolderError(say("julix.msg.board-invalid", { why: why(e) }));
     }
-    if (!this.pending.has(file) && fs.existsSync(target)) this.load(file); // a file that isn't a Board isn't written over
+    const now = this.current(file); // a file that isn't a Board isn't written over
+    if (base !== undefined && (base ?? "") !== revOf(now)) throw new BoardChanged(file, now);
     this.pending.set(file, board);
     this.timer ??= setTimeout(() => this.flush(), this.gather).unref();
-    return { file, board };
+    return { file, board, rev: revOf(board) };
   }
 
-  /** Writes what `put` is holding, now. */
+  /** Writes what `put` is holding, now. One that fails is kept, and tried again in a while. */
   flush() {
     clearTimeout(this.timer);
     this.timer = undefined;
@@ -134,9 +184,21 @@ export class Boards {
     for (const [file, board] of waiting) {
       try {
         this.write(file, board);
+        if (this.failing.delete(file)) this.onWrite?.(file, board.name, null);
       } catch (e) {
-        console.error(`julix: Board ${file}: ${(e as Error).message}`);
+        const error = (e as Error).message;
+        this.pending.set(file, board);
+        if (this.failing.get(file) !== error) {
+          console.error(`julix: Board ${file}: ${error}`);
+          this.onWrite?.(file, board.name, error);
+        }
+        this.failing.set(file, error);
       }
+    }
+    if (!this.failing.size) this.tries = 0;
+    else if (this.pending.size) {
+      const wait = Math.min(RETRY_MAX_MS, this.retry * 2 ** this.tries++);
+      this.timer = setTimeout(() => this.flush(), wait).unref();
     }
   }
 
@@ -153,7 +215,7 @@ export class Boards {
    *  goes with it. The file stays when the name makes the same one. Returns the file and Board as they are now. */
   rename(file: string, name: string): BoardFile {
     this.flush();
-    const board = this.load(file);
+    const board = this.pending.get(file) ?? this.load(file);
     let renamed: Board;
     try {
       renamed = readBoard({ ...board, name });
@@ -164,23 +226,28 @@ export class Boards {
     let next = base;
     for (let n = 2; next !== file && fs.existsSync(this.path(next)); n++) next = `${base}-${n}`;
     this.write(next, renamed);
+    this.pending.delete(file);
+    if (this.failing.delete(file)) this.onWrite?.(file, renamed.name, null);
     if (next !== file) {
       const pinned = this.path(file, ""),
         there = this.path(next, "");
       if (isDir(pinned) && !fs.existsSync(there)) fs.renameSync(pinned, there);
       fs.rmSync(this.path(file), { force: true });
     }
-    return { file: next, board: renamed };
+    return { file: next, board: renamed, rev: revOf(renamed) };
   }
 
   /** The Board and its pinned data gone (404 when there is none). */
   remove(file: string) {
-    this.pending.delete(file);
+    const waiting = this.pending.delete(file);
+    this.failing.delete(file);
     try {
       fs.unlinkSync(this.path(file));
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT")
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+        if (waiting) return; // never written: gone with what waited
         throw new FolderError(say("julix.msg.board-unknown", { file }), 404);
+      }
       throw e;
     }
     fs.rmSync(this.path(file, ""), { recursive: true, force: true });
@@ -307,8 +374,14 @@ export class Boards {
   /** Writes what is waiting, for good (the folder closes). */
   close() {
     this.flush();
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.onWrite = undefined;
   }
 }
 
 /** A folder's Boards: in its `.julix/boards`, or in its scratch folder when it is an example's. */
-export const boardsOf = (folder: Folder, gather?: number) => new Boards(path.join(folder.data, "boards"), gather);
+export const boardsOf = (folder: Folder, gather?: number) =>
+  new Boards(path.join(folder.data, "boards"), gather, {
+    scratch: path.relative(folder.root, folder.data).startsWith(".."),
+  });

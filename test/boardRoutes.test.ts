@@ -19,7 +19,7 @@ const CARD = { id: "c1", kind: "variable", name: "θ", show: "plot", size: "L", 
 async function events(s: Started) {
   const res = await fetch(`${s.url}events`);
   const reader = res.body?.getReader() as ReadableStreamDefaultReader<Uint8Array>;
-  const heard: { type: string; changed?: string[] }[] = [];
+  const heard: { type: string; changed?: string[]; file?: string; name?: string; error?: string | null }[] = [];
   let buf = "";
   const pump = (async () => {
     for (;;) {
@@ -34,10 +34,10 @@ async function events(s: Started) {
     }
   })();
   const boards = () => heard.filter((e) => e.type === "boards");
-  const until = async (want: () => boolean) => {
-    for (let i = 0; i < 100 && !want(); i++) await new Promise((r) => setTimeout(r, 20));
+  const until = async (want: () => boolean, ms = 2000) => {
+    for (let i = 0; i < ms / 20 && !want(); i++) await new Promise((r) => setTimeout(r, 20));
   };
-  return { boards, until, stop: () => reader.cancel().then(() => pump) };
+  return { boards, all: () => heard, until, stop: () => reader.cancel().then(() => pump) };
 }
 
 test("the routes: list, put, rename, remove; a Board's name in the path, spaces and accents percent-encoded", async () => {
@@ -47,18 +47,22 @@ test("the routes: list, put, rename, remove; a Board's name in the path, spaces 
   const s = await startServer(ws, { tmp });
   try {
     const dir = path.join(ws, ".julix", "boards");
-    assert.deepEqual((await s.call("GET", "/api/boards")).json, { boards: [], bad: [] });
+    assert.deepEqual((await s.call("GET", "/api/boards")).json, { boards: [], bad: [], dir, scratch: false });
 
-    // a Board put is answered as it will be kept, and listed at once (what waits is written first)
+    // a Board put is answered as it will be kept, with its revision, and listed at once (what waits is written first)
     const put = await s.call("PUT", url("compare-damping"), { board: { name: "Compare damping", cards: [CARD] } });
     assert.equal(put.status, 200);
+    assert.match(put.json.rev, /^[0-9a-f]{16}$/);
     assert.deepEqual(put.json, {
       file: "compare-damping",
       board: { name: "Compare damping", columns: 6, cards: [{ ...CARD }] },
+      rev: put.json.rev,
     });
     assert.deepEqual((await s.call("GET", "/api/boards")).json, {
-      boards: [{ file: "compare-damping", board: put.json.board }],
+      boards: [{ file: "compare-damping", board: put.json.board, rev: put.json.rev }],
       bad: [],
+      dir,
+      scratch: false,
     });
     assert.match(fs.readFileSync(path.join(dir, "compare-damping.toml"), "utf8"), /^name = "Compare damping"\n/);
 
@@ -76,7 +80,7 @@ test("the routes: list, put, rename, remove; a Board's name in the path, spaces 
     // rename: the file follows the name; the answer says where the Board is now
     const renamed = await s.call("POST", url("Café déjà vu", "/rename"), { name: "Été à Paris" });
     assert.equal(renamed.status, 200);
-    assert.deepEqual(renamed.json, { file: "été-à-paris", board: board("Été à Paris", 4) });
+    assert.deepEqual(renamed.json, { file: "été-à-paris", board: board("Été à Paris", 4), rev: renamed.json.rev });
     assert.deepEqual(fs.readdirSync(dir).sort(), ["compare-damping.toml", "été-à-paris.toml"]);
     // onto a name that is taken: the next free file
     assert.equal(
@@ -117,9 +121,12 @@ test("a file that isn't a Board is listed as bad, answers 409 to a put, and is l
   fs.writeFileSync(path.join(dir, "fine.toml"), 'name = "Fine"\ncolumns = 3\n');
   const s = await startServer(ws, { tmp });
   try {
-    assert.deepEqual((await s.call("GET", "/api/boards")).json, {
-      boards: [{ file: "fine", board: board("Fine", 3) }],
+    const listed = (await s.call("GET", "/api/boards")).json;
+    assert.deepEqual(listed, {
+      boards: [{ file: "fine", board: board("Fine", 3), rev: listed.boards[0]?.rev }],
       bad: [{ file: "broken", error: "card 1: kind is missing" }],
+      dir,
+      scratch: false,
     });
     const put = await s.call("PUT", url("broken"), { board: board("Mine") });
     assert.equal(put.status, 409);
@@ -189,7 +196,13 @@ test("a read-only example keeps its Boards in its scratch folder, and the exampl
   try {
     assert.equal((await s.call("GET", "/api/workspace")).json.workspace.readOnly, true);
     assert.equal((await s.call("PUT", url("demo"), { board: board("Demo", 3) })).status, 200);
-    assert.deepEqual((await s.call("GET", "/api/boards")).json.boards, [{ file: "demo", board: board("Demo", 3) }]);
+    const listed = (await s.call("GET", "/api/boards")).json;
+    assert.deepEqual(
+      listed.boards.map((b: { file: string; board: unknown }) => ({ file: b.file, board: b.board })),
+      [{ file: "demo", board: board("Demo", 3) }],
+    );
+    assert.equal(listed.scratch, true, "kept in a scratch folder: the page says where");
+    assert.equal(listed.dir, path.join(scratch, "boards"));
     assert.ok(fs.existsSync(path.join(scratch, "boards", "demo.toml")), "in the scratch folder");
     assert.deepEqual(fs.readdirSync(ex), ["main.jl"], "the example is as it was");
     const renamed = await s.call("POST", url("demo", "/rename"), { name: "Other demo" });
@@ -331,6 +344,18 @@ test("Save board as…: the page's results file written to a whole path; a wrong
     assert.deepEqual([saved.status, saved.json], [200, { path: to }]);
     assert.deepEqual(fs.readFileSync(to), pbr, "written as sent, its folder made");
     assert.deepEqual(fs.readdirSync(path.dirname(to)), ["Compare damping.pbr"], "no temporary file left");
+    // a file there already: not written over unless the page says to replace it (it asked)
+    const other = Buffer.concat([pbr, Buffer.from("# again\n")]);
+    const again = await s.call("POST", "/api/boards/save", { path: to, pbr: other.toString("base64") });
+    assert.deepEqual([again.status, again.json.id], [409, "julix.msg.board-pbr-exists"]);
+    assert.deepEqual(fs.readFileSync(to), pbr, "left as it was");
+    const replaced = await s.call("POST", "/api/boards/save", {
+      path: to,
+      pbr: other.toString("base64"),
+      replace: true,
+    });
+    assert.equal(replaced.status, 200);
+    assert.deepEqual(fs.readFileSync(to), other, "replaced when asked");
 
     const ending = await s.call("POST", "/api/boards/save", {
       path: path.join(tmp, "b.zip"),
@@ -353,6 +378,56 @@ test("Save board as…: the page's results file written to a whole path; a wrong
     assert.deepEqual([locked.status, locked.json.id], [403, "julix.msg.example-locked"]);
     assert.deepEqual(fs.existsSync(path.join(tmp, "c.pbr")) || fs.existsSync(path.join(ex, "d.pbr")), false);
   } finally {
+    await s.close();
+  }
+});
+
+test("a change made on an old revision is answered 409 with the Board now; a results file in the folder is read; a failed write is an event", async () => {
+  const tmp = tempDir("julix-boardroutes-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  const s = await startServer(ws, { tmp });
+  const ev = await events(s);
+  try {
+    const first = await s.call("PUT", url("b"), { board: board("B"), rev: null });
+    assert.equal(first.status, 200);
+    const a = await s.call("PUT", url("b"), { board: board("B", 2), rev: first.json.rev });
+    assert.equal(a.status, 200);
+    const b = await s.call("PUT", url("b"), { board: board("B", 3), rev: first.json.rev });
+    assert.equal(b.status, 409);
+    assert.deepEqual(
+      { id: b.json.id, conflict: b.json.conflict, board: b.json.board, rev: b.json.rev },
+      { id: "julix.msg.board-changed", conflict: true, board: board("B", 2), rev: a.json.rev },
+    );
+    const fresh = await s.call("PUT", url("b"), { board: board("B"), rev: null });
+    assert.deepEqual([fresh.status, fresh.json.conflict], [409, true], "a new Board where one is now");
+
+    // a results file of the folder's, as bytes; nothing else
+    fs.writeFileSync(path.join(ws, "r.pbr"), Buffer.from([1, 2, 3]));
+    fs.writeFileSync(path.join(ws, "r.txt"), "x");
+    const r = await s.call("GET", "/api/boards/results?path=r.pbr");
+    assert.deepEqual(r.json, { pbr: Buffer.from([1, 2, 3]).toString("base64") });
+    assert.equal((await s.call("GET", "/api/boards/results?path=r.txt")).status, 400);
+    assert.equal((await s.call("GET", "/api/boards/results?path=none.pbr")).status, 404);
+    assert.equal((await s.call("GET", `/api/boards/results?path=${encodeURIComponent("../x.pbr")}`)).status, 400);
+
+    // a write that fails: an event says it, the Board stays the server's, an event says when it is written
+    const blocker = path.join(ws, ".julix", "boards", `c.toml.${process.pid}.tmp`);
+    fs.mkdirSync(blocker, { recursive: true });
+    assert.equal((await s.call("PUT", url("c"), { board: board("C") })).status, 200);
+    await ev.until(() => ev.all().some((e) => e.type === "board-write" && e.error));
+    const failed = ev.all().find((e) => e.type === "board-write");
+    assert.equal(failed?.file, "c");
+    assert.equal(failed?.name, "C");
+    assert.deepEqual(
+      (await s.call("GET", "/api/boards")).json.failing?.map((f: { file: string }) => f.file),
+      ["c"],
+    );
+    fs.rmSync(blocker, { recursive: true });
+    await ev.until(() => ev.all().some((e) => e.type === "board-write" && e.error === null), 12_000);
+    assert.ok(fs.existsSync(path.join(ws, ".julix", "boards", "c.toml")), "written once it can be");
+  } finally {
+    await ev.stop();
     await s.close();
   }
 });

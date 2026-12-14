@@ -153,6 +153,7 @@ export function serve(
     const mine = within(f.root, f.data);
     if (!mine) fs.mkdirSync(f.data, { recursive: true });
     const floor = mine ? f.root : f.data;
+    b.onWrite = (file, name, error) => emit({ type: "board-write", file, name, error });
     return b.watch(floor, (changed) => emit({ type: "boards", changed }));
   };
   /** The hubs Malachite knows, less the examples' (an example hub opened in place is no hub of the user's). */

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { type Board, BoardInvalid, boardFile, isBoardFile, readBoard, readPinned } from "../shared/boards.ts";
-import { Boards } from "../server/boards.ts";
+import { BoardChanged, Boards, revOf } from "../server/boards.ts";
 import { Figures } from "../server/figures.ts";
 import { parseToml, TomlError, writeBoard } from "../server/boardToml.ts";
 import { FolderError } from "../server/folder.ts";
@@ -221,9 +221,13 @@ test("a Board's file: made from its name, accents kept; what can be a file's nam
 
 test("kept, listed, read: a Board put is written once, a moment later, and listed with its file", async (t) => {
   const { dir, boards } = setup(t, 40);
-  assert.deepEqual(boards.list(), { boards: [], bad: [] }); // no folder yet
+  assert.deepEqual(boards.list(), { boards: [], bad: [], dir, scratch: false }); // no folder yet
   const put = boards.put("compare-damping", { name: "Compare damping", cards: [] });
-  assert.deepEqual(put, { file: "compare-damping", board: { name: "Compare damping", columns: 6, cards: [] } });
+  assert.deepEqual(put, {
+    file: "compare-damping",
+    board: { name: "Compare damping", columns: 6, cards: [] },
+    rev: revOf(put.board),
+  });
   // a burst: the newest is the one written, and only when the wait is over
   boards.put("compare-damping", { name: "Compare damping", columns: 4, cards: [] });
   boards.put("compare-damping", { name: "Compare damping", columns: 3, cards: [] });
@@ -510,4 +514,74 @@ test("a pin's data as the page sends it: a variable's kept, read back, forgotten
   refuses(() => boards.pinOf("b", "c9"), 409);
   assert.equal(fs.readFileSync(path.join(dir, "b", "c9.json"), "utf8"), "{ not json");
   assert.throws(() => readPinned([]), BoardInvalid);
+});
+
+test("two pages: a change names the revision it was made on; one made on an older one is refused with the Board now", (t) => {
+  const { boards } = setup(t);
+  const made = boards.put("b", { name: "B", cards: [{ id: "w", kind: "variable", name: "ω" }] }, null);
+  assert.equal(made.rev, revOf(made.board));
+  // a new Board named again as new: it is there now
+  assert.throws(
+    () => boards.put("b", { name: "B", cards: [] }, null),
+    (e: unknown) => e instanceof BoardChanged && e.status === 409 && e.board?.cards[0]?.id === "w",
+  );
+  // page A's change on the revision it read is taken; page B's, on the same one, is refused with A's Board
+  const a = boards.put("b", { name: "B", cards: [] }, made.rev);
+  assert.throws(
+    () => boards.put("b", { name: "B renamed", cards: [{ id: "w", kind: "variable", name: "ω" }] }, made.rev),
+    (e: unknown) => e instanceof BoardChanged && e.id === "julix.msg.board-changed" && e.board?.cards.length === 0,
+  );
+  // made again on A's, it is taken
+  assert.equal(boards.put("b", { name: "B renamed", cards: [] }, a.rev).board.name, "B renamed");
+  // without a revision a Board is taken whatever it is now (as before)
+  assert.equal(boards.put("b", { name: "C", cards: [] }).board.name, "C");
+  // a Board gone meanwhile: a change on a revision of it is refused, with none
+  boards.flush();
+  const rev = boards.read("b").rev;
+  boards.remove("b");
+  assert.throws(
+    () => boards.put("b", { name: "C", cards: [] }, rev),
+    (e: unknown) => e instanceof BoardChanged && e.board === null,
+  );
+  // a hand edit changes the revision
+  boards.put("h", { name: "H", cards: [] });
+  boards.flush();
+  const before = boards.read("h").rev;
+  fs.writeFileSync(path.join(boards.dir, "h.toml"), 'name = "H"\ncolumns = 3\n');
+  assert.notEqual(boards.read("h").rev, before);
+  assert.throws(() => boards.put("h", { name: "H", cards: [] }, before), BoardChanged);
+});
+
+test("a write that fails is said, kept as the Board the server holds, tried again, and said again once written", async (t) => {
+  const tmp = tempDir("julix-boards-");
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const dir = path.join(tmp, ".julix", "boards");
+  const boards = new Boards(dir, 10, { retry: 40 });
+  t.after(() => boards.close());
+  const told: [string, string, string | null][] = [];
+  boards.onWrite = (file, name, error) => told.push([file, name, error]);
+  // the file can't be written: where its temporary file goes is a folder
+  const blocker = path.join(dir, `b.toml.${process.pid}.tmp`);
+  fs.mkdirSync(blocker, { recursive: true });
+  boards.put("b", { name: "B", columns: 2, cards: [] });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(fs.existsSync(path.join(dir, "b.toml")), false);
+  assert.equal(told.length, 1, "said once");
+  assert.deepEqual(told[0].slice(0, 2), ["b", "B"]);
+  assert.match(told[0][2] ?? "", /EISDIR|directory/i);
+  const listed = boards.list();
+  assert.deepEqual(
+    listed.boards.map((b) => [b.file, b.board.columns]),
+    [["b", 2]],
+    "listed as the server holds it",
+  );
+  assert.equal(listed.failing?.[0]?.file, "b");
+  // a change meanwhile is kept too, and the one written
+  boards.put("b", { name: "B", columns: 3, cards: [] }, revOf(listed.boards[0].board));
+  assert.equal(told.length, 1, "the same failure isn't said again");
+  fs.rmSync(blocker, { recursive: true });
+  for (let i = 0; i < 100 && !fs.existsSync(path.join(dir, "b.toml")); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fs.readFileSync(path.join(dir, "b.toml"), "utf8"), 'name = "B"\ncolumns = 3\n', "tried again: written");
+  assert.deepEqual(told.at(-1), ["b", "B", null], "said once written");
+  assert.equal(boards.list().failing, undefined);
 });

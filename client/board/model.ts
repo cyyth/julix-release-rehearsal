@@ -95,18 +95,20 @@ export function withCard(b: Board, card: BoardCard, index: number): Board {
   return { ...b, cards };
 }
 
-/** A new Board's name: "Board 1", or the first number no Board has. */
-export function freshName(boards: readonly BoardFile[]): string {
-  const taken = new Set(boards.map((b) => b.board.name));
-  const files = new Set(boards.map((b) => b.file));
+/** A new Board's name: "Board 1", or the first number no Board has and whose file no Board and no other file in the
+ *  folder's boards (`taken`: one that isn't a Board, left as it is) has. */
+export function freshName(boards: readonly BoardFile[], taken: readonly string[] = []): string {
+  const names = new Set(boards.map((b) => b.board.name));
+  const files = new Set([...boards.map((b) => b.file), ...taken]);
   let n = boards.length + 1;
-  while (taken.has(`Board ${n}`) || files.has(boardFile(`Board ${n}`))) n++;
+  while (names.has(`Board ${n}`) || files.has(boardFile(`Board ${n}`))) n++;
   return `Board ${n}`;
 }
 
-/** The file a new Board's name makes, `-2`, `-3`… when another Board has it (as the server's rename does). */
-export function freshFile(name: string, boards: readonly BoardFile[]): string {
-  const files = new Set(boards.map((b) => b.file));
+/** The file a new Board's name makes, `-2`, `-3`… when another Board or a file that isn't one (`taken`) has it (as the
+ *  server's rename does). */
+export function freshFile(name: string, boards: readonly BoardFile[], taken: readonly string[] = []): string {
+  const files = new Set([...boards.map((b) => b.file), ...taken]);
   const base = boardFile(name);
   let file = base;
   for (let n = 2; files.has(file); n++) file = `${base}-${n}`;
@@ -152,6 +154,16 @@ export const draggedName = (d: Dragged) => (d.kind === "variable" ? d.name : `Fi
 export function dropSize(d: Dragged): BoardSize {
   if (d.kind === "figure") return "L";
   return /^(Vector|Matrix|Array|StepRange|UnitRange|LinRange|StepRangeLen|AbstractRange)\b/.test(d.type) ? "M" : "S";
+}
+
+/** The card of Board `b` that shows what is dragged already, if any: a live variable card of that name, a figure card of
+ *  that script's figure. A drop doesn't add it again. */
+export function cardFor(b: Board, d: Dragged): BoardCard | undefined {
+  return b.cards.find((c) =>
+    d.kind === "variable"
+      ? c.kind === "variable" && c.name === d.name && !c.pinned
+      : c.kind === "figure" && c.script === d.script && c.figure === d.figure && !c.pinned,
+  );
 }
 
 /** A card id no card of the Board has: c1, c2, … */

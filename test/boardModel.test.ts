@@ -11,6 +11,7 @@ import type { Figure } from "../shared/types.ts";
 import { bundled } from "./bundle.ts";
 
 const {
+  cardFor,
   cardOf,
   draggedName,
   dropSize,
@@ -152,6 +153,10 @@ test("a new Board's name and file, and the Board the key opens", () => {
   assert.equal(freshName([b("board-2", "Other")]), "Board 3", "a file taken by another Board's name is skipped");
   assert.equal(freshFile("Compare damping", [b("compare-damping", "x")]), "compare-damping-2");
   assert.equal(freshFile("Été", []), "été");
+  // a file in the folder's boards that isn't a Board (F2): its name is never a new Board's
+  assert.equal(freshName([], ["board-1"]), "Board 2");
+  assert.equal(freshFile("Board 1", [], ["board-1"]), "board-1-2");
+  assert.equal(freshName([b("x", "X")], ["board-2", "board-3"]), "Board 4");
   const list = [b("a", "A"), b("b", "B")];
   assert.equal(lastUsed(list, "b")?.file, "b");
   assert.equal(lastUsed(list, "gone")?.file, "a", "the one used last gone: the first");
@@ -373,4 +378,22 @@ test("a run's time in a card's caption: the time today, the day before it otherw
   assert.equal(runTime(new Date(2026, 11, 14, 14, 2).toISOString(), now), "14:02");
   assert.equal(runTime(new Date(2026, 11, 12, 9, 5).toISOString(), now), "12 Dec 09:05");
   assert.equal(runTime("", now), "");
+});
+
+test("what a drop would add again: the live card of that variable, or of that script's figure", () => {
+  const b: Board = {
+    name: "B",
+    columns: 6,
+    cards: [
+      { id: "a", kind: "variable", name: "θ", size: "M" },
+      { id: "b", kind: "variable", name: "c", size: "S", pinned: "2026-12-14T09:00:00Z" },
+      { id: "f", kind: "figure", script: "a.jl", figure: 1, size: "L" },
+      { id: "p", kind: "plot", script: "a.jl", figure: 2, plot: 1, size: "L" },
+    ],
+  };
+  assert.equal(cardFor(b, { kind: "variable", name: "θ", type: "Vector{Float64}" })?.id, "a");
+  assert.equal(cardFor(b, { kind: "variable", name: "c", type: "Float64" }), undefined, "a pinned card keeps a run");
+  assert.equal(cardFor(b, { kind: "figure", script: "a.jl", figure: 1 })?.id, "f");
+  assert.equal(cardFor(b, { kind: "figure", script: "a.jl", figure: 2 }), undefined, "a plot of it isn't the figure");
+  assert.equal(cardFor(b, { kind: "figure", script: "b.jl", figure: 1 }), undefined);
 });

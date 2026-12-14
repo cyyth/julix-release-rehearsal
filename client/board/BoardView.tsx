@@ -15,11 +15,22 @@
 // The Board's ⋯ › Save board as… (stage 8) writes every card as it shows now to a results .pbr (saveBoard.ts).
 import { Icon, Key, MenuKey, type MenuEntry, type ToastNews } from "@paperboatlab/ui";
 import { ArrangeKey, Board, type BoardDrop, BoardTabs, type Removed } from "@paperboatlab/ui/board";
-import { type DragEvent, type KeyboardEvent, memo, type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  type DragEvent,
+  type KeyboardEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { api, type Figure, type Variable } from "../api.ts";
 import { HELP, toast } from "../help.ts";
 import { usePage } from "../state/page.tsx";
-import type { Board as BoardData, BoardCard, BoardFile } from "../../shared/boards.ts";
+import { say } from "../../shared/messages.ts";
+import { tilde } from "@paperboatlab/ui/workspace";
+import { type Board as BoardData, type BoardCard, type BoardFile, boardFile } from "../../shared/boards.ts";
 import { FigureFace, figureSource, VariableFace } from "./BoardCards.tsx";
 import {
   cardName,
@@ -71,6 +82,7 @@ export const BoardView = memo(function BoardView({
   drag,
   landed,
   onSave,
+  home,
 }: {
   boards: Boards;
   /** The Board on view. */
@@ -87,12 +99,16 @@ export const BoardView = memo(function BoardView({
   landed: string | null;
   /** Save board as…: the Board's cards as they show now, as a results file (saveBoard.ts). */
   onSave: (shown: BoardFile, cards: Omit<Parameters<typeof saveBoard>[1], keyof SaveContext>) => void;
+  /** The home folder, said as ~. */
+  home?: string;
 }) {
   const { list } = boards;
   const { file, board } = shown;
   const [arrange, setArrange] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const cards = useMemo(() => kitCards(board), [board]);
+  // where this Board's file is, said when it isn't in the folder opened (a read-only example's scratch folder)
+  const where = tilde(`${boards.where.dir ?? ""}/${file}.toml`, home);
   const layout = useMemo(() => layoutOf(board), [board]);
   const vars = useMemo(() => new Map(variables.map((v) => [v.name, v])), [variables]);
   const pins = usePins(file, board.cards, fail);
@@ -107,8 +123,11 @@ export const BoardView = memo(function BoardView({
   const { runs } = usePage().state.session;
   const lastRun = runs.findLast((r) => r.started)?.started;
 
-  const removed = ({ id, card }: Removed<Card>) => {
-    const was = card.card;
+  // what Ctrl Z on the Board takes back, newest last: the cards removed, by Board
+  const steps = useRef(new Map<string, (() => void)[]>());
+  /** A card taken off the Board (its ×, Delete, its ⋯ › Remove): a note to Undo, and Ctrl Z does the same. */
+  const removeCard = (was: BoardCard, name: string) => {
+    const id = was.id;
     const kept = pins.of(was);
     let index = -1;
     boards.change(file, (b) => {
@@ -116,19 +135,32 @@ export const BoardView = memo(function BoardView({
       return withoutCard(b, id);
     });
     if (kept) pins.forget(id);
+    const mine = steps.current.get(file) ?? [];
+    steps.current.set(file, mine);
+    let done = false;
+    const undo = () => {
+      if (done) return;
+      done = true;
+      mine.splice(mine.indexOf(undo) >>> 0, 1);
+      boards.change(file, (b) => withCard(b, was, index));
+      if (kept && was.pinned) pins.keep(id, was.pinned, kept);
+    };
+    mine.push(undo);
     show({
-      ...toast("julix.msg.board-card-removed", { card: card.name ?? id, board: board.name }),
-      actions: [
-        {
-          label: "Undo",
-          primary: true,
-          run: () => {
-            boards.change(file, (b) => withCard(b, was, index));
-            if (kept && was.pinned) pins.keep(id, was.pinned, kept);
-          },
-        },
-      ],
+      ...toast("julix.msg.board-card-removed", { card: name, board: board.name }),
+      actions: [{ label: "Undo", primary: true, run: undo }],
     });
+  };
+  const removed = ({ id, card }: Removed<Card>) => removeCard(card.card, card.name ?? id);
+  /** Ctrl Z (Cmd Z) on the Board: the last card removed from it comes back. */
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key.toLowerCase() !== "z" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+    const t = e.target as HTMLElement;
+    if (t.closest("input, textarea, select, [contenteditable='true'], [data-own-keys]")) return;
+    const last = steps.current.get(file)?.at(-1);
+    if (!last) return;
+    e.preventDefault();
+    last();
   };
 
   /** The card pinned to the run it shows (its copy kept beside the Board), or unpinned to follow the script again. */
@@ -221,6 +253,15 @@ export const BoardView = memo(function BoardView({
     });
   };
 
+  const saving = { figures, variables: vars, pinned: pins.load, lastRun };
+  /** A card's ⋯ › Export…: the card alone as a results file, as Save board as… writes a Board. */
+  const exportCard = (c: BoardCard, name: string) => {
+    const { at: _at, span: _span, ...alone } = c;
+    onSave(
+      { file, board: { ...board, name: `${board.name} · ${name}`, cards: [alone] } },
+      { ...saving, name: `${file}-${boardFile(name)}` },
+    );
+  };
   const there = list.some((b) => b.file === file);
   const more: MenuEntry[] = [
     { id: "board.new", label: "New board", icon: "add", run: () => onShow(boards.create()) },
@@ -231,7 +272,7 @@ export const BoardView = memo(function BoardView({
       icon: "file-results",
       disabled: !board.cards.length,
       why: "there is nothing on this Board yet",
-      run: () => onSave(shown, { figures, variables: vars, pinned: pins.load, lastRun }),
+      run: () => onSave(shown, saving),
     },
     "-",
     {
@@ -287,7 +328,7 @@ export const BoardView = memo(function BoardView({
   };
 
   return (
-    <section className="panel board-view" data-help={HELP.board} aria-label="Board" tabIndex={-1}>
+    <section className="panel board-view" data-help={HELP.board} aria-label="Board" tabIndex={-1} onKeyDown={onKey}>
       <div className="panel-head board-head">
         {renaming ? (
           <input
@@ -358,6 +399,25 @@ export const BoardView = memo(function BoardView({
         </span>
       </div>
       {drag && <CancelStrip backTo={drag.backTo} onCancel={drag.cancel} />}
+      {boards.where.scratch && (
+        <p className="board-where">
+          <Icon name="info" size={13} />
+          <span>
+            This example is read-only, so its Boards are kept in a scratch folder outside it: <code>{where}</code>. The
+            system may clear it; Save board as… keeps a copy.
+          </span>
+        </p>
+      )}
+      {boards.bad.length > 0 && (
+        <ul className="board-bad" aria-label="Files that aren't Boards">
+          {boards.bad.map((b) => (
+            <li key={b.file} role="alert">
+              <Icon name="warning" size={13} />
+              <span>{say("julix.msg.board-file-bad", { file: b.file, why: b.error }).title}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <Board<Card>
         cards={cards}
         layout={layout}
@@ -396,6 +456,8 @@ export const BoardView = memo(function BoardView({
               plots={count}
               onPin={() => pin(card)}
               onSplit={() => split(card, count)}
+              onExport={() => exportCard(card, c.name ?? card.id)}
+              onRemove={() => removeCard(card, c.name ?? card.id)}
             />
           );
         }}
@@ -416,7 +478,11 @@ export const BoardView = memo(function BoardView({
           <>
             <b>Nothing on this Board yet.</b>
             <br />
-            Its cards are kept in the folder, in .julix/boards/{file}.toml.
+            {boards.where.scratch ? (
+              <>Its cards are kept in a scratch folder, in {where}.</>
+            ) : (
+              <>Its cards are kept in the folder, in .julix/boards/{file}.toml.</>
+            )}
           </>
         }
       />
@@ -462,6 +528,8 @@ function CardKeys({
   plots,
   onPin,
   onSplit,
+  onExport,
+  onRemove,
 }: {
   card: BoardCard;
   name: string;
@@ -471,6 +539,10 @@ function CardKeys({
   plots: number;
   onPin: () => void;
   onSplit: () => void;
+  /** Export…: the card as a results file. */
+  onExport: () => void;
+  /** Remove: as its ×. */
+  onRemove: () => void;
 }) {
   const pinned = !!card.pinned;
   const pinWords = pinned
@@ -498,6 +570,9 @@ function CardKeys({
       why: "it has nothing to show now",
       run: onPin,
     },
+    { id: "card.export", label: "Export…", icon: "desktop-download", run: onExport },
+    "-",
+    { id: "card.remove", label: "Remove", icon: "trash", meta: "Delete", run: onRemove },
   ];
   return (
     <>

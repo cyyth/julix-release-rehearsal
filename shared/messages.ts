@@ -707,6 +707,75 @@ export const MESSAGES = msg([
     meaning: "The file name must end .pbr.",
     fix: "Change the ending.",
   },
+  {
+    id: "julix.msg.board-pbr-exists",
+    level: "error",
+    from: "server",
+    title: "{name} is there already",
+    params: { name: "the results file's name" },
+    meaning: "Save board as… or a card's Export… named a file that is there already, and nothing was written yet.",
+    fix: "Replace it, or save under another name.",
+  },
+  {
+    id: "julix.msg.board-changed",
+    level: "error",
+    from: "server",
+    title: "{file} changed since this page read it",
+    params: { file: "the Board's file name" },
+    meaning:
+      "Another page on the same folder, or an editor, changed the Board after this page read it. The page makes its own change again on the Board as it is now, so neither change is lost.",
+    fix: "Nothing to do.",
+  },
+  {
+    id: "julix.msg.board-write-failed",
+    level: "error",
+    from: "server",
+    title: "{board} isn't saved: {why}",
+    detail: "Julix keeps the change and tries again until it is written",
+    params: { board: "the Board's name", why: "why its file couldn't be written" },
+    meaning:
+      "The Board's file in .julix/boards/ couldn't be written (the folder is read-only, or the disk is full). Julix keeps the Board as it shows and tries again every few seconds while it is open; a note says when it is saved.",
+    fix: "Make the folder writable again, or free some room. Closing Julix before then loses the change.",
+  },
+  {
+    id: "julix.msg.board-write-saved",
+    level: "done",
+    from: "page",
+    title: "{board} is saved",
+    params: { board: "the Board's name" },
+    meaning: "A Board that couldn't be written before is written now, with every change made meanwhile.",
+    fix: "Nothing to do.",
+  },
+  {
+    id: "julix.msg.board-card-there",
+    level: "done",
+    from: "page",
+    title: "{card} is on {board} already",
+    params: { card: "the card's name (a variable, or Figure n)", board: "the Board's name" },
+    meaning:
+      "A variable or a figure dragged to a Board that has its card already: no second card is added. Show goes to the card there.",
+    fix: "Nothing to do. To have it twice, split a figure, or pin one card and drop it again.",
+  },
+  {
+    id: "julix.msg.results-file",
+    level: "warning",
+    from: "page",
+    title: "{name} is a results file",
+    params: { name: "the file's name" },
+    meaning:
+      "A .pbr is a results file (a zip of tables, signals and views), not text, so Julix doesn't open it in the editor. One saved from a Board opens as a Board again.",
+    fix: "Open in Board, where it offers it; else open it in Paperboat's results viewer.",
+  },
+  {
+    id: "julix.msg.board-opened",
+    level: "done",
+    from: "page",
+    title: "{name} opened as {board}",
+    params: { name: "the results file's name", board: "the new Board's name" },
+    meaning:
+      "A results file saved from a Board was opened as a Board of the folder's: its cards, sizes and places as they were saved. Each follows its script again; a pin's run isn't in the file, so its card follows the script too.",
+    fix: "Run the scripts to fill the cards.",
+  },
 
   // ── Make a package ──
   {

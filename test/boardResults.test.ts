@@ -16,7 +16,8 @@ import { bundled } from "./bundle.ts";
 import { tempDir } from "./helpers.ts";
 import type * as Kit from "./pbrKit.ts";
 
-const { boardResults, boardPbr, shownOrder } = await bundled<typeof Results>("client/board/boardResults.ts");
+const { boardResults, boardPbr, boardOfPbr, shownOrder } =
+  await bundled<typeof Results>("client/board/boardResults.ts");
 const kit = await bundled<typeof Kit>("test/pbrKit.ts");
 
 const FIGURE = "application/vnd.paperboat.figure+json";
@@ -351,4 +352,72 @@ test("a plot the figure no longer has, or a figure that can't be read, is said i
       ["c2", false, undefined],
     ],
   );
+});
+
+/** A figure of two plots: θ(t) over time, and the phase portrait (x goes back), their lines with no label. */
+function twoPlots() {
+  const s = scene("lines");
+  const layout = s.scene.layout;
+  const first = layout.items[0];
+  const line = { ...first.block.plots[0], label: "" };
+  layout.nrows = 2;
+  layout.rows = [layout.rows[0], layout.rows[0]];
+  layout.items = [
+    { ...first, block: { ...first.block, title: "θ(t)", plots: [line] } },
+    {
+      ...first,
+      row: 2,
+      rowEnd: 3,
+      block: {
+        ...first.block,
+        title: "phase θ, ω",
+        plots: [{ ...line, x: [0, 0.1, 0, -0.1, 0], y: [0.2, 0, -0.2, 0, 0.2] }],
+      },
+    },
+  ];
+  return s;
+}
+
+test("a figure card of several plots: every plot in a view of its own, its signals named after the plot (F7)", async () => {
+  const card = { id: "c4", kind: "figure" as const, script: "pendulum.jl", figure: 1, size: "L" as const };
+  const r = await kit.readResults(
+    await boardPbr({
+      board: { name: "Two", columns: 6, cards: [card] },
+      shown: { c4: fig(1, twoPlots()) },
+      created: new Date("2026-12-14T15:00:00Z"),
+    }),
+  );
+  assert.deepEqual(
+    r.views.map((v) => [v.name, v.mode, v.signals]),
+    [
+      ["Figure 1 · θ(t)", "time", ["c4.θ_t"]],
+      ["Figure 1 · phase θ, ω", "xy", ["c4.phase_θ_ω.x", "c4.phase_θ_ω.y"]],
+    ],
+  );
+  const m = r.manifest as Record<string, any>;
+  const signals: [string, string][] = m.results.signal.map((x: Record<string, string>) => [x.id, x.name]);
+  assert.deepEqual(signals, [
+    ["c4.θ_t", "θ(t)"],
+    ["c4.phase_θ_ω.x", "phase θ, ω: x"],
+    ["c4.phase_θ_ω.y", "phase θ, ω"],
+  ]);
+  const inViews = new Set(r.views.flatMap((v) => v.signals));
+  assert.ok(
+    signals.every(([id]) => inViews.has(id)),
+    "every signal is in a view",
+  );
+  assert.deepEqual(m.extensions.julix.board.card[0].signals, ["c4.θ_t", "c4.phase_θ_ω.x", "c4.phase_θ_ω.y"]);
+});
+
+test("a results file saved from a Board reads as that Board again (Open in Board); one of no Board reads as none", async () => {
+  const back = await boardOfPbr(await boardPbr(INPUT));
+  assert.ok(back);
+  assert.equal(back.name, "Compare damping");
+  assert.equal(back.columns, 6);
+  assert.deepEqual(
+    back.cards.map((c) => [c.id, c.kind, c.name ?? c.figure, c.size, c.at, c.pinned]),
+    BOARD.cards.map((c) => [c.id, c.kind, c.name ?? c.figure, c.size, c.at, undefined]),
+    "each card as it was, following its script again (the pin's run isn't in the file)",
+  );
+  assert.equal(await boardOfPbr(new TextEncoder().encode("not a zip")), null);
 });

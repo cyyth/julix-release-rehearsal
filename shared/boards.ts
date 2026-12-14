@@ -36,12 +36,24 @@ export type Board = {
   cards: BoardCard[];
 };
 
-/** A Board and the file it is kept in (the file's name, without `.toml`). */
-export type BoardFile = { file: string; board: Board };
-/** A file in `.julix/boards/` that isn't a Board: left as it is, and said why. */
+/** A Board and the file it is kept in (the file's name, without `.toml`). `rev`: the server's revision of it (a hash
+ *  of its content), which a change sent back names so two pages never write over each other's changes. */
+export type BoardFile = { file: string; board: Board; rev?: string };
+/** A file in `.julix/boards/` that isn't a Board: left as it is, and said why. Also a Board that can't be written now
+ *  (`GET /api/boards` `failing`): the server keeps it and tries again. */
 export type BoardProblem = { file: string; error: string };
-/** `GET /api/boards`. */
-export type BoardList = { boards: BoardFile[]; bad: BoardProblem[] };
+/** `GET /api/boards`. `dir`: where the Boards are kept; `scratch`: in a scratch folder of their own (a read-only
+ *  example's), not in the folder opened. */
+export type BoardList = {
+  boards: BoardFile[];
+  bad: BoardProblem[];
+  failing?: BoardProblem[];
+  dir?: string;
+  scratch?: boolean;
+};
+/** `PUT /api/boards/:file` answered 409 because the Board changed since the revision the page named: the Board as it
+ *  is now (null: there is none now). */
+export type BoardConflict = { conflict: true; board: Board | null; rev: string | null };
 
 export const DEFAULT_COLUMNS = 6;
 export const MAX_COLUMNS = 24;

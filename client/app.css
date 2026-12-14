@@ -93,6 +93,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--gutter);
+  position: relative;
 }
 /* the bay's script and figure: only the bay's, never a kit part's own .top (Make a package's .make-field.top) */
 .mid > .top {
@@ -921,24 +922,78 @@ button.drow.on {
   height: 100%;
   object-fit: contain;
 }
-/* a card with nothing to show now (its variable or figure gone, its pinned copy missing): greyed, saying why */
+/* a card with nothing to show now (its variable or figure gone, its pinned copy missing): greyed (its dashed, empty
+   frame), saying why in words as readable as any muted text (never faded), whole: in a small card they scroll */
 .board-view .instrument.board-gone {
   filter: grayscale(1);
-  opacity: 0.62;
 }
-.board-view .instrument.board-gone .instrument-hint {
+.board-view .instrument.board-gone > .screen {
+  display: flex;
+  align-items: safe center;
+  justify-content: center;
+  overflow-y: auto;
+}
+.board-view .instrument.board-gone .instrument-hint,
+.board-view .instrument.board-gone .screen > .instrument-hint:only-child {
+  position: static;
+  transform: none;
+  margin: auto 0;
+  padding: 4px 8px;
   white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
   text-align: center;
-  padding: 0 8px;
+  color: var(--text-muted);
 }
-/* a card's own keys (its pin, its ⋯) beside its ×, as raised as the × on any face, light or dark */
-.board-view .board-cell-keys .key.round.sm {
-  width: 22px;
-  height: 22px;
+/* a card's own keys (its pin, its ⋯) beside its ×, as raised as the × on any face, light or dark; each at least 32 px
+   across, for a finger */
+.board-view .board-cell-keys .key.round.sm,
+.board-view .board-cell-keys .remove,
+.board-view .board-cell-tools .remove {
+  width: 32px;
+  height: 32px;
   min-height: 0;
   padding: 0;
   background: var(--surface-raised);
   box-shadow: var(--shadow-1);
+}
+/* the Board's own keys: Arrange, its ⋯, its tabs, and the slim bars' keys at its sides, at least 32 px for a finger */
+.board-view .board-head .key,
+.board-view .board-head .tabs button,
+.board-view .board-arrange .key,
+.board-view .board-arrange button,
+.board-ws .panel-slim .key,
+.board-ws .panel-slim button {
+  min-width: 32px;
+  min-height: 32px;
+}
+/* a read-only example's Boards: where they are kept; a file in .julix/boards/ that isn't a Board: said, left as it is */
+.board-where,
+.board-bad li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 12px 0;
+  font-size: var(--size-2xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.board-where .pb-icon,
+.board-bad .pb-icon {
+  flex: none;
+  margin-top: 1px;
+}
+.board-where code {
+  font: var(--size-3xs) var(--font-mono);
+  color: var(--text);
+}
+.board-bad {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.board-bad li {
+  color: var(--text);
 }
 /* a pinned card: its pin key held down in the accent, and the pin before its run's time in the caption */
 .board-view .key.board-pin.on {
@@ -979,4 +1034,65 @@ button.drow.on {
 .board-layer-work .frow[draggable="true"] {
   -webkit-user-drag: element;
   user-select: none;
+}
+
+/* the note a drop on a Board leaves (DropNote.tsx, the round 5 mockup's): one line at the bottom right of the script's
+   column, never over the Workspace panel a drag starts from (a panel opened over the work lies over it) */
+.drop-note {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: var(--z-run);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 4px 6px 4px 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  animation: pb-toast-in var(--glide);
+}
+.drop-note-mark {
+  flex: none;
+  color: var(--accent-text);
+}
+.drop-note-text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.drop-note-text b {
+  font-weight: 600;
+  font-size: var(--size-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drop-note-text small {
+  flex: none;
+  color: var(--text-muted);
+  font: var(--size-meta) var(--font-mono);
+}
+.drop-note .key {
+  flex: none;
+  min-height: 32px;
+}
+.drop-note .key.primary-word {
+  color: var(--accent-text);
+}
+.drop-note .remove {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop-note {
+    animation: none;
+  }
 }
