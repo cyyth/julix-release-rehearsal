@@ -124,7 +124,7 @@ export function useFiles(o: FilesOf) {
   const [trashVersion, setTrashVersion] = useState(0);
   const trashedHere = (p: string) => {
     const gone = tabsRef.current.filter((x) => under(x, p));
-    gone.forEach((x) => wasOpen.current.add(x));
+    for (const x of gone) wasOpen.current.add(x);
     docStates.drop(p);
     if (gone.length) dispatch({ type: "tabs/close", paths: gone });
     setTrashVersion((n) => n + 1);
@@ -157,6 +157,7 @@ export function useFiles(o: FilesOf) {
     fileSteps.record(s);
     show(fileSteps.toast(s));
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it, and the listed value is a trigger
   useEffect(() => {
     fileSteps.clear();
     wasOpen.current.clear();
@@ -171,6 +172,7 @@ export function useFiles(o: FilesOf) {
   const undoWords = editUndoLabels(fileSteps);
   // the trash (Files › ⋯ › Trash (n)…): read as the folder opens and after every step
   const [trashList, setTrashList] = useState<{ list: TrashItem[]; keep: number | null } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the trash is read again when it changes (trashVersion is the trigger)
   useEffect(() => {
     if (ws && !readOnly) api.trashed().then(setTrashList, () => setTrashList(null));
   }, [ws, readOnly, trashVersion]);
@@ -179,6 +181,7 @@ export function useFiles(o: FilesOf) {
   const [making, setMaking] = useState<string[] | null>(null);
   // a folder asked for by typing it (a browser has no folder dialog), and what waits on it
   const [askFolder, setAskFolder] = useState<{ title: string; done: (p: string | null) => void } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the chosen files are cleared when the folder changes (its root is the trigger)
   useEffect(() => setChosenFiles([]), [ws?.root]);
   const pickFolder = (title: string): Promise<string | null> =>
     systemDialogs ? systemDialogs.pickFolder(title) : new Promise((done) => setAskFolder({ title, done }));
@@ -186,7 +189,7 @@ export function useFiles(o: FilesOf) {
   // New script: in the workspace, a name; with none, where it goes (the system's dialog, or a typed path)
   const newScript = (dir = current && !current.startsWith("@") ? folderOf(current) : "") => {
     if (readOnly) {
-      show(toast("julix.msg.new-script-in-example", { folder: ws!.name }));
+      show(toast("julix.msg.new-script-in-example", { folder: ws?.name ?? "" }));
       return;
     }
     if (!ws) {
@@ -425,7 +428,7 @@ export function useFiles(o: FilesOf) {
         : []),
       "-",
       { id: "rename", label: "Rename…", shortcut: "F2", run: () => rename(e.path) },
-      { id: "dup", label: "Duplicate", run: () => treeActions.onDuplicate!(e) },
+      { id: "dup", label: "Duplicate", run: () => treeActions.onDuplicate?.(e) },
       "-",
       {
         id: "path",

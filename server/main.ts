@@ -4,6 +4,7 @@
 // page (Origin), so a web page elsewhere can't drive it.
 import fs from "node:fs";
 import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Control, ControlError } from "./control.ts";
@@ -161,8 +162,14 @@ export function serve(
       const h = await hubOf(abs);
       workIn(h ? h.path : path.dirname(abs), h);
     }
-    if (!known.locked(abs)) remember({ kind: "file", path: abs, hub: ws!.hub });
-    return { workspace: ws, path: path.relative(folder!.root, abs).split(path.sep).join("/") };
+    if (!known.locked(abs)) remember({ kind: "file", path: abs, hub: ws?.hub });
+    return {
+      workspace: ws,
+      path: path
+        .relative(folder?.root ?? path.dirname(abs), abs)
+        .split(path.sep)
+        .join("/"),
+    };
   };
   // a folder given at the start (paperboat app open julix <folder>): a hub when it is one
   const ready = dir
@@ -173,7 +180,7 @@ export function serve(
     : Promise.resolve(null);
 
   const hosts = () => {
-    const p = (server.address() as any)?.port;
+    const p = (server.address() as AddressInfo | null)?.port;
     return [`127.0.0.1:${p}`, `localhost:${p}`];
   };
 

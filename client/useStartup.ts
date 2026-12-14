@@ -43,6 +43,7 @@ export function useFirstLoad(o: {
     fail,
   } = o;
   const { dispatch } = usePage();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   useEffect(() => {
     readHubs();
     readRecent();
@@ -93,6 +94,7 @@ export function useDeepLink(o: {
   const { open, switching, fail } = o;
   // a deep link opens a file (the Launcher and other apps use it): /?open=<path in the workspace>, or a whole
   // path, which brings its folder or hub as File › Open file… does
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   useEffect(() => {
     const p = new URLSearchParams(location.search).get("open");
     if (!p) return;

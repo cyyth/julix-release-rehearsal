@@ -43,6 +43,7 @@ export function Figure({ f, label, resetSeq }: { f: FigureRef; label: string; re
   const [scene, setScene] = useState<FigureScene | null>(null);
   const [error, setError] = useState("");
   const key = `${f.run}/${f.n}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the figure's identity (its run, number and mime), not on the object that carries it
   useEffect(() => {
     if (f.mime !== FIGURE) return;
     let live = true;
@@ -60,6 +61,7 @@ export function Figure({ f, label, resetSeq }: { f: FigureRef; label: string; re
   }, [key, f.mime]);
   // once drawn, the figure leaves its preview for the Figures list (ponytail: only figures shown here get one)
   const stage = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the figure's identity (its run and number), not on the object that carries it
   useEffect(() => {
     if (!scene || f.thumb) return;
     const t = setTimeout(() => {

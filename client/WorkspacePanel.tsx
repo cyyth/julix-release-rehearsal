@@ -92,6 +92,7 @@ export function WorkspacePanel({
             )}
             {/* a row opens in place to its inspector; a double-click (or the inspector's Open key) opens the editor */}
             {vars.map((v) => (
+              // biome-ignore lint/a11y/noStaticElementInteractions: a double-click on a row's head is the mouse's shortcut; the keyboard has the inspector's Open key
               <div
                 key={v.name}
                 title={`${v.name}::${v.type}\n${v.summary}\n\nDouble-click opens it`}
@@ -195,6 +196,7 @@ function Inspect({
   const plottable =
     /^(Vector|Matrix|Array|StepRange|UnitRange|LinRange|StepRangeLen|AbstractRange)\b/.test(v.type) ||
     /^(Vector|Matrix)\{/.test(v.type);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the variable changes (its type and summary are the triggers)
   useEffect(() => {
     let live = true;
     setVals(null);

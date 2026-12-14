@@ -36,8 +36,9 @@ test("the run notch runs, interrupts and steers a debug run (#95)", { skip, time
     // every word the key at rest says, however briefly (precompiling lasts as long as the session's warm-up)
     await peek.waitFor();
     await page.evaluate(() => {
-      const seen = ((window as { seen?: string[] }).seen = [] as string[]),
+      const seen: string[] = [],
         el = document.querySelector(".notch")!;
+      (window as { seen?: string[] }).seen = seen;
       new MutationObserver(() => seen.push(el.querySelector(".notch-peek")?.textContent?.trim() ?? "")).observe(el, {
         subtree: true,
         childList: true,

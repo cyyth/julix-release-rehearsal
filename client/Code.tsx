@@ -126,17 +126,18 @@ const heat = (u: number) => rgbHex(sampleColormap(undefined, u)); // the kit Hea
 
 function chipOf(e: Result, vars: Map<string, Variable>, onFigure: (run: string, n: number) => void): Chip | null {
   const key = `${e.run}:${e.r.line}`,
-    figure = e.fig ? { kind: "figure" as const, label: "→ figure", key, open: () => onFigure(e.run, e.fig!) } : null;
+    fig = e.fig,
+    figure = fig ? { kind: "figure" as const, label: "→ figure", key, open: () => onFigure(e.run, fig) } : null;
   if (e.r.fn) return { kind: "text", label: "function", key };
-  const vs = e.r.names.map((n) => vars.get(n));
-  if (vs.length && vs.every(Boolean)) {
+  const vs = e.r.names.flatMap((n) => vars.get(n) ?? []);
+  if (vs.length && vs.length === e.r.names.length) {
     if (vs.length > 1)
       return {
         kind: "text",
-        label: vs.map((v) => (v!.size === 1 ? short(v!.summary) : shortType(v!.type))).join(", "),
+        label: vs.map((v) => (v.size === 1 ? short(v.summary) : shortType(v.type))).join(", "),
         key,
       };
-    const v = vs[0]!;
+    const v = vs[0];
     if (/^JulixPlot\./.test(v.type)) return figure ?? { kind: "text", label: shortType(v.type), key };
     if (/^(Vector|Array\{[^,]+, ?1\}|.*Range|LinRange)/.test(v.type) && (v.size ?? 0) > 1)
       return { kind: "vector", label: `${v.size}`, key, name: v.name };
@@ -166,11 +167,12 @@ class ChipWidget extends WidgetType {
     const label = document.createElement("span");
     label.textContent = c.label;
     s.append(label);
-    if (c.open) {
+    const open = c.open;
+    if (open) {
       s.title = "Show the figure";
       s.onmousedown = (ev) => {
         ev.preventDefault();
-        c.open!();
+        open();
       };
     }
     if (c.name && (c.kind === "vector" || c.kind === "matrix")) {
@@ -202,8 +204,8 @@ class ChipWidget extends WidgetType {
             const all = rows.flat().filter(Number.isFinite),
               lo = Math.min(...all),
               d = Math.max(...all) - lo || 1,
-              g = cv.getContext("2d")!;
-            for (let y = 0; y < cv.height; y++)
+              g = cv.getContext("2d");
+            for (let y = 0; g && y < cv.height; y++)
               for (let x = 0; x < cv.width; x++) {
                 g.fillStyle = heat(
                   (rows[Math.floor((y * rows.length) / cv.height)][Math.floor((x * cols) / cv.width)] - lo) / d,
@@ -489,6 +491,7 @@ export function Code({
   fig.current = onFigure;
   bp.current = onBreakpoint;
   bpMenu.current = onBreakpointMenu;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rebuilt when the target of a busy state changes (busy?.to), not on each of its other changes
   const extra = useMemo(
     () =>
       language.id === "julia"

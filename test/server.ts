@@ -18,7 +18,6 @@ export const listening = (server: http.Server) => new Promise((r) => server.once
 /** A JSON answer: its status and its body (undefined when empty). */
 export interface Answer {
   status: number;
-  // biome-ignore lint/suspicious/noExplicitAny: a test reads whatever the route answered
   json: any;
 }
 

@@ -17,6 +17,7 @@ export type RecentEntry = { kind: RecentKind; path: string; hub?: string; app?: 
 export const RECENT_MAX = 40;
 const RECENT_KINDS = new Set(["folder", "hub", "file"]);
 
+// biome-ignore lint/suspicious/noExplicitAny: a file of paperboat's own JSON, whose callers check its shape
 function read(name: string): any {
   try {
     return JSON.parse(fs.readFileSync(path.join(paperboatHome(), name), "utf8"));

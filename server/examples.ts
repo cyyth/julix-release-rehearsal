@@ -75,8 +75,8 @@ export class Examples {
       load().then(
         (list) => {
           this.list = list;
-          const said = list.filter((e) => e.root && path.isAbsolute(e.root));
-          if (said.length) for (const e of said) add(e.root!);
+          const said = list.flatMap((e) => (e.root && path.isAbsolute(e.root) ? [e.root] : []));
+          if (said.length) for (const root of said) add(root);
           else guess(list);
         },
         () => guess([]),

@@ -177,7 +177,8 @@ Paperboat home. There are three kinds:
   folder, `setEnv`, and stand-ins for the `paperboat` CLI.
 - **End-to-end tests** with a real Julia session (`e2e.test.ts`, `handoff.test.ts`, `example.test.ts`): they need
   `paperboatd` and skip without it. CI's `handoff` job runs `handoff.test.ts`, its `example` job `example.test.ts` (the
-  JulixPlot example plots, read-only as it opens).
+  JulixPlot example plots, read-only as it opens) and its `e2e` job `e2e.test.ts`, each against the paperboat and
+  Simplicial releases `scripts/fetch-handoff.sh` pins.
 
 ## Words used in the code
 

@@ -211,6 +211,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
 
   const { open, keep } = useOpen(editor.previewTabs);
   // a script's line (the run notch's error): its file shown, the cursor on the line
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const showLine = useCallback(
     (p: string, line: number) => {
       open(p, "look");
@@ -351,7 +352,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     if (systemDialogs) {
       systemDialogs.pickSave(baseName(current), TYPES, "Save as").then((p) => {
         const rel = p && ws && inside(ws.root, p);
-        if (rel && readOnly) show(toast("julix.msg.save-as-into-example", { folder: ws!.name }));
+        if (rel && ws && readOnly) show(toast("julix.msg.save-as-into-example", { folder: ws.name }));
         else if (rel === current)
           save(current, body); // onto itself: a save, which asks over a change on disk
         else if (rel)
@@ -540,7 +541,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
         void openExample(id);
       }, // an example's window: its own folder
       offerExample: (e) =>
-        offerExample({ id: e.id, name: e.name, pkg: e.package!, version: e.version ?? undefined, index: e.index }),
+        e.package &&
+        offerExample({ id: e.id, name: e.name, pkg: e.package, version: e.version ?? undefined, index: e.index }),
     },
   });
   commands.push(...shot.commands);
@@ -630,11 +632,12 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   onDrop={(e) => {
                     // a Paperboat window gives a dropped file's path; a browser can't say where it lives: type it
                     const f = e.dataTransfer.files[0] as (File & { path?: string }) | undefined;
-                    if (f?.path) {
-                      if (f.type || /\.\w+$/.test(f.name)) openAbs(f.path);
+                    const dropped = f?.path;
+                    if (f && dropped) {
+                      if (f.type || /\.\w+$/.test(f.name)) openAbs(dropped);
                       else
-                        switchTo({ name: baseName(f.path), path: f.path }, () =>
-                          api.workIn({ kind: "folder", path: f.path! }),
+                        switchTo({ name: baseName(dropped), path: dropped }, () =>
+                          api.workIn({ kind: "folder", path: dropped }),
                         );
                     } else setDialog(f && /\.\w+$/.test(f.name) ? "file" : "folder");
                   }}

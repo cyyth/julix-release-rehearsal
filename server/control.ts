@@ -89,6 +89,7 @@ export class Control {
   private sock?: net.Socket;
   private buf = "";
   private next = 1;
+  // biome-ignore lint/suspicious/noExplicitAny: a reply is whatever the op answers; `call<T>` names it for the caller
   private wait = new Map<number, { resolve: (r: any) => void; reject: (e: Error) => void }>();
   private opening?: Promise<void>;
   onEvent: (e: Record<string, unknown>) => void = () => {};
@@ -106,7 +107,7 @@ export class Control {
   }
 
   private async open() {
-    let s: net.Socket;
+    let s: net.Socket | undefined;
     try {
       s = await connect(this.path);
     } catch (e) {
@@ -135,7 +136,7 @@ export class Control {
           last = err;
         }
       }
-      if (!s!)
+      if (!s)
         throw new ControlError(
           say("julix.msg.paperboatd-no-answer", {
             error: String(last),
@@ -158,9 +159,10 @@ export class Control {
 
   private data(d: string) {
     this.buf += d;
-    for (let i; (i = this.buf.indexOf("\n")) >= 0; ) {
+    for (let i = this.buf.indexOf("\n"); i >= 0; i = this.buf.indexOf("\n")) {
       const line = this.buf.slice(0, i);
       this.buf = this.buf.slice(i + 1);
+      // biome-ignore lint/suspicious/noExplicitAny: parsed JSON of paperboat-control/0, read field by field below
       let m: any;
       try {
         m = JSON.parse(line);
@@ -180,13 +182,21 @@ export class Control {
     }
   }
 
+  // biome-ignore lint/suspicious/noExplicitAny: the default for a caller that reads a reply it doesn't name
   async call<T = any>(op: string, args: Record<string, unknown> = {}): Promise<T> {
-    if (!this.sock && op !== "subscribe")
-      await (this.opening ??= this.open().finally(() => (this.opening = undefined)));
+    if (!this.sock && op !== "subscribe") {
+      if (!this.opening)
+        this.opening = this.open().finally(() => {
+          this.opening = undefined;
+        });
+      await this.opening;
+    }
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
+      const sock = this.sock;
+      if (!sock) return reject(new ControlError(say("julix.msg.paperboatd-went-away")));
       this.wait.set(id, { resolve, reject });
-      this.sock!.write(JSON.stringify({ id, op, args }) + "\n");
+      sock.write(`${JSON.stringify({ id, op, args })}\n`);
     });
   }
 

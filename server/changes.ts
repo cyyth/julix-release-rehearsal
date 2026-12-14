@@ -18,6 +18,7 @@ export function usedKinds(env = process.env): string[] {
 type Addon = { kind: string; name: string; version: string };
 
 /** A `packages.changed` that touches a kind Julix uses (paperboat's eventForApp), as the page's news; null otherwise. */
+// biome-ignore lint/suspicious/noExplicitAny: paperboat's event, JSON the function checks field by field
 export function packageNews(e: Record<string, any>, kinds: string[]): PackageNews | null {
   if (e.event !== "packages.changed" || !Array.isArray(e.kinds) || !e.kinds.some((k: string) => kinds.includes(k)))
     return null;

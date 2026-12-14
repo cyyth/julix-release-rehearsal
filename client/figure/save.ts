@@ -42,7 +42,8 @@ export function stagePng(stage: HTMLElement, scale?: number): string | null {
   const out = document.createElement("canvas");
   out.width = Math.round(box.width * k);
   out.height = Math.round(box.height * k);
-  const g = out.getContext("2d")!;
+  const g = out.getContext("2d");
+  if (!g) return null;
   g.fillStyle =
     getComputedStyle(stage.querySelector(".pb-paper-light, .pb-paper-dark, [style*=background]") ?? stage)
       .backgroundColor || "#fff";

@@ -62,6 +62,7 @@ export function useRuns(o: RunsOf) {
   );
   // the run notch: Kernel › Run controls opens or closes it, as Ctrl . does (hover, focus and its key open it too)
   const notch = useRef<NotchHandle>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it, and the listed value is a trigger
   const run = useCallback(
     (kind: "file" | "cell" | "line", code?: string, line = 1, debug = false) => {
       if (kind === "file" && paused && !debug) return command("continue"); // F5 while a debug run waits goes on
@@ -78,6 +79,7 @@ export function useRuns(o: RunsOf) {
     },
     [current, doc, save, show, fail, paused, command, breakpointsByFile, asking, keep],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const setBreakpoints = useCallback(
     (path: string, list: Breakpoint[]) => {
       setBreakpointsByFile((m) => {
@@ -173,6 +175,7 @@ export function useRunKeys(o: {
 }) {
   const { run, paused, debugging, command, setDialog } = o;
   // the run and debug keys (the editor has its own: Ctrl Enter, Shift Enter); every chord with Ctrl is the registry's
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;

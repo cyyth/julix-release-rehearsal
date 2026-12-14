@@ -48,6 +48,7 @@ function LegendCell({ legend }: { legend: SceneLegend }) {
       ) : null}
       <div className="fig-legend-items">
         {legend.entries.map((entry, idx) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: entries are the figure's, fixed in order; two may share a label
           <div className="fig-legend-entry" key={idx}>
             <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden>
               {entry.patch && (
@@ -208,6 +209,7 @@ export function FigureView({
   const [linkedY, setLinkedY] = useState<Record<number, [number, number]>>({});
   const axisStatesRef = useRef<Map<number, { patch: ViewAxisState; modified: boolean }>>(new Map());
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the linked axes are cleared when a reset is asked: resetSeq is the trigger
   useEffect(() => {
     setLinkedX({});
     setLinkedY({});
@@ -318,6 +320,7 @@ function FigureGrid({ grid, id, links }: { grid: SceneGridBlock; id: string; lin
           return (
             <div key={key} className="fig-grid-cell stacked" style={{ ...style, position: "relative" }}>
               {c.blocks.map((b, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a cell's blocks are the figure's, fixed in order (the id is the same)
                 <FigureBlock key={`${key}:${i}`} block={b} id={`${key}:${i}`} links={links} />
               ))}
             </div>

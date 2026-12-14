@@ -17,6 +17,7 @@ function What({ r }: { r: Run }) {
     return (
       <div>
         {r.code.split("\n").map((l, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the lines of a run's code, which never change or reorder
           <div key={i}>
             <span className="pr">{i ? "       " : "julia> "}</span>
             {l}
@@ -45,6 +46,7 @@ const RunLines = memo(function RunLines({
   return (
     <div className="crun">
       <What r={r} />
+      {/* biome-ignore-start lint/suspicious/noArrayIndexKey: a run's outputs only ever grow at the end: an index is the identity */}
       {r.outputs.map((o, i) => {
         if (o.type === "stream")
           return (
@@ -69,6 +71,7 @@ const RunLines = memo(function RunLines({
           </div>
         );
       })}
+      {/* biome-ignore-end lint/suspicious/noArrayIndexKey: outputs */}
       {r.state === "queued" &&
         (waiting ? (
           <div className="d run">
@@ -112,6 +115,7 @@ export function Console({
   const at = useRef(-1);
   const end = useRef<HTMLDivElement>(null),
     field = useRef<HTMLInputElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls to the end when the runs change: runs is the trigger
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [runs]);
@@ -136,7 +140,7 @@ export function Console({
     const pos = field.current?.selectionStart ?? input.length;
     let r: Completions | null;
     try {
-      r = await julia.complete!(input, pos, session);
+      r = (await julia.complete?.(input, pos, session)) ?? null;
     } catch {
       setHint("completions need the session: run something first");
       return;
@@ -166,6 +170,7 @@ export function Console({
       className="cons"
       count={runs.length ? `${runs.length} runs` : "julia"}
     >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a click anywhere in the console focuses its line; the line itself is the keyboard's way in */}
       <div
         className="cbody"
         inert={hidden || undefined}

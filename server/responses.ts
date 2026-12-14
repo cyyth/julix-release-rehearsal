@@ -31,6 +31,7 @@ export function send(res: http.ServerResponse, status: number, body: unknown) {
 }
 
 /** A request's JSON body: an object ({} when empty); too large or not JSON is a refusal. */
+// biome-ignore lint/suspicious/noExplicitAny: a body is JSON the route reads as its own type
 export function json(req: http.IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
     let s = "";

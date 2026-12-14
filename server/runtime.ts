@@ -23,6 +23,7 @@ export class Runtime {
   hello?: Hello;
   private buf = Buffer.alloc(0);
   private next = 1;
+  // biome-ignore lint/suspicious/noExplicitAny: a reply is whatever the op answers; `request<T>` names it for the caller
   private wait = new Map<number, { resolve: (r: any) => void; reject: (e: Error) => void; note?: (n: Note) => void }>();
   private ready!: Promise<Hello>;
   onLog: (n: Note) => void = () => {};
@@ -71,6 +72,7 @@ export class Runtime {
     while (this.buf.length >= 4) {
       const n = this.buf.readUInt32LE(0);
       if (this.buf.length < 4 + n) break;
+      // biome-ignore lint/suspicious/noExplicitAny: parsed JSON of paperboat-runtime/0, read field by field below
       let m: any;
       try {
         m = JSON.parse(this.buf.subarray(4, 4 + n).toString("utf8"));
@@ -99,6 +101,7 @@ export class Runtime {
     }
   }
 
+  // biome-ignore lint/suspicious/noExplicitAny: the default for a caller that reads a reply it doesn't name
   request<T = any>(op: string, args: Record<string, unknown> = {}, note?: (n: Note) => void): Promise<T> {
     const id = this.next++;
     const body = Buffer.from(JSON.stringify({ id, op, args }), "utf8");

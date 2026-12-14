@@ -12,7 +12,7 @@ export const LAYOUT: Record<string, PaneRect> = {
   r: [48, 4, 12, 36],
 };
 export const isHidden = (v: unknown): v is Record<PanelId, boolean> =>
-  !!v && typeof v === "object" && PANELS.every((p) => typeof (v as any)[p.id] === "boolean");
+  !!v && typeof v === "object" && PANELS.every((p) => typeof (v as Record<string, unknown>)[p.id] === "boolean");
 export const FILES_W = 250,
   WORKSPACE_W = 300; // the side cards' widths (hidden, the kit's slim bar, SLIM_WIDTH)
 // The script's minimum width: in a narrower window the side panels fold to their slim bars (the kit's usePanelFit),

@@ -11,7 +11,8 @@ import { axis3CameraFor, axis3ToSceneData, cameraToAzEl, sceneYUpToXYZ, type Sce
 function opaque(color: string, under: string): string {
   const g = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", {
     willReadFrequently: true,
-  })!;
+  });
+  if (!g) return color;
   g.fillStyle = under;
   g.fillRect(0, 0, 1, 1);
   g.fillStyle = color;
@@ -38,6 +39,7 @@ function useAxis3View(
   const angleTextRef = useRef<HTMLSpanElement>(null);
   const lastCamRef = useRef<SceneCameraState>({ eye: homeCam.eye, target: homeCam.target });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the home camera is set again when a reset is asked (the reset keys are the triggers)
   useEffect(() => {
     setProjection(homeCam.projection);
     setGrid(initialGrid);
@@ -175,7 +177,7 @@ function Axis3Foot({
           </span>
         ) : null}
         <span className="fig-ax3-angles" ref={angleRef} hidden={Boolean(picked)} />
-        <span className="pb-plot2d-help-tag" aria-label="3D controls help">
+        <span className="pb-plot2d-help-tag" role="img" aria-label="3D controls help">
           ?
         </span>
       </div>
@@ -218,7 +220,8 @@ export function Axis3Cell({
   const stageRef = useRef<HTMLDivElement>(null);
   const [paper, setPaper] = useState<{ ink: string; grid: string } | null>(null);
   useLayoutEffect(() => {
-    const css = getComputedStyle(stageRef.current!);
+    if (!stageRef.current) return;
+    const css = getComputedStyle(stageRef.current);
     setPaper({
       ink: css.getPropertyValue("--paper-ink").trim(),
       grid: opaque(css.getPropertyValue("--paper-grid").trim(), stageBg),

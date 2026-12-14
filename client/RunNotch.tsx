@@ -15,7 +15,7 @@ import {
   type NotchHandle,
 } from "@paperboatlab/ui";
 import { baseName } from "@paperboatlab/ui/workspace";
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import type { DebugCommand, Paused, Run } from "./api.ts";
 import { HELP } from "./help.ts";
 import { errorLine, errorText, lastRun, peekOf, seconds, stopped, type Session } from "./notchState.ts";
@@ -75,7 +75,7 @@ export function RunNotch(p: RunNotchProps) {
       {p.session === "starting" && <i> · {p.detail ?? "starting"}</i>}
     </NotchChip>
   );
-  let keys;
+  let keys: ReactNode;
   if (p.debugging) {
     const step = (
       label: string,
@@ -181,12 +181,12 @@ export function RunNotch(p: RunNotchProps) {
         {failed ? (
           <NotchError
             className="rn-err"
-            title={errorText(last!)}
+            title={errorText(last)}
             disabled={!line}
-            onClick={() => line && p.onLine(last!.source, line)}
+            onClick={() => line && p.onLine(last.source, line)}
           >
             {line ? `line ${line}: ` : ""}
-            {errorText(last!)}
+            {errorText(last)}
           </NotchError>
         ) : (
           last && (

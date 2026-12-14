@@ -40,6 +40,7 @@ export function useStopped(o: {
   const { open, currentRef, setWorkspaceTab, setHidden } = o;
   const { dispatch } = usePage();
   // the Debug tab shows, and the file it waits in
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   return useCallback(
     (p: Paused | null) => {
       dispatch({ type: "paused", paused: p });

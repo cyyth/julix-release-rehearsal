@@ -174,7 +174,7 @@ export function useWorkspace(o: WorkspaceOf) {
         if (!i) return fail(e);
         offerExample({
           id,
-          name: examples.find((x) => x.id === id)?.name ?? id.split("/").pop()!,
+          name: examples.find((x) => x.id === id)?.name ?? id.split("/").pop() ?? id,
           pkg: i.package,
           version: i.version || undefined,
         });
@@ -204,8 +204,9 @@ export function useWorkspace(o: WorkspaceOf) {
   // the example banner's Copy: into the folder it was opened from, else one picked as Open folder… picks;
   // the CLI opens the copy in a new window
   const copyTo = (to: string) =>
+    example &&
     api
-      .copyExample(example!.id, to)
+      .copyExample(example.id, to)
       .then((r) => show(toast("julix.msg.example-copied", { path: tilde(r.path, home) })), fail);
   const copyExample = () => {
     if (example?.to) copyTo(example.to);
@@ -240,6 +241,7 @@ export function useWorkspace(o: WorkspaceOf) {
   };
   const openRecentRef = useRef(openRecent);
   openRecentRef.current = openRecent;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const recentItems = useMemo(
     () =>
       recentMenu(

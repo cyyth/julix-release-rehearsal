@@ -4,8 +4,8 @@
 
 Run `npm run check` before every commit: Biome's format check and lint, then the type check, in about 2 seconds.
 CI's `check` job runs the same command. `npm run format` rewrites the files to Biome's format, and `npm run lint:fix`
-applies Biome's safe lint fixes. Warnings don't fail the check; errors do. The rules and the reason for each one turned
-down are in `biome.jsonc`.
+applies Biome's safe lint fixes. A warning fails the check like an error does (the code has none: `--error-on-warnings`); the rules and the reason for each one turned
+down or ignored are in `biome.jsonc`.
 
 ## Scripts
 
@@ -18,4 +18,4 @@ down are in `biome.jsonc`.
 | `pack-check.sh <tarball>` | under `sandbox.sh --`: unpacks the tarball alone in a fresh folder, starts its server in a folder and checks the page, the workspace (its version) and the trash answer | after `pack.sh`, in CI and in the release before journeys |
 | `sandbox.sh -- <command>...` | a command against a private podman store, paperboatd (`PAPERBOAT_RUNTIME_DIR`), `PAPERBOAT_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, `TMPDIR` and `HOME` (new hubs' `~/Documents/paperboat`, `XDG_DOCUMENTS_DIR`): the sandbox you are in, else this checkout's own in `~/.cache/pbs/<id>`, with its `XDG_RUNTIME_DIR` in `/run/user/<uid>/pb-sandbox` (paperboat's `scripts/sandbox.sh`, kept the same) | `npm test` runs in it; a test that starts paperboatd refuses to run outside one (`sandbox.sh --check`) |
 | `sandbox-test.sh` | the guard's own test: with nothing set, `--check` refuses and `--` makes a sandbox where nothing is yours | `npm test` (`test/sandbox.test.ts`) |
-| `fetch-handoff.sh <dir>` | the newest paperboat and Simplicial releases, unpacked, for `test/handoff.test.ts` (`PAPERBOATD`, `SIMPLICIAL_STATION`) and `test/example.test.ts` (`PAPERBOATD`, `PAPERBOAT_BIN`) | CI's handoff and example jobs; locally the installed ones are found |
+| `fetch-handoff.sh <dir>` | the paperboat and Simplicial releases the script pins (`PAPERBOAT_VERSION`, `SIMPLICIAL_VERSION`, raised in a pull request that passes CI with them; the environment overrides them), unpacked, for `test/handoff.test.ts` (`PAPERBOATD`, `SIMPLICIAL_STATION`), `test/example.test.ts` (`PAPERBOATD`, `PAPERBOAT_BIN`) and `test/e2e.test.ts` (`PAPERBOATD`); it checks the daemon says the pinned version, in a sandbox | CI's handoff, example and e2e jobs; locally the installed ones are found |

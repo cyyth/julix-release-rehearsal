@@ -79,6 +79,7 @@ export function useDocument(o: DocumentOf) {
     },
     [putDraft],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const load = useCallback(
     (p: string | null) => {
       setTheirs(null);
@@ -105,6 +106,7 @@ export function useDocument(o: DocumentOf) {
   /** The open script changed on disk: read again, and drawn again only when it differs from what the editor shows
    *  (our own save comes back as a change: the editor stays as it is, its undo and cursor too). With unsaved changes
    *  here, a change from elsewhere (another editor, git, a script) asks first: autosave would write over it. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const reread = useCallback(
     (p: string) => {
       api.file(p).then(
@@ -125,6 +127,7 @@ export function useDocument(o: DocumentOf) {
     [putDraft, setTheirs, fromDisk],
   );
   /** `over`: Keep mine, written whatever is on disk; else only over the text it was typed over (the server checks). */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const save = useCallback(
     async (p: string, text: string, over = false) => {
       if (readOnly) {
@@ -201,6 +204,7 @@ export function useDocument(o: DocumentOf) {
 
   // save what is typed after a pause (700 ms after the last key); the file is the record
   const autosave = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it, and the listed value is a trigger
   useEffect(() => {
     if (draft === null || !current || closing || theirs) return; // not while Unsaved, or a change on disk, asks
     const tick = () => {

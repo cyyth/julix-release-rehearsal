@@ -7,8 +7,8 @@
 // Runtimes › julia › Packages (`paperboat package add julia …`).
 import fs from "node:fs";
 import path from "node:path";
-import { Control, type Lease } from "./control.ts";
-import { Folder } from "./folder.ts";
+import type { Control, Lease } from "./control.ts";
+import type { Folder } from "./folder.ts";
 import { paperboat } from "./hubs.ts";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
 
@@ -100,7 +100,7 @@ export function recipe(local = false): string {
 }
 
 /** The Julia code that installs what the folder's Manifest records, then lists and says it finished. */
-export const INSTANTIATE = 'import Pkg; Pkg.activate(ENV["PAPERBOAT_PROJECT"]; io=devnull); Pkg.instantiate(); ' + LIST;
+export const INSTANTIATE = `import Pkg; Pkg.activate(ENV["PAPERBOAT_PROJECT"]; io=devnull); Pkg.instantiate(); ${LIST}`;
 
 export function parse(log: string): { packages: Package[]; done: boolean } {
   const packages: Package[] = [];
@@ -279,7 +279,10 @@ async function exec(
           (await control.call<{ text: string }>("logs", { lease: lease.id, tail: 20 }).catch(() => ({ text: "" })))
             .text,
         );
-        if (line && line !== shown) progress((shown = line));
+        if (line && line !== shown) {
+          shown = line;
+          progress(line);
+        }
       }
     }
     const { text } = await control.call<{ text: string }>("logs", { lease: lease.id, tail: 4000 });

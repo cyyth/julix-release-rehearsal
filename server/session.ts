@@ -6,9 +6,9 @@
 // beside itself (`out/`) works and never lands in it; its figures go to scratch too.
 import fs from "node:fs";
 import path from "node:path";
-import { Control, type Lease } from "./control.ts";
+import type { Control, Lease } from "./control.ts";
 import { Figures, KEEP } from "./figures.ts";
-import { Folder } from "./folder.ts";
+import type { Folder } from "./folder.ts";
 import { julia } from "./julia.ts";
 import { Runtime, RuntimeError } from "./runtime.ts";
 import {
@@ -92,6 +92,7 @@ export function splitAt(code: string): { code: string; line: number; then?: "cle
   lines.forEach((text, i) => {
     const m = /^(clear|clc)\(\s*\)\s*;?\s*(#.*)?$/.exec(text.replace(/\r$/, ""));
     if (!m) return;
+    // biome-ignore lint/suspicious/noThenProperty: `then` is the verb after the part (clear or clc); a part is never awaited
     parts.push({ code: lines.slice(start, i).join("\n"), line: start + 1, then: m[1] as "clear" | "clc" });
     start = i + 1;
   });
@@ -227,7 +228,7 @@ export class JuliaSession {
       if ((e.event === "runtime.exited" || e.event === "runtime.failed") && this.session)
         this.session.then(
           (s) => {
-            if (s.lease.id === e.lease || s.lease.id === (e as any).id) this.drop();
+            if (s.lease.id === e.lease || s.lease.id === e.id) this.drop();
           },
           () => {},
         );
@@ -254,10 +255,11 @@ export class JuliaSession {
       const root = this.folder.root,
         step = (detail: string) => this.emit({ type: "session", state: "starting", detail });
       const needs = !this.folder.readOnly && !hasJulixPlot(root);
-      const packaged =
-        needs &&
-        !process.env.JULIXPLOT &&
-        ((await userHasJulixPlot()) || (step("Installing JulixPlot"), await installJulixPlotPackage()));
+      let packaged = needs && !process.env.JULIXPLOT && (await userHasJulixPlot());
+      if (needs && !process.env.JULIXPLOT && !packaged) {
+        step("Installing JulixPlot");
+        packaged = await installJulixPlotPackage();
+      }
       // whether the depots were taken as holding the Manifest's packages (nothing installed): a warm-up whose
       // JulixPlot doesn't load then instantiates and starts again, once
       let trusted = false;
@@ -389,8 +391,8 @@ export class JuliaSession {
       t0 = Date.now();
       await this.enterFolder(s, run.source);
       run.runtime = {
-        name: s.rt.hello!.runtime.name,
-        version: s.rt.hello!.runtime.version,
+        name: s.rt.hello?.runtime.name ?? "",
+        version: s.rt.hello?.runtime.version ?? "",
         backend: s.lease.backend,
       };
       const result = await this.evalParts(s, run, out, debug);
@@ -468,7 +470,7 @@ export class JuliaSession {
   private evalPart(s: Session, run: Run, out: RunOutput, code: string, debug?: { breakpoints: Breakpoint[] }) {
     return s.rt.request<EvalResult>(
       "eval",
-      { code, cell: s.cell!, ...(debug ? { debug: true, breakpoints: debug.breakpoints } : {}) },
+      { code, cell: s.cell, ...(debug ? { debug: true, breakpoints: debug.breakpoints } : {}) },
       (note) => {
         if (note.type === "debug") {
           this.paused =
@@ -580,7 +582,9 @@ export class JuliaSession {
   /** The variable editor's change: the same name, the new numbers, its element type kept (Int stays Int). */
   async setValues(name: string, value: number | number[] | number[][]): Promise<void> {
     if (!this.known(name)) throw new Error(`${name} isn't a variable of the session`);
-    const ints = /^(Int|Vector\{Int|Matrix\{Int|Array\{Int)/.test(this.variables.find((v) => v.name === name)!.type);
+    const ints = /^(Int|Vector\{Int|Matrix\{Int|Array\{Int)/.test(
+      this.variables.find((v) => v.name === name)?.type ?? "",
+    );
     const lit = (x: number) => {
       // biome-ignore lint/suspicious/noSelfCompare: x !== x is the NaN test
       if (!Number.isFinite(x)) return x !== x ? "NaN" : x > 0 ? "Inf" : "-Inf";
@@ -619,7 +623,8 @@ export class JuliaSession {
   /** A figure the session keeps, drawn by JulixPlot as `format` (base64 on stdout), queued after what runs. */
   private drawKept(seq: number, id: string, format: "svg" | "png"): Promise<string> {
     const draw = this.queue.then(async () => {
-      const s = await this.session!;
+      const s = await this.session;
+      if (!s) throw new Error("the session is gone");
       let out = "";
       await s.rt.request(
         "eval",
@@ -667,7 +672,7 @@ export class JuliaSession {
       mine.map(async (l) => ({
         ...l,
         stats: await this.control.call("stats", { lease: l.id }).then(
-          (r: any) => r.stats,
+          (r: { stats: unknown }) => r.stats,
           () => null,
         ),
         running: this.running

@@ -24,7 +24,7 @@
     "format:check": "biome format",
     "lint": "biome lint",
     "lint:fix": "biome lint --write",
-    "check": "biome ci && tsc --noEmit",
+    "check": "biome ci --error-on-warnings && tsc --noEmit",
     "test": "scripts/sandbox.sh -- nice -n 15 node --test --test-concurrency=2 test/*.test.ts",
     "docs:export": "node scripts/docs-export.ts"
   },

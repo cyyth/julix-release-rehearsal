@@ -73,12 +73,17 @@ test("k = 2.5 in Julix shows in Simplicial's live variables, a flow using k runs
   const st = spawn(station!, ["--port", String(port)], { cwd: tmp, stdio: "ignore" });
   const listen = (s: ReturnType<typeof serve>["server"]) =>
     new Promise<number>((r) => s.on("listening", () => r((s.address() as AddressInfo).port)));
-  const julix = serve(tmp, { port: 0, share: new Share(() => [url]) });
-  const listening = listen(julix.server);
+  let julix: ReturnType<typeof serve> | undefined;
   let start: ReturnType<typeof serve> | undefined;
   try {
-    const jport = await listening;
+    // The station first: Julix looks for it as it starts and again every 5 s (share.ts SCAN_MS), and a Julix that
+    // starts before the station listens has to wait for that second look, which a loaded machine (the whole suite at
+    // once) made longer than the test waited (QA julix 0.4.2, F5). Started after it, Julix finds it at once.
     const { ws, heard } = await page(url);
+    const sharing = new Share(() => [url]);
+    julix = serve(tmp, { port: 0, share: sharing });
+    const jport = await listen(julix.server);
+    await until("Julix to reach the station", () => sharing.count || undefined, 60_000);
 
     const api = `http://127.0.0.1:${jport}/api`;
     await fetch(`${api}/workspace`); // answers once the folder is open
@@ -99,13 +104,13 @@ test("k = 2.5 in Julix shows in Simplicial's live variables, a flow using k runs
       assert.notEqual(r.state, "failed", JSON.stringify(r.outputs));
       state = r.state;
     }
-    assert.equal(await until("k from Julix", () => valueOf(heard, "k"), 15_000), 2.5);
+    assert.equal(await until("k from Julix", () => valueOf(heard, "k"), 60_000), 2.5);
     assert.equal(valueOf(heard, "A"), "1.0 2.0; 3.0 4.0");
 
     // another Julix window opens now (a Start page: nothing to share) and finds the station: k stays
     const share = new Share(() => [url]);
     start = serve(null, { port: 0, share });
-    await until("the other window to connect", () => share.count || undefined, 10_000);
+    await until("the other window to connect", () => share.count || undefined, 60_000);
     await sleep(5000); // the station answers a new socket's messages after its handshake (a second or two)
     assert.equal(valueOf(heard, "k"), 2.5);
     assert.equal(
@@ -146,10 +151,10 @@ test("k = 2.5 in Julix shows in Simplicial's live variables, a flow using k runs
 
     // Julix quits: the station drops what it sent
     julix.server.close();
-    await until("k to go", () => (remote(heard) && valueOf(heard, "k") === undefined ? true : undefined), 10_000);
+    await until("k to go", () => (remote(heard) && valueOf(heard, "k") === undefined ? true : undefined), 30_000);
     ws.close();
   } finally {
-    julix.server.close();
+    julix?.server.close();
     start?.server.close();
     st.kill();
   }

@@ -9,6 +9,7 @@ import path from "node:path";
 import type { Made, MakeFile } from "../shared/types.ts";
 
 /** The CLI, `--json` added (hubs.ts `paperboat`): its answer, or a throw in its words. */
+// biome-ignore lint/suspicious/noExplicitAny: the CLI's JSON, which each caller reads as its own type
 export type Run = (args: string[]) => Promise<any>;
 export type Kind = { kind: string; by: string; label: string; make?: string[] };
 
@@ -72,7 +73,8 @@ export async function make(
   run: Run,
   o: { name: string; files: string[]; licence: string; hub?: { root: string; name: string }; folder?: string },
 ): Promise<Made> {
-  const where = o.hub ? ["--hub", o.hub.root] : ["--to", o.folder!];
+  const where = o.hub ? ["--hub", o.hub.root] : o.folder ? ["--to", o.folder] : null;
+  if (!where) throw new Error("a package goes into a hub or a folder");
   const done: { folder: string; version?: string } = await run([
     "package",
     "make",

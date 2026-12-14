@@ -13,23 +13,38 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
-      // Warn, not error: the code broke these when Biome came in (paperboat#475). Each is a baseline to fix, then
-      // return to error. The warnings `recommended` already gives (noNonNullAssertion, noExplicitAny, ...) stay as they are.
-      "correctness": { "useExhaustiveDependencies": "warn" },
-      "suspicious": {
-        "noArrayIndexKey": "warn",
-        "noAssignInExpressions": "warn",
-        "noThenProperty": "warn",
-        "noImplicitAnyLet": "warn",
-        "useIterableCallbackReturn": "warn"
-      },
-      "a11y": {
-        // `role` on <About> is the kit's tagline prop, not ARIA: check DOM elements only
-        "useValidAriaRole": { "level": "error", "options": { "ignoreNonDom": true } },
-        "noStaticElementInteractions": "warn",
-        "useKeyWithClickEvents": "warn",
-        "useAriaPropsSupportedByRole": "warn"
-      }
+      // Every baseline the code broke when Biome came in (paperboat#475) is fixed, so the recommended rules are errors.
+      // An exception is a `biome-ignore` with its reason (the hooks' lists name what rebuilds them, and leave out the
+      // stable setters and refs they read), or an override below.
+      // `role` on <About> is the kit's tagline prop, not ARIA: check DOM elements only
+      "a11y": { "useValidAriaRole": { "level": "error", "options": { "ignoreNonDom": true } } }
     }
-  }
+  },
+  "overrides": [
+    {
+      // a test asserts what it has just made (a locator's element, a parsed answer): a null there fails the test with a
+      // TypeError, which is the failure wanted; the globals it sets on a page (window.opened) and the answers of routes
+      // are untyped on purpose; Playwright's innerText() is the rendered text with its line breaks (what a user
+      // reads), not textContent; and a clear/clc part's `then` is the verb after it, not a thenable
+      "includes": ["test/**"],
+      "linter": {
+        "rules": {
+          "style": { "noNonNullAssertion": "off" },
+          "suspicious": { "noExplicitAny": "off", "noThenProperty": "off" },
+          "performance": { "useDomNodeTextContent": "off" }
+        }
+      }
+    },
+    {
+      // the build script's esbuild answers: an entry point it has just asked for
+      "includes": ["scripts/**"],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
+    },
+    {
+      // app.css groups its rules by component: `.frow small` after `.frow .fth img` never meets the same element, which
+      // is what the rule can't tell; moving rules to quiet it would change the cascade for nothing
+      "includes": ["**/*.css"],
+      "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
+    }
+  ]
 }

@@ -39,8 +39,8 @@ jobs:
       - run: pip install sphinx shibuya
       - run: python3 site/docs/site/build.py docs "$RUNNER_TEMP/docs" --name apps/julix --title Julix --version next --unreleased -
 
-  # julix#44 end to end: a real Julia session (the newest paperboat's paperboatd, podman) and a real Simplicial station
-  # (its newest release), in a sandbox. npm test skips it here (no paperboatd): this job fails if it skips.
+  # julix#44 end to end: a real Julia session (the pinned paperboat's paperboatd, podman) and a real Simplicial station
+  # (the pinned release), in a sandbox. npm test skips it here (no paperboatd): this job fails if it skips.
   handoff:
     runs-on: ubuntu-24.04
     timeout-minutes: 15 # 2 to 7
@@ -60,7 +60,7 @@ jobs:
           PAPERBOATD: ${{ runner.temp }}/deps/pb/usr/bin/paperboatd
           SIMPLICIAL_STATION: ${{ runner.temp }}/deps/simplicial/bin/paperboat-scratchpad
 
-  # the JulixPlot example plots, opened read-only as a user opens it (the example the newest paperboat's CLI lists, its
+  # the JulixPlot example plots, opened read-only as a user opens it (the example the pinned paperboat's CLI lists, its
   # JulixPlot installed and precompiled in a real Julia session): an example's figures failed and nothing told us
   example:
     runs-on: ubuntu-24.04
@@ -81,6 +81,29 @@ jobs:
           PAPERBOATD: ${{ runner.temp }}/deps/pb/usr/bin/paperboatd
           PAPERBOAT_BIN: ${{ runner.temp }}/deps/pb/usr/bin/paperboat
           GH_TOKEN: ${{ github.token }} # the CLI fetches the examples from GitHub
+
+  # test/e2e.test.ts, which npm test skips here (no paperboatd): a real Julia session per test in a lease, a script's
+  # output, figures, variables and errors at their line, an example run read-only, a fresh deps volume, figures saved
+  # as SVG and PNG, an eager session. It once went stale for a release and nothing said so (QA julix 0.4.1). This job
+  # fails if it skips. The paperboat release is the one scripts/fetch-handoff.sh pins.
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40 # the first test pulls the Julia image and installs JulixPlot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm2cpio cpio podman
+      - run: npm ci
+      - run: scripts/fetch-handoff.sh "$RUNNER_TEMP/deps"
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          set -o pipefail  # bash -e alone would pass a failing test through tee
+          scripts/sandbox.sh -- node --test test/e2e.test.ts | tee "$RUNNER_TEMP/e2e.log"
+          if grep -q '# SKIP' "$RUNNER_TEMP/e2e.log"; then echo "e2e.test.ts skipped" >&2; exit 1; fi
+        env:
+          PAPERBOATD: ${{ runner.temp }}/deps/pb/usr/bin/paperboatd
+          PAPERBOAT_BIN: ${{ runner.temp }}/deps/pb/usr/bin/paperboat
 
   # the release tarball, packed as a tag packs it and started from it alone (no checkout or node_modules above it): a
   # server import the tarball doesn't ship fails a pull request, not a tag (Malachite v0.2.0 didn't start: malachite#257)
