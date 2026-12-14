@@ -208,6 +208,16 @@ export function serve(
       })
     : Promise.resolve(null);
 
+  /** Back to the folder this server was started on when the workspace has moved and `open` is a path in it (not a
+   *  whole path: the page opens that one where it is). A folder that is gone leaves the workspace as it is. */
+  const backToStart = async (open: string | null) => {
+    await ready;
+    if (!dir || !open || /^(\/|~)/.test(open) || path.isAbsolute(open)) return;
+    const start = absolute(dir);
+    if (!fs.existsSync(start) || (folder && real(start) === folder.root)) return;
+    await openFolder(start).catch((e) => console.error(`julix: ${(e as Error).message}`));
+  };
+
   const hosts = () => {
     const p = (server.address() as AddressInfo | null)?.port;
     return [`127.0.0.1:${p}`, `localhost:${p}`];
@@ -222,6 +232,11 @@ export function serve(
         return send(res, 403, refusal(say("julix.msg.bad-request", { why: "wrong origin" })));
       // a web page in the folder, for the user's browser (the kit's Open in browser): sandboxed, its files beside it
       if (url.pathname.startsWith(PAGE_ROUTE)) return servePage(req, res, folder?.root, url.pathname);
+      // the page opened on a file of the folder this server was started on: `paperboat app open julix <folder>`'s url
+      // with ?open=<a path in it> (Malachite's Open in Julix). paperboat gives this server for that folder however
+      // long ago it moved elsewhere, so it goes back there first; else the file would open in another folder, outside
+      // its hub. The page drops ?open= from its address when it moves, so only another app's hand-off brings it.
+      if (url.pathname === "/" && dir) await backToStart(url.searchParams.get("open"));
       if (!url.pathname.startsWith("/api/") && url.pathname !== "/events") return file(req, res, url.pathname);
       if (url.pathname === "/events") {
         res.writeHead(200, {
