@@ -13,7 +13,7 @@ import { Examples, scratchFor } from "./examples.ts";
 import { Folder, FolderError, watchTree } from "./folder.ts";
 import { say } from "../shared/messages.ts";
 import { PAGE_ROUTE, serverHello, servePage } from "@paperboatlab/ui/app-server";
-import { examples, hubs } from "./hubs.ts";
+import { examples, hubAbove, hubAt, hubs } from "./hubs.ts";
 import { remember, settings, watchSettings } from "./store.ts";
 import { PackageError } from "./packages.ts";
 import { JuliaSession } from "./session.ts";
@@ -163,25 +163,32 @@ export function serve(
   };
   /** The known hub whose folder holds `p` (or is it). */
   const hubOf = async (p: string) => (await userHubs()).find((h) => !h.missing && within(real(h.path), p));
-  /** A folder: a hub when it is one's folder, else a plain folder. Only a folder that can be a hub's (it holds
-   *  `.malachite/`, or an old hub's `hub.toml`) waits for the hub list: the CLI takes seconds to answer. */
+  /** A folder: a hub when it is one's folder, else a plain folder. A hub is known by its own `.malachite/hub.toml`
+   *  (hubAt), so a hub list that is slow or fails never opens it as a plain folder; only an old hub (its `hub.toml`
+   *  at the top) waits for the list: the CLI takes seconds to answer. An example's is no hub of the user's. */
   const openFolder = async (p: string) => {
     const abs = real(absolute(p));
     if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory())
       throw new FolderError(say("julix.msg.no-folder", { path: p }), 404);
     await known.ready; // whether it is an example's (read-only) is known before it opens
-    const hubLike = fs.existsSync(path.join(abs, ".malachite")) || fs.existsSync(path.join(abs, "hub.toml"));
-    const h = hubLike ? (await userHubs()).find((x) => !x.missing && real(x.path) === abs) : undefined;
+    const own = known.locked(abs) ? undefined : hubAt(abs);
+    const h =
+      own ??
+      (fs.existsSync(path.join(abs, "hub.toml"))
+        ? (await userHubs()).find((x) => !x.missing && real(x.path) === abs)
+        : undefined);
     return workIn(abs, h);
   };
   /** A file from anywhere: inside the workspace it just opens; from outside, the workspace switches to its
-   *  hub (when a known hub holds it) or its folder. Returns its path in the workspace. */
+   *  hub (the nearest folder holding it that is a hub by its own hub.toml, else a known hub holding it) or its
+   *  folder. Returns its path in the workspace. */
   const openFile = async (p: string) => {
     const abs = real(absolute(p));
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile())
       throw new FolderError(say("julix.msg.no-file", { path: p }), 404);
     if (!folder || !within(folder.root, abs)) {
-      const h = await hubOf(abs);
+      await known.ready;
+      const h = hubAbove(abs, (d) => known.locked(d)) ?? (await hubOf(abs));
       workIn(h ? h.path : path.dirname(abs), h);
     }
     if (!known.locked(abs)) remember({ kind: "file", path: abs, hub: ws?.hub });
