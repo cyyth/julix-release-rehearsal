@@ -23,11 +23,12 @@ export const boardRoutes: Routes<FolderCtx> = {
   "GET /api/boards": async ({ boards }): Promise<BoardList> => boards.list(),
   // { board }: the Board kept in this file; a new file when there is none
   // { board, rev }: rev is the revision the change was made on (null: a new Board); a 409 with { conflict, board, rev }
-  // when the Board is at another one now. Without rev the Board is taken as it is sent.
+  // when the Board is at another one now, or was removed (rev null too, unless `fresh`: the page makes a new Board).
+  // Without rev the Board is taken as it is sent.
   "PUT /api/boards/:file": async ({ boards, params, body }): Promise<BoardFile | Reply> => {
     const rev = body.rev === null || typeof body.rev === "string" ? body.rev : undefined;
     try {
-      return boards.put(params.file, body.board, rev);
+      return boards.put(params.file, body.board, rev, body.fresh === true);
     } catch (e) {
       if (!(e instanceof BoardChanged)) throw e;
       const now: BoardConflict = { conflict: true, board: e.board, rev: e.board ? revOf(e.board) : null };

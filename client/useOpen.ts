@@ -5,12 +5,8 @@ import { useCallback, useRef } from "react";
 import type { Paused } from "./api.ts";
 import type { PanelId } from "./commands.ts";
 import { usePage } from "./state/page.tsx";
-import type { How } from "./state/tabs.ts";
+import { type How, isResults } from "./state/tabs.ts";
 import type { WorkspaceTab } from "./WorkspacePanel.tsx";
-
-/** `previewTabs`: Settings › Editor › Preview tabs (off: every open is kept). */
-/** A results file: never opened as text (julix#222 will open it). */
-export const isResults = (p: string) => /\.pbr$/i.test(p);
 
 /** `previewTabs`: Settings › Editor › Preview tabs (off: every open is kept). `onResults`: a results file opened (a
  *  .pbr isn't text: it never opens in the editor). */

@@ -21,6 +21,7 @@ const {
   freshName,
   kitCards,
   lastUsed,
+  layoutChange,
   layoutOf,
   pinFits,
   plotOf,
@@ -35,9 +36,13 @@ const {
   withSplit,
   withUnsplit,
 } = await bundled<typeof Model>("client/board/model.ts");
-const { arrange, moveInstrument, resizeInstrument, spanInstrument } = await bundled<typeof Kit>(
-  "node_modules/@paperboatlab/ui/src/board/layout.ts",
-);
+const {
+  arrange,
+  moveInstrument,
+  resizeInstrument,
+  spanInstrument,
+  withoutCard: layoutWithout,
+} = await bundled<typeof Kit>("node_modules/@paperboatlab/ui/src/board/layout.ts");
 
 const v = (id: string, more: Partial<BoardCard> = {}): BoardCard => ({
   id,
@@ -133,6 +138,34 @@ test("an arrangement written into the cards: what the kit shows, every card plac
   });
   fits(tabbed);
   assert.deepEqual(tabbed.cards.find((c) => c.id === "a")?.at, [0, 0]);
+});
+
+test("a size or a move is that card's change alone: two pages arranging different cards both hold", () => {
+  const base = withLayout(BOARD, moveInstrument(arranged(BOARD), "c", 5, 0));
+  const sizes = (b: Board) => Object.fromEntries(b.cards.map((c) => [c.id, c.size]));
+  // on the Board it was made on, the change is what the kit showed
+  const toXL = layoutChange(base, resizeInstrument(arranged(base), "a", "xlarge"));
+  assert.deepEqual(toXL(base), withLayout(base, resizeInstrument(arranged(base), "a", "xlarge")));
+  const fromAuto = moveInstrument(arranged(BOARD), "c", 5, 0);
+  assert.deepEqual(layoutChange(BOARD, fromAuto)(BOARD), withLayout(BOARD, fromAuto), "from the automatic order too");
+  // page A sizes a, page B sizes b, each on the same Board: made again on the other's, both sizes are kept
+  const toS = layoutChange(base, resizeInstrument(arranged(base), "b", "compact"));
+  for (const both of [toS(toXL(base)), toXL(toS(base))]) {
+    assert.deepEqual(sizes(both), { ...sizes(base), a: "XL", b: "S" });
+    fits(both);
+  }
+  // a move on one page and a size on the other: both kept
+  const moved = layoutChange(base, moveInstrument(arranged(base), "c", 0, 5));
+  const after = moved(toXL(base));
+  assert.equal(after.cards.find((c) => c.id === "a")?.size, "XL");
+  assert.deepEqual(after.cards.find((c) => c.id === "c")?.at, [0, 5]);
+  fits(after);
+  // a card another page removed meanwhile isn't brought back; a layout that only lost a removed card changes nothing
+  const gone = withoutCard(base, "c");
+  assert.equal(moved(gone), gone);
+  assert.equal(layoutChange(base, layoutWithout(layoutOf(base), "c"))(gone), gone);
+  // Reset layout: every card in the automatic order, whatever the Board is now
+  assert.ok(layoutChange(base, undefined)(toXL(base)).cards.every((c) => !c.at));
 });
 
 test("a card removed and put back by Undo, where it was", () => {

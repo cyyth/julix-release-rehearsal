@@ -193,9 +193,14 @@ export const api = {
   /** The folder's Boards (.julix/boards/), and the files there that aren't Boards. */
   boards: () => call<BoardList>("GET", "/api/boards"),
   /** A Board kept in its file (a new file when there is none); the server writes a burst of these once. `rev`: the
-   *  revision the change was made on (null: a new Board); refused with `conflict` (the Board now) when it moved on. */
-  putBoard: (file: string, board: Board, rev?: string | null) =>
-    call<BoardFile>("PUT", `/api/boards/${q(file)}`, { board, ...(rev !== undefined ? { rev } : {}) }),
+   *  revision the change was made on (null: a new Board); refused with `conflict` (the Board now) when it moved on, or
+   *  was removed. `fresh`: a Board made here as a new one, kept even where one was removed. */
+  putBoard: (file: string, board: Board, rev?: string | null, fresh = false) =>
+    call<BoardFile>("PUT", `/api/boards/${q(file)}`, {
+      board,
+      ...(rev !== undefined ? { rev } : {}),
+      ...(fresh ? { fresh } : {}),
+    }),
   /** A Board renamed, its file with it: the file it is in now. */
   renameBoard: (file: string, name: string) => call<BoardFile>("POST", `/api/boards/${q(file)}/rename`, { name }),
   removeBoard: (file: string) => call("DELETE", `/api/boards/${q(file)}`),

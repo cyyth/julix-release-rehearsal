@@ -552,6 +552,30 @@ test("two pages: a change names the revision it was made on; one made on an olde
   assert.throws(() => boards.put("h", { name: "H", cards: [] }, before), BoardChanged);
 });
 
+test("a Board removed stays removed: a change made on it, or as made on no Board, is refused unless the page makes a new one", (t) => {
+  const { boards } = setup(t);
+  const made = boards.put("b", { name: "B", cards: [{ id: "w", kind: "variable", name: "ω" }] }, null);
+  boards.flush();
+  boards.remove("b");
+  const gone = (e: unknown) => e instanceof BoardChanged && e.status === 409 && e.board === null;
+  // a page that missed the removal: its change on the Board it read, and that change sent again as a new Board
+  assert.throws(() => boards.put("b", { name: "B", cards: [] }, made.rev), gone);
+  assert.throws(() => boards.put("b", { name: "B", cards: [] }, null), gone);
+  boards.flush();
+  assert.equal(fs.existsSync(path.join(boards.dir, "b.toml")), false, "nothing written: the removal holds");
+  // a Board made here as a new one (New board, Open in Board, Undo of the removal) is kept, and a change on it after
+  const back = boards.put("b", { name: "B", cards: [] }, null, true);
+  assert.equal(boards.put("b", { name: "B2", cards: [] }, back.rev).board.name, "B2");
+  // a Board never there: made on no Board, it is new
+  assert.equal(boards.put("n", { name: "N", cards: [] }, null).board.name, "N");
+  // renamed away: the old file is gone as a removed one is, the new one takes changes
+  boards.flush();
+  const r = boards.rename("n", "Other");
+  assert.equal(r.file, "other");
+  assert.throws(() => boards.put("n", { name: "N", cards: [] }, null), gone);
+  assert.equal(boards.put("other", { name: "Other", cards: [] }, r.rev).board.name, "Other");
+});
+
 test("a write that fails is said, kept as the Board the server holds, tried again, and said again once written", async (t) => {
   const tmp = tempDir("julix-boards-");
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

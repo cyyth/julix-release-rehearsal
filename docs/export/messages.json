@@ -812,6 +812,17 @@
       "fix": "Nothing to do."
     },
     {
+      "id": "julix.msg.board-gone",
+      "level": "warning",
+      "from": "page",
+      "title": "{board} was removed, so this change isn't kept",
+      "params": {
+        "board": "the Board's name"
+      },
+      "meaning": "Another page on the same folder removed the Board (or renamed it, or its file was deleted) before this page's change reached it. Julix doesn't write the Board again, so the removal holds; the page takes it off too.",
+      "fix": "Undo the removal where it was made, if it shouldn't have gone, then make the change again."
+    },
+    {
       "id": "julix.msg.board-write-failed",
       "level": "error",
       "from": "server",

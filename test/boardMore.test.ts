@@ -11,7 +11,17 @@ import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { Examples, scratchFor } from "../server/examples.ts";
 import { type App, skip, startApp } from "./browser.ts";
-import { boardKey, boardOnDisk, cardOn, GLIDE, onDisk, seedBoard, variable, variablesSay } from "./boardPage.ts";
+import {
+  boardKey,
+  boardOnDisk,
+  cardOn,
+  GLIDE,
+  onBoard,
+  onDisk,
+  seedBoard,
+  variable,
+  variablesSay,
+} from "./boardPage.ts";
 import { bundled } from "./bundle.ts";
 import { hearServer } from "./figurePage.ts";
 import { tempDir } from "./helpers.ts";
@@ -174,6 +184,16 @@ test(
       await page.waitForTimeout(GLIDE);
       await page.getByText("saved.pbr opened as Compare damping (2)").waitFor();
       const made = await onDisk(ws, "compare-damping-2", (b) => b.cards.length === 3, "a Board of its own");
+      // opened in the Board again: the Board it made shows, no second copy
+      await boardKey(page).click();
+      await page.waitForTimeout(GLIDE);
+      await page.getByRole("treeitem", { name: /saved\.pbr/ }).click();
+      await saved.last().getByRole("button", { name: "Open in Board" }).click();
+      await page.waitForTimeout(GLIDE);
+      await page.getByText("saved.pbr opened as Compare damping (2)").last().waitFor();
+      await page.waitForTimeout(500);
+      assert.equal(fs.existsSync(path.join(ws, ".julix/boards/compare-damping-3.toml")), false, "no second copy");
+      assert.equal(await onBoard(page), true);
       assert.deepEqual(
         made.cards.map((c) => [c.id, c.name, c.size]),
         BOARD.cards.map((c) => [c.id, c.name, c.size]),
@@ -273,24 +293,29 @@ for (const scheme of ["light", "dark"] as const)
 
             // every key of the Board (its tabs, Arrange, its ⋯, the cards' keys shown on hover or focus, the slim bars)
             await cardOn(page, "c").hover();
-            const small = await page.evaluate(() =>
-              [
-                ...document.querySelectorAll<HTMLElement>(
-                  ".board-layer-board button, .board-layer-board [role='tab'], .board-layer-board [role='button']",
-                ),
-              ]
-                .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden")
-                .map((e) => {
-                  const r = e.getBoundingClientRect();
-                  return {
-                    label: e.getAttribute("aria-label") ?? e.textContent?.trim() ?? "",
-                    w: r.width,
-                    h: r.height,
-                  };
-                })
-                .filter((k) => k.w < 31.5 || k.h < 31.5),
-            );
-            assert.deepEqual(small, [], `${width} px: keys under 32 px`);
+            const small = () =>
+              page.evaluate(() =>
+                [
+                  ...document.querySelectorAll<HTMLElement>(
+                    ".board-layer-board button, .board-layer-board [role='tab'], .board-layer-board [role='button'], .board-layer-board [role='radio']",
+                  ),
+                ]
+                  .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden")
+                  .map((e) => {
+                    const r = e.getBoundingClientRect();
+                    return {
+                      label: e.getAttribute("aria-label") ?? e.textContent?.trim() ?? "",
+                      w: r.width,
+                      h: r.height,
+                    };
+                  })
+                  .filter((k) => k.w < 31.5 || k.h < 31.5),
+              );
+            assert.deepEqual(await small(), [], `${width} px: keys under 32 px`);
+            // in Arrange too: each card's size (S, M, L, XL) and its ×
+            await page.locator(".board-layer-board .board-head").getByRole("button", { name: "Arrange" }).click();
+            await cardOn(page, "c").hover();
+            assert.deepEqual(await small(), [], `${width} px, Arrange: keys under 32 px`);
             await page.context().close();
           }
         },

@@ -84,6 +84,40 @@ export function withLayout(b: Board, next: BoardLayout | undefined): Board {
   };
 }
 
+/** One card's place as the kit names it: its size, its cell and its own span. */
+type Place = { block: string; size?: KitSize; at?: [number, number]; span?: [number, number] };
+const placeKey = (p: Place | undefined) => JSON.stringify([p?.size, p?.at, p?.span]);
+
+/** Every card of the Board where it shows (each with its cell, the automatic order's too). */
+const placesOf = (b: Board): Place[] => recorded(arrange(kitCards(b), layoutOf(b), b.columns)).instruments ?? [];
+
+/** The Board with one card at `place` (its size, cell, span), the others where they show, making room for it as the
+ *  kit's own move does. A Board without that card is left as it is. */
+export function withPlace(b: Board, place: Place): Board {
+  if (!b.cards.some((c) => c.id === place.block)) return b;
+  const rest = placesOf(b).filter((i) => i.block !== place.block);
+  return withLayout(b, { columns: b.columns, instruments: [place, ...rest] });
+}
+
+/** What an arrangement the kit hands back changes, as a change of a Board: only the card it moved or resized (the
+ *  kit lists it first), made on whatever the Board is when it is kept, so a change another page made to another card
+ *  meanwhile stays. Nothing when that card is where it was (the layout only lost a card that was removed); every card
+ *  back in the automatic order on Reset layout (`undefined`). `b`: the Board the arrangement was made on. */
+export function layoutChange(b: Board, next: BoardLayout | undefined): (b: Board) => Board {
+  if (!next) return (x) => withLayout(x, undefined);
+  const lead = next.instruments?.[0];
+  if (!lead) return (x) => x;
+  const was = placesOf(b).find((i) => i.block === lead.block);
+  const place: Place = {
+    block: lead.block,
+    ...(lead.size ? { size: lead.size } : {}),
+    ...(lead.at ? { at: lead.at } : {}),
+    ...(lead.span ? { span: lead.span } : {}),
+  };
+  if (!was || placeKey(was) === placeKey(place)) return (x) => x;
+  return (x) => withPlace(x, place);
+}
+
 /** The Board without a card. */
 export const withoutCard = (b: Board, id: string): Board => ({ ...b, cards: b.cards.filter((c) => c.id !== id) });
 

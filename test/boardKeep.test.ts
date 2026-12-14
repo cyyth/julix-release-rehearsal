@@ -210,6 +210,9 @@ test(
       const failed = page.locator(".toast", { hasText: "Compare damping isn't saved" });
       await failed.waitFor();
       assert.match(await failed.innerText(), /tries again/);
+      // the note leaves after a while; the Board says it isn't saved for as long as that lasts
+      const unsaved = page.locator(".board-layer-board .board-unsaved");
+      assert.match(await unsaved.innerText(), /Compare damping isn't saved: .* tries again until it is written/);
       assert.equal(await cardOn(page, "energy").count(), 0, "the page keeps the change");
       assert.deepEqual(names(ws, "compare-damping"), ["ω", "θ", "energy"], "not written yet");
       // a change meanwhile is kept too
@@ -218,6 +221,7 @@ test(
       fs.rmSync(blocker, { recursive: true });
       await until(() => names(ws, "compare-damping").join() === "θ", "written once it can be, with every change");
       await page.locator(".toast", { hasText: "Compare damping is saved" }).waitFor();
+      await unsaved.waitFor({ state: "detached" });
       assert.deepEqual(await page.locator(".board-layer-board .board-cell figcaption b").allInnerTexts(), ["θ"]);
     }),
 );
@@ -300,4 +304,171 @@ test(
         assert.equal(await page.locator(".drop-note").count(), 1, "one note: the newest replaces the one before");
       },
     ),
+);
+
+/** The page stops hearing that Boards' files changed (as one whose event stream missed it): it shows the Boards as it
+ *  read them last. */
+const deafToBoards = (page: Page) =>
+  page.evaluate(() => {
+    for (const s of (window as unknown as { __streams: EventSource[] }).__streams) {
+      const heard = s.onmessage;
+      s.onmessage = function (this: EventSource, m: MessageEvent) {
+        if (JSON.parse(m.data)?.type === "boards") return;
+        heard?.call(this, m);
+      };
+    }
+  });
+/** A card's size key in Arrange: S, M, L or XL. */
+const sizeKey = (page: Page, card: string, size: string) =>
+  page
+    .locator(".board-layer-board")
+    .getByRole("radiogroup", { name: `Size of ${card}` })
+    .getByRole("radio", { name: size, exact: true });
+const sizes = (ws: string) => {
+  try {
+    return Object.fromEntries(boardOnDisk(ws, "compare-damping").cards.map((c) => [c.name, c.size]));
+  } catch {
+    return {}; // being written
+  }
+};
+
+test(
+  "F4 (QA N3): two pages sizing different cards keep both sizes, also when one hasn't heard of the other's",
+  { skip, timeout: 180_000 },
+  () =>
+    withApp("sizes", damping, async (app, ws) => {
+      const a = await pageOn(app);
+      const b = await pageOn(app);
+      for (const p of [a, b]) {
+        await toBoard(p);
+        await cardOn(p, "θ").waitFor();
+        await p.locator(".board-layer-board .board-head").getByRole("button", { name: "Arrange" }).click();
+      }
+      await Promise.all([sizeKey(a, "ω", "L").click(), sizeKey(b, "θ", "XL").click()]);
+      await until(() => sizes(ws).ω === "L" && sizes(ws).θ === "XL", "both sizes kept");
+      // B misses A's next change, then sizes another card on the Board as it read it: A's change stays
+      await deafToBoards(b);
+      await sizeKey(a, "energy", "M").click();
+      await until(() => sizes(ws).energy === "M", "A's size written");
+      await sizeKey(b, "ω", "XL").click();
+      await until(() => sizes(ws).ω === "XL", "B's size written");
+      await new Promise((r) => setTimeout(r, 600));
+      assert.deepEqual(sizes(ws), { ω: "XL", θ: "XL", energy: "M" }, "every size kept");
+    }),
+);
+
+test(
+  "F4 (QA N4): a page that missed a Board's removal says so and writes nothing; the removal's Undo brings it back",
+  { skip, timeout: 180_000 },
+  () =>
+    withApp("stale", damping, async (app, ws) => {
+      const a = await pageOn(app);
+      const b = await pageOn(app);
+      for (const p of [a, b]) {
+        await toBoard(p);
+        await cardOn(p, "θ").waitFor();
+      }
+      await deafToBoards(b);
+      await a.getByRole("button", { name: "More on this Board" }).click();
+      await a.getByRole("menuitem", { name: "Remove board" }).click();
+      await until(() => !tomls(ws).includes("compare-damping.toml"), "the Board removed");
+      // B still shows it, and removes a card from it
+      await cardOn(b, "energy").focus();
+      await b.keyboard.press("Delete");
+      await b.locator(".toast", { hasText: "Compare damping was removed, so this change isn't kept" }).waitFor();
+      await new Promise((r) => setTimeout(r, 800));
+      assert.deepEqual(tomls(ws), [], "nothing written: the removal holds");
+      assert.equal(await cardOn(b, "θ").count(), 0, "B takes the Board off too");
+      // the removal's Undo, where it was made, brings the Board back whole
+      await a.locator(".toast", { hasText: "Compare damping removed" }).getByRole("button", { name: "Undo" }).click();
+      await onDisk(ws, "compare-damping", (x) => x.cards.length === 3, "brought back by Undo");
+    }),
+);
+
+test(
+  "F5 (QA N5): a drop's note leaves on its own after one before it was closed with the focus in it; Esc closes one",
+  { skip, timeout: 180_000 },
+  () =>
+    withApp(
+      "hold",
+      (ws) =>
+        seedBoard(ws, "compare-damping", {
+          name: "Compare damping",
+          columns: 6,
+          cards: [variable("v3", "energy", { size: "S" })],
+        }),
+      async (app) => {
+        const page = await pageOn(app);
+        await out(page, row(page, "c"));
+        await letGoAt(page, await cell(page, 0, 3));
+        await note(page, "c added to Compare damping").getByRole("button", { name: "Close the note" }).click();
+        await out(page, row(page, "ω"));
+        await letGoAt(page, await cell(page, 3, 3));
+        const next = note(page, "ω added to Compare damping");
+        await next.waitFor();
+        const from = Date.now();
+        await next.waitFor({ state: "detached", timeout: 15_000 });
+        assert.ok(Date.now() - from > 5000, "it stayed its while first");
+        // Esc with the focus in a note closes it
+        await out(page, row(page, "energy"));
+        await letGoAt(page, await cell(page, 4, 4));
+        const there = note(page, "energy is on Compare damping already");
+        await there.getByRole("button", { name: "Show" }).focus();
+        await page.keyboard.press("Escape");
+        await there.waitFor({ state: "detached", timeout: 2000 });
+      },
+    ),
+);
+
+test("F1 (QA N1): Undo of a drop takes its card off after the Board was renamed", { skip, timeout: 180_000 }, () =>
+  withApp("rename", damping, async (app, ws) => {
+    const page = await pageOn(app);
+    await out(page, row(page, "c"));
+    await moveTo(page, await centre(tab(page, "New board")));
+    await page.waitForTimeout(100);
+    await moveTo(page, await centre(page.locator(".board-layer-board .board-empty")));
+    await letGoAt(page, await cell(page, 1, 1));
+    await onDisk(ws, "board-2", (b) => b.cards.length === 1, "Board 2 made with c");
+    await out(page, row(page, "θ")); // the Board used last shows
+    await letGoAt(page, await cell(page, 0, 2));
+    await onDisk(ws, "board-2", (b) => b.cards.length === 2, "θ on Board 2 too");
+    const added = note(page, "θ added to Board 2");
+    await added.waitFor();
+    await toBoard(page);
+    await page.getByRole("button", { name: "More on this Board" }).click();
+    await page.getByRole("menuitem", { name: "Rename…" }).click();
+    await page.getByRole("textbox", { name: "The Board's name" }).fill("Renamed one");
+    await page.keyboard.press("Enter");
+    await onDisk(ws, "renamed-one", (b) => b.name === "Renamed one", "renamed, in its new file");
+    await toBoard(page);
+    await added.getByRole("button", { name: "Undo" }).click();
+    await onDisk(ws, "renamed-one", (b) => b.cards.length === 1, "Undo: θ taken off the renamed Board");
+    assert.deepEqual(names(ws, "renamed-one"), ["c"]);
+    assert.ok(!tomls(ws).includes("board-2.toml"), "nothing written under the old name");
+  }),
+);
+
+test(
+  "F6 (QA N6): a results file's tab this browser kept from before isn't brought back as text",
+  { skip, timeout: 180_000 },
+  () =>
+    withApp("tabs", damping, async (app, ws) => {
+      fs.writeFileSync(path.join(ws, "saved.pbr"), "PK\x03\x04 a zip, not text");
+      const page = await pageOn(app);
+      // as Julix 0.4 kept it, when a click on a .pbr opened it in a tab
+      await page.evaluate(() => {
+        localStorage.setItem("julix.tabs", JSON.stringify(["a.jl", "saved.pbr"]));
+        localStorage.setItem("julix.current", JSON.stringify("saved.pbr"));
+        localStorage.setItem("julix.pinned", JSON.stringify(["saved.pbr"]));
+      });
+      await page.reload();
+      await page.locator(".cm-content").waitFor();
+      const tabs = await page.locator('[role="tablist"][aria-label="Open scripts"] [role="tab"]').allInnerTexts();
+      assert.ok(
+        tabs.some((t) => t.includes("a.jl")),
+        `a.jl kept: ${tabs}`,
+      );
+      assert.ok(!tabs.some((t) => t.includes("saved.pbr")), `no saved.pbr tab: ${tabs}`);
+      assert.equal(await page.locator(".cm-content", { hasText: "PK" }).count(), 0, "never shown as text");
+    }),
 );

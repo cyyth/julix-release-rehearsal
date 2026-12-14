@@ -8,7 +8,9 @@
 // says so (and says when it is written after all): the Board the server holds is the one the page sees.
 // Two pages on one folder: each Board has a revision (`revOf`, a hash of its content), and a change names the one it
 // was made on; a change made on an older one is refused (`BoardChanged`, a 409 with the Board as it is now), and the
-// page makes it again on that, so neither page writes over the other's change.
+// page makes it again on that, so neither page writes over the other's change. A Board removed (or renamed away) here
+// stays gone: a change made on it is refused, and so is one sent as made on no Board, unless the page says it makes a
+// new Board there (`fresh`: New board, a drop on it, Open in Board, Undo of a removal).
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -74,6 +76,8 @@ export class Boards {
   private timer: NodeJS.Timeout | undefined;
   /** The Boards whose last write failed, and why. */
   private failing = new Map<string, string>();
+  /** The Boards removed or renamed away while the server runs: a change on no Board there is a new one only when said. */
+  private removed = new Set<string>();
   private tries = 0;
   private readonly retry: number;
   private readonly scratch: boolean;
@@ -159,8 +163,9 @@ export class Boards {
   /** Takes the Board `value` as the content of `file` (a new file when there is none), and writes it in a moment. A 400
    *  when `value` isn't a Board, a 409 when the file is there and isn't one: it is left as it is. `base`: the revision
    *  the change was made on (null: made on no Board, a new one); a 409 `BoardChanged` when the Board is at another one
-   *  now. Left out, the Board is taken whatever it is now. Returns the Board as it will be kept, and its revision. */
-  put(file: string, value: unknown, base?: string | null): BoardFile {
+   *  now, or when it was removed and the change isn't `fresh` (a page that missed the removal). Left out, the Board is
+   *  taken whatever it is now. Returns the Board as it will be kept, and its revision. */
+  put(file: string, value: unknown, base?: string | null, fresh = false): BoardFile {
     this.path(file);
     let board: Board;
     try {
@@ -169,7 +174,9 @@ export class Boards {
       throw new FolderError(say("julix.msg.board-invalid", { why: why(e) }));
     }
     const now = this.current(file); // a file that isn't a Board isn't written over
-    if (base !== undefined && (base ?? "") !== revOf(now)) throw new BoardChanged(file, now);
+    if (base !== undefined && ((base ?? "") !== revOf(now) || (!now && !fresh && this.removed.has(file))))
+      throw new BoardChanged(file, now);
+    this.removed.delete(file);
     this.pending.set(file, board);
     this.timer ??= setTimeout(() => this.flush(), this.gather).unref();
     return { file, board, rev: revOf(board) };
@@ -229,6 +236,8 @@ export class Boards {
     this.pending.delete(file);
     if (this.failing.delete(file)) this.onWrite?.(file, renamed.name, null);
     if (next !== file) {
+      this.removed.add(file);
+      this.removed.delete(next);
       const pinned = this.path(file, ""),
         there = this.path(next, "");
       if (isDir(pinned) && !fs.existsSync(there)) fs.renameSync(pinned, there);
@@ -241,6 +250,7 @@ export class Boards {
   remove(file: string) {
     const waiting = this.pending.delete(file);
     this.failing.delete(file);
+    this.removed.add(file);
     try {
       fs.unlinkSync(this.path(file));
     } catch (e) {

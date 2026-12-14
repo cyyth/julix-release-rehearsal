@@ -534,6 +534,11 @@
       "title": "{file} changed since this page read it"
     },
     {
+      "id": "julix.msg.board-gone",
+      "kind": "message",
+      "title": "{board} was removed, so this change isn't kept"
+    },
+    {
       "id": "julix.msg.board-write-failed",
       "kind": "message",
       "title": "{board} isn't saved: {why}"

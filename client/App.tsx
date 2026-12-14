@@ -318,9 +318,11 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     onDrop: (item, file, at) => {
       const to = boards.list.find((b) => b.file === file) ?? [boards.draft, boards.spare].find((b) => b?.file === file);
       if (!to) return;
+      // the Board's file now: renamed since the drop, it is in another
       const goShow = (id: string) => () => {
-        setViewing(file);
-        boardsNow.current.setLast(file);
+        const at = boardsNow.current.fileOf(file);
+        setViewing(at);
+        boardsNow.current.setLast(at);
         setOnBoard(true);
         land(id);
       };
@@ -358,9 +360,10 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
             // only this card comes off; the Board this drop made goes too while nothing else is on it
             run: () => {
               const b = boardsNow.current;
-              const now = b.list.find((x) => x.file === file)?.board;
-              if (fresh && now?.cards.every((c) => c.id === id)) b.remove(file);
-              else b.change(file, (x) => withoutCard(x, id));
+              const at = b.fileOf(file);
+              const now = b.list.find((x) => x.file === at)?.board;
+              if (fresh && now?.cards.every((c) => c.id === id)) b.remove(at);
+              else b.change(at, (x) => withoutCard(x, id));
             },
           },
         ],
@@ -405,7 +408,9 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     }
   }, [onBoard]);
 
-  // a results file (.pbr) isn't text: it says so, and one saved from a Board opens as a Board again
+  // a results file (.pbr) isn't text: it says so, and one saved from a Board opens as a Board again (once: opened
+  // again, the Board it made is shown while it is there)
+  const adopted = useRef(new Map<string, string>());
   const openResults = (p: string) => {
     const name = baseName(p);
     api
@@ -421,7 +426,12 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   label: "Open in Board",
                   primary: true,
                   run: () => {
-                    const made = boardsNow.current.adopt(board);
+                    const b = boardsNow.current;
+                    const had = adopted.current.get(p);
+                    const there = had !== undefined ? b.list.find((x) => x.file === b.fileOf(had)) : undefined;
+                    const made = there ? { file: there.file, name: there.board.name } : b.adopt(board);
+                    adopted.current.set(p, made.file);
+                    b.setLast(made.file);
                     setViewing(made.file);
                     setOnBoard(true);
                     show(toast("julix.msg.board-opened", { name, board: made.name }));

@@ -6,9 +6,10 @@
 // revision of the Board it was made on: when another page (or an editor) changed the Board meanwhile, the server
 // refuses it with the Board as it is now, and the changes waiting are made again on that one and sent again. A list
 // read while none waits takes the server's Boards; one read while changes wait makes them again on its Boards. So two
-// pages on one folder never undo each other's changes. A change the server can't take now (it is unreachable) is kept
+// pages on one folder never undo each other's changes. A Board another page removed (the server has none, and says so)
+// is taken off this page too, with a note, and nothing of it is written again. A change the server can't take now (it is unreachable) is kept
 // and sent again; one it refuses is said in a note and taken back. A Board the server can't write is said in a note
-// (`board-write`), which says again when it is saved.
+// (`board-write`), which says again when it is saved; until then the Board shows it isn't saved (`unsaved`).
 import { readStored, writeStored } from "@paperboatlab/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, listen } from "../api.ts";
@@ -97,6 +98,10 @@ export function useBoards(
   const sending = useRef(0);
   const stale = useRef(false);
   const failing = useRef(new Set<string>());
+  // the Boards the server can't write now, and why: shown on the Board until it is written
+  const [unsaved, setUnsaved] = useState<ReadonlyMap<string, string>>(new Map());
+  // the files Boards renamed here went to, by the file they were in: a note's Show or Undo follows its Board
+  const moved = useRef(new Map<string, string>());
   const showRef = useRef(show);
   showRef.current = show;
   const failRef = useRef(fail);
@@ -122,12 +127,19 @@ export function useBoards(
   const writeNews = useCallback((file: string, name: string, error: string | null) => {
     if (error) {
       failing.current.add(file);
+      setUnsaved((u) => (u.get(file) === error ? u : new Map(u).set(file, error)));
       showRef.current?.({
         ...toast("julix.msg.board-write-failed", { board: name, why: error }),
         id: writeNoteId(file),
       });
-    } else if (failing.current.delete(file))
+    } else if (failing.current.delete(file)) {
+      setUnsaved((u) => {
+        const n = new Map(u);
+        n.delete(file);
+        return n;
+      });
       showRef.current?.({ ...toast("julix.msg.board-write-saved", { board: name }), id: writeNoteId(file) });
+    }
   }, []);
 
   const reload = useCallback(() => {
@@ -195,6 +207,8 @@ export function useBoards(
   }, [root, writeNews]);
   useEffect(() => {
     entries.current = new Map();
+    failing.current = new Set();
+    setUnsaved(new Map());
     reload();
     return listen((e) => {
       if (e.type === "boards") reload();
@@ -234,7 +248,9 @@ export function useBoards(
       const board = shownOf(e);
       e.flying = true;
       e.dirty = false;
-      sent(chain(file, () => api.putBoard(file, board, e.rev)))
+      // a Board the server hasn't got yet is one made here (New board, a drop on it, Open in Board, an Undo)
+      const fresh = e.base === null;
+      sent(chain(file, () => api.putBoard(file, board, e.rev, fresh)))
         .then(
           (r) => {
             e.base = r.board;
@@ -244,10 +260,16 @@ export function useBoards(
             e.tries = 0;
           },
           (err: Error & { status?: number; conflict?: { board: Board | null; rev: string | null } }) => {
-            if (err.conflict && e.conflicts < 8) {
-              // the Board moved on: every change waiting made again on it (none there now: made again as a new one)
+            if (err.conflict && !err.conflict.board) {
+              // the Board is gone (another page removed it): taken off here too, said, and nothing written
+              e.gone = true;
+              clearTimeout(e.wait);
+              if (entries.current.get(file) === e) entries.current.delete(file);
+              display(file, null);
+              showRef.current?.(toast("julix.msg.board-gone", { board: board.name }));
+            } else if (err.conflict && e.conflicts < 8) {
+              // the Board moved on: every change waiting made again on it
               e.conflicts++;
-              if (!err.conflict.board) e.start = e.base ?? e.start;
               e.base = err.conflict.board;
               e.rev = err.conflict.rev;
               e.dirty = true;
@@ -361,6 +383,7 @@ export function useBoards(
       if (!was && draft?.file === file && v) {
         // the Board not yet in a file: named, it is kept in the file its name makes
         const made = freshFile(v, listRef.current, badRef.current);
+        if (made !== file) moved.current.set(file, made);
         make(made, { ...draft.board, name: v });
         setDraft(null);
         setLast(made);
@@ -371,6 +394,7 @@ export function useBoards(
       sent(chain(file, () => api.renameBoard(file, v)))
         .then((r) => {
           entries.current.delete(file);
+          if (r.file !== file) moved.current.set(file, r.file);
           entries.current.set(r.file, {
             base: r.board,
             rev: r.rev ?? null,
@@ -425,6 +449,17 @@ export function useBoards(
     [make],
   );
 
+  /** The file a Board is in now: `file`, or where renaming it here took it. */
+  const fileOf = useCallback((file: string): string => {
+    const seen = new Set<string>();
+    let at = file;
+    while (moved.current.has(at) && !seen.has(at)) {
+      seen.add(at);
+      at = moved.current.get(at) as string;
+    }
+    return at;
+  }, []);
+
   /** The Board the key shows: the one used last; in a folder with none, a new one not yet in a file. */
   const open = useCallback((): BoardFile => {
     const b = lastUsed(listRef.current, last);
@@ -452,6 +487,7 @@ export function useBoards(
     () => ({
       list,
       bad,
+      unsaved,
       where,
       loaded,
       draft,
@@ -464,6 +500,7 @@ export function useBoards(
       rename,
       remove,
       restore,
+      fileOf,
       open,
       makeSpare,
       dropSpare,
@@ -471,6 +508,7 @@ export function useBoards(
     [
       list,
       bad,
+      unsaved,
       where,
       loaded,
       draft,
@@ -483,6 +521,7 @@ export function useBoards(
       rename,
       remove,
       restore,
+      fileOf,
       open,
       makeSpare,
       dropSpare,

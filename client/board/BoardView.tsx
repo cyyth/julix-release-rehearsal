@@ -42,7 +42,7 @@ import {
   runTime,
   variablePin,
   withCard,
-  withLayout,
+  layoutChange,
   withoutCard,
   withPin,
   withSplit,
@@ -408,6 +408,18 @@ export const BoardView = memo(function BoardView({
           </span>
         </p>
       )}
+      {boards.unsaved.has(file) && (
+        // the write's note leaves after a while; this says it for as long as the Board isn't written
+        <p className="board-unsaved" role="status">
+          <Icon name="warning" size={13} />
+          <span>
+            <b>
+              {say("julix.msg.board-write-failed", { board: board.name, why: boards.unsaved.get(file) ?? "" }).title}
+            </b>{" "}
+            Julix keeps the change and tries again until it is written.
+          </span>
+        </p>
+      )}
       {boards.bad.length > 0 && (
         <ul className="board-bad" aria-label="Files that aren't Boards">
           {boards.bad.map((b) => (
@@ -421,7 +433,7 @@ export const BoardView = memo(function BoardView({
       <Board<Card>
         cards={cards}
         layout={layout}
-        onLayout={(next) => boards.change(file, (b) => withLayout(b, next))}
+        onLayout={(next) => boards.change(file, layoutChange(board, next))}
         face={(p, c) =>
           c.card.kind === "variable" ? (
             <VariableFace
