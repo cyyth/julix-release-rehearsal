@@ -1,0 +1,3 @@
+# How Malachite reader shows this hub. Set from Settings › Hub › Reader or `paperboat hub config`.
+title = "Julix docs"
+icon = "icon.png"

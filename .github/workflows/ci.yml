@@ -25,19 +25,24 @@ jobs:
       - run: npm run build # before the tests: keys.test.ts drives the built page in Chrome
       - run: npm test
 
-  # the docs as the site builds them (paperboatlab.github.io's docs/site/build.py, the docs design's spine): warnings
-  # are errors, and a help id in docs/export/ without its section fails this pull request, not the site's next build
+  # the docs hub (docs/, a Malachite hub) as the site and the release export it, with the Malachite release pinned here:
+  # --check is the docs' warnings-as-errors (a link or picture to nothing, a help id of docs/export/ no page documents),
+  # and the export must read offline, as Julix ships it for F1 (scripts/docs-offline.ts)
   docs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: paperboatlab/paperboatlab.github.io, path: site }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: .github/workflows/ci.yml } # pip's downloads, kept while this file is unchanged
-      - run: pip install sphinx shibuya
-      - run: python3 site/docs/site/build.py docs "$RUNNER_TEMP/docs" --name apps/julix --title Julix --version next --unreleased -
+      - id: hub
+        uses: paperboatlab/malachite/.github/actions/hub-site@v0.7.0
+        with:
+          malachite: v0.7.0 # with the action's tag above: a bump changes both
+          hub: docs
+          artifact: docs
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node scripts/docs-offline.ts "${{ steps.hub.outputs.folder }}"
 
   # julix#44 end to end: a real Julia session (the pinned paperboat's paperboatd, podman) and a real Simplicial station
   # (the pinned release), in a sandbox. npm test skips it here (no paperboatd): this job fails if it skips.

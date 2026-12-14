@@ -44,7 +44,8 @@ flowchart LR
 | `shared/` | Code the page and the server both use: the message catalogue and the wire types. The page imports nothing from `server/`, and `shared/` nothing from either side (`test/layers.test.ts`). |
 | `test/` | `node --test` files: unit tests, browser tests and end-to-end tests (see [Tests](#tests)). |
 | `scripts/` | Build, docs export, packing and the test sandbox; [scripts/README.md](scripts/README.md) lists each and when CI runs it. |
-| `docs/` | The user docs (reStructuredText), built by the [site](https://github.com/paperboatlab/paperboatlab.github.io). `docs/export/` is generated from the code; `docs/shots/` holds the screenshot scenes; `docs/technical/` is for contributors. |
+| `docs/` | The user docs: a Malachite hub (Markdown notes, `toctree` blocks for the contents), exported by `malachite hub site` for the [site](https://github.com/paperboatlab/paperboatlab.github.io) and read in Malachite reader. `docs/export/` is generated from the code; `docs/shots/` holds the screenshots; `docs/technical/` is for contributors. |
+| `shots/` | The docs' screenshot scenes, replayed by Shots into `docs/shots/` ([shots/README.md](shots/README.md)). |
 
 ## Server modules
 
@@ -138,8 +139,8 @@ and events back when something changes.
   Then `npm run docs:export`: the docs' shortcut and command pages read `docs/export/`.
 - **Add a toast or a server error.** An entry in `shared/messages.ts`; the page calls `toast(id, values)`, the server
   `say(id, values)`. Then `npm run docs:export`, and the message appears in the docs' Messages page.
-- **Add a panel or dialog.** Its help id in `INTERFACE` in `client/help.ts`, and a section with that id in the docs
-  (see [docs/technical/index.rst](docs/technical/index.rst)); the docs build fails without it.
+- **Add a panel or dialog.** Its help id in `INTERFACE` in `client/help.ts`, and the id in the `help:` front matter of
+  the page that documents it (see [docs/technical/index.md](docs/technical/index.md)); the docs check fails without it.
 - **Change how code runs** (queueing, output, variables, debugging). `server/session.ts`; a run's figures, `server/figures.ts`. The Julia it sends is in `server/julia/`.
 - **Change file actions or which paths are allowed.** `server/folder.ts`; read-only examples in `server/examples.ts`.
 - **Change how a figure is drawn or saved.** `client/figure/`; the saved file is written by `POST /api/figure/save`. A change to `unpackScene` shows in `test/scene.test.ts`'s snapshots (`UPDATE_SCENES=1` rewrites them).
@@ -194,8 +195,8 @@ Paperboat home. There are three kinds:
 
 ## Further reading
 
-- [docs/technical/index.rst](docs/technical/index.rst): help ids, the docs export, screenshots and docs fixes after a
-  release.
+- [docs/technical/index.md](docs/technical/index.md): the docs hub, help ids, the docs export, the docs check,
+  screenshots and docs fixes after a release.
 - [scripts/README.md](scripts/README.md): every script, and what CI runs.
 - [paperboat-ui](https://github.com/paperboatlab/paperboat-ui): the kit, and its `docs/export.md` on help ids and the
   docs export.

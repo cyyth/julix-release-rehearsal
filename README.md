@@ -40,9 +40,9 @@ What each kind of test needs: [ARCHITECTURE.md › Tests](ARCHITECTURE.md#tests)
 
 ## Where next
 
-- [User docs](https://paperboatlab.org/apps/julix/) (sources in [`docs/`](docs/))
+- [User docs](https://paperboatlab.org/apps/julix/) (sources in [`docs/`](docs/), a Malachite hub read in Malachite reader)
 - [ARCHITECTURE.md](ARCHITECTURE.md): the map of the code, and where to make a change
-- [Working on the docs](docs/technical/index.rst): help ids, the docs export, screenshots, docs fixes after a release
+- [Working on the docs](docs/technical/index.md): help ids, the docs export, screenshots, docs fixes after a release
 - [@paperboatlab/ui](https://github.com/paperboatlab/paperboat-ui): the UI kit Julix is built on
 
 ## Licence
