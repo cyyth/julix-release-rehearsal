@@ -301,7 +301,9 @@ for (const scheme of ["light", "dark"] as const)
                     ".board-layer-board button, .board-layer-board [role='tab'], .board-layer-board [role='button'], .board-layer-board [role='radio']",
                   ),
                 ]
+                  // (the run dock is the kit's notch, its key the size it is in the script's view: not the Board's)
                   .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden")
+                  .filter((e) => !e.closest(".notch"))
                   .map((e) => {
                     const r = e.getBoundingClientRect();
                     return {

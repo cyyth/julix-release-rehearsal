@@ -393,6 +393,34 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       },
     [boardDrag, backTo],
   );
+  // the run dock (julix#273): in the bay's bottom edge, in the script's view and in the Board's, so a run is started,
+  // stopped and restarted from either. Both are drawn (the view not shown is inert, as its panels are); the one on
+  // show has the page's Run controls (Ctrl .).
+  const runDock = (on: boolean) => (
+    <RunNotch
+      session={session}
+      detail={detail}
+      runs={runs}
+      paused={paused}
+      debugging={debugging}
+      script={isJl ? current : null}
+      runtime={julia && `julia ${julia.version}`}
+      onRun={() => run("file")}
+      onCell={runCellAtCursor}
+      onInterrupt={() => {
+        api.interrupt().catch(fail);
+      }}
+      onRestart={() => {
+        api.restart().catch(fail);
+      }}
+      onRuntimes={() => {
+        api.manageRuntimes().catch(fail);
+      }}
+      onDebug={command}
+      onLine={showLine}
+      handle={on ? notch : undefined}
+    />
+  );
   // the focus moves to the Board, and back to where it was in the work (the script, a panel) when the work shows again
   const focusWas = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -938,6 +966,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                         })
                       }
                     />
+                    {runDock(onBoard)}
                   </div>
                   <Panel
                     name="Workspace"
@@ -1046,29 +1075,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
 
                 {/* the notch before the console in the tab order (its layer is fixed: where it sits is the bay's edge): the
               console's line keeps Tab for completion */}
-                <RunNotch
-                  session={session}
-                  detail={detail}
-                  runs={runs}
-                  paused={paused}
-                  debugging={debugging}
-                  script={isJl ? current : null}
-                  runtime={julia && `julia ${julia.version}`}
-                  onRun={() => run("file")}
-                  onCell={runCellAtCursor}
-                  onInterrupt={() => {
-                    api.interrupt().catch(fail);
-                  }}
-                  onRestart={() => {
-                    api.restart().catch(fail);
-                  }}
-                  onRuntimes={() => {
-                    api.manageRuntimes().catch(fail);
-                  }}
-                  onDebug={command}
-                  onLine={showLine}
-                  handle={notch}
-                />
+                {runDock(!onBoard)}
                 <Console
                   runs={runs}
                   running={running}
