@@ -1,10 +1,9 @@
-// The Files panel: the workspace's tree (the kit's FileTree), New script, New folder and Files' ⋯ (undo, redo, the
-// trash) in its head, and where the files live at its foot.
-import { Icon, Key, Panel, type MenuEntry, type usePanelFit } from "@paperboatlab/ui";
+// The Files panel: the workspace's tree (the kit's FileTree), the kit's Files head (New script and New folder, and ⋯ with
+// Collapse all, undo, redo and the trash), and where the files live at its foot.
+import { Icon, type MenuEntry, type usePanelFit } from "@paperboatlab/ui";
 import {
-  CollapseAllKey,
   FileTree,
-  FilesMoreKey,
+  FilesPanel as Files,
   fileIconFor,
   type FileActions,
   type FileEntry,
@@ -49,7 +48,7 @@ export function FilesPanel({
   readOnly: boolean;
   onNewScript: () => void;
   onNewFolder: () => void;
-  /** Files' ⋯ menu: undo and redo, the trash. */
+  /** What goes in the head's ⋯ after Collapse all: undo and redo, the trash. */
   more: MenuEntry[];
   actions: FileActions;
   menu: (e?: FileEntry, chosen?: FileEntry[]) => MenuEntry[];
@@ -65,9 +64,8 @@ export function FilesPanel({
   const { current } = usePage().state.tabs;
   const own = useRef<FileTreeHandle>(null);
   const ref = treeView ?? own;
-  const collapse = <CollapseAllKey onClick={() => ref.current?.collapseAll()} />;
   return (
-    <Panel
+    <Files
       help={HELP.files}
       name="Files"
       count={`${filesOf(tree).length}`}
@@ -77,17 +75,15 @@ export function FilesPanel({
       width={FILES_W}
       className="filesp"
       fill
-      tools={
-        readOnly ? (
-          collapse
-        ) : (
-          <>
-            <Key size="sm" kind="quiet" round icon="new-file" label="New script (Ctrl N)" onClick={onNewScript} />
-            <Key size="sm" kind="quiet" round icon="new-folder" label="New folder" onClick={onNewFolder} />
-            {collapse}
-            <FilesMoreKey items={more} />
-          </>
-        )
+      collapseAll={() => ref.current?.collapseAll()}
+      actions={
+        readOnly
+          ? []
+          : [
+              { id: "new-file", label: "New script", shortcut: "Ctrl N", run: onNewScript },
+              { id: "new-folder", label: "New folder", run: onNewFolder },
+              ...more,
+            ]
       }
     >
       <FileTree
@@ -119,6 +115,6 @@ export function FilesPanel({
           </>
         )}
       </div>
-    </Panel>
+    </Files>
   );
 }
