@@ -21,7 +21,7 @@ const on = new Proxy({}, { get: () => none });
 const commands = julixCommands({
   ws: null, ro: false, current: null, preview: null, doc: false, hubs: true, recent: [],
   undo: { files: false, undo: "Undo", redo: "Redo", canUndo: false, canRedo: false },
-  editor: { keymap: "standard" }, setEditor: none, shown: () => true, focus: { on: false, onToggle: none }, theme: "system",
+  editor: { keymap: "standard" }, setEditor: none, shown: () => true, focus: { on: false, onToggle: none }, board: { on: false, onToggle: none }, theme: "system",
   running: false, debugging: false, chosen: 0, examples: [], on,
 }); // docsExport adds the kit's own (Screenshot and annotate's), as App.tsx gets them
 const made = docsExport({ app: APP, version, commands: [...commands, ...EDITOR_KEYS], menus: MENUS, ids: [...INTERFACE],

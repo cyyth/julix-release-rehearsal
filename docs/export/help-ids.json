@@ -24,6 +24,11 @@
       "title": "Figure"
     },
     {
+      "id": "julix.panel.board",
+      "kind": "panel",
+      "title": "Board"
+    },
+    {
       "id": "julix.panel.run-notch",
       "kind": "panel",
       "title": "Run controls"
@@ -477,6 +482,16 @@
       "id": "julix.msg.board-file-bad",
       "kind": "message",
       "title": "{file}.toml isn't a Board file ({why}); Julix leaves it as it is"
+    },
+    {
+      "id": "julix.msg.board-card-removed",
+      "kind": "message",
+      "title": "{card} removed from {board}"
+    },
+    {
+      "id": "julix.msg.board-removed",
+      "kind": "message",
+      "title": "{board} removed"
     },
     {
       "id": "julix.msg.package-name",

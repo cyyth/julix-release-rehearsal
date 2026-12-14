@@ -628,6 +628,25 @@ export const MESSAGES = msg([
       "A file in .julix/boards/ doesn't read as a Board (it was edited by hand, or by another version). Julix doesn't change or replace it, so nothing in it is lost.",
     fix: "Correct the file, or remove it; the Board's file is a plain TOML file.",
   },
+  {
+    id: "julix.msg.board-card-removed",
+    level: "done",
+    from: "page",
+    title: "{card} removed from {board}",
+    params: { card: "the card's name (a variable, or Figure n)", board: "the Board's name" },
+    meaning:
+      "A card was taken off the Board (its ×, or Delete on it), and the Board's file in .julix/boards/ was written without it. The variable or figure itself is not touched.",
+    fix: "Undo puts the card back where it was, at its size.",
+  },
+  {
+    id: "julix.msg.board-removed",
+    level: "done",
+    from: "page",
+    title: "{board} removed",
+    params: { board: "the Board's name" },
+    meaning: "The Board was removed (its ⋯ › Remove board), and its file in .julix/boards/ with it.",
+    fix: "Undo brings the Board back, with every card on it.",
+  },
 
   // ── Make a package ──
   {

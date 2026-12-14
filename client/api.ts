@@ -4,6 +4,7 @@ import type { Example, RuntimeSession } from "@paperboatlab/ui";
 import { editorFromToml, type Session } from "@paperboatlab/ui/editor";
 import type { FileOpReason, FileOps, Stamp, TrashItem } from "@paperboatlab/ui/files";
 import { docsUrl } from "./help.ts";
+import type { Board, BoardFile, BoardList } from "../shared/boards.ts";
 import type {
   Breakpoint,
   Entry,
@@ -188,6 +189,13 @@ export const api = {
   saveFigure: (run: string, n: number, path: string, png?: string) =>
     call<{ path: string }>("POST", "/api/figure/save", { run, n, path, ...(png ? { png } : {}) }),
   removeFigures: (run: string) => call("POST", "/api/figures/remove", { run }),
+  /** The folder's Boards (.julix/boards/), and the files there that aren't Boards. */
+  boards: () => call<BoardList>("GET", "/api/boards"),
+  /** A Board kept in its file (a new file when there is none); the server writes a burst of these once. */
+  putBoard: (file: string, board: Board) => call<BoardFile>("PUT", `/api/boards/${q(file)}`, { board }),
+  /** A Board renamed, its file with it: the file it is in now. */
+  renameBoard: (file: string, name: string) => call<BoardFile>("POST", `/api/boards/${q(file)}/rename`, { name }),
+  removeBoard: (file: string) => call("DELETE", `/api/boards/${q(file)}`),
   runtimes: () => call<Peek>("GET", "/api/runtimes"),
   figure: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}`,
   thumb: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}&thumb`,

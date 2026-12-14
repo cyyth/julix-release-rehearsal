@@ -22,6 +22,9 @@ export type BoardCard = {
   size: BoardSize;
   /** [column, row] of a kept place; absent: the automatic order. */
   at?: [number, number];
+  /** Its own size in cells, [columns, rows], from its corner dragged (each at most the Board's columns); it overrides
+   *  `size`, which says the preset it reads as. Absent: `size`'s cells. */
+  span?: [number, number];
   pinned?: string;
 };
 
@@ -103,6 +106,16 @@ function readCard(v: unknown, n: number): BoardCard {
     )
       return fail(`${where}: at must be [column, row], two whole numbers`);
     card.at = [at[0], at[1]];
+  }
+  if (v.span !== undefined) {
+    const span = v.span;
+    if (
+      !Array.isArray(span) ||
+      span.length !== 2 ||
+      !span.every((x) => typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= MAX_COLUMNS)
+    )
+      return fail(`${where}: span must be [columns, rows], two whole numbers from 1 to ${MAX_COLUMNS}`);
+    card.span = [span[0], span[1]];
   }
   const pinned = text(v, "pinned", where);
   if (pinned !== undefined) card.pinned = pinned;

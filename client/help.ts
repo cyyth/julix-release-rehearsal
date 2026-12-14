@@ -16,6 +16,7 @@ export const INTERFACE = [
   { id: "julix.panel.files", kind: "panel", title: "Files" },
   { id: "julix.panel.script", kind: "panel", title: "Script" },
   { id: "julix.panel.figure", kind: "panel", title: "Figure" },
+  { id: "julix.panel.board", kind: "panel", title: "Board" },
   { id: "julix.panel.run-notch", kind: "panel", title: "Run controls" },
   { id: "julix.panel.console", kind: "panel", title: "Console" },
   { id: "julix.panel.workspace", kind: "panel", title: "Workspace" },

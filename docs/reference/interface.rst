@@ -114,6 +114,14 @@ The figure shown, beside the script; its head names the figure and its script.
 
 Drag the edge beside the script to resize it. :kbd:`Ctrl Alt F` hides or shows it.
 
+Board
+-----
+
+.. help-id:: julix.panel.board
+
+The Board used last in place of the script, the Figure pane and the Console: the **Board** key at the top right, or
+:kbd:`Alt B`; again, back to them as they were.
+
 Run controls
 ------------
 

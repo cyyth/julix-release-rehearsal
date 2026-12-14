@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { skip, startApp } from "./browser.ts";
+import { boardKey, onBoard, seedBoard, variable } from "./boardPage.ts";
 import { openFigurePane, seedFigures } from "./figurePage.ts";
 import { tempDir, settingsCli } from "./helpers.ts";
 
@@ -137,6 +138,52 @@ test("Ctrl Shift F: Files, Figure, Console and Workspace collapse, and come back
     const keys = await page.getByRole("dialog").innerText();
     assert.match(keys, /Focus mode\s*Ctrl Shift F\b/);
     assert.match(keys, /Run a\.jl\s*F5, Ctrl Shift Enter\b/);
+  } finally {
+    await app.close();
+  }
+});
+
+test("focus mode and the Board: the Board over the collapsed work and back, focus mode as it was; its key leaves the Board", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("julix-focus-board-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  fs.writeFileSync(path.join(ws, "a.jl"), "x = 1\n");
+  seedFigures(ws);
+  seedBoard(ws, "b", { name: "B", columns: 6, cards: [variable("v", "x")] });
+  const app = await startApp(ws, { tmp, bin: settingsCli(tmp) });
+  try {
+    const page = await app.page({ viewport: { width: 1400, height: 860 } });
+    await page.getByRole("treeitem", { name: /a\.jl/ }).first().click();
+    await page.locator(".cm-content").waitFor();
+    await openFigurePane(page);
+    await page.locator(".cm-line").last().click();
+    await page.keyboard.press("Control+Shift+KeyF");
+    await page.waitForTimeout(900);
+    const focused = await boxes(page);
+    await page.keyboard.press("Alt+KeyB");
+    await page.waitForTimeout(450);
+    assert.equal(await onBoard(page), true, "the Board shows over the work in focus mode");
+    await page.keyboard.press("Alt+KeyB");
+    await page.waitForTimeout(450);
+    const back = await boxes(page);
+    assert.deepEqual(
+      back.map((b) => [b.name, b.cls]),
+      focused.map((b) => [b.name, b.cls]),
+      "back: still in focus mode, every panel as it was",
+    );
+    for (const [i, b] of focused.entries())
+      for (const k of ["x", "y", "w", "h"] as const)
+        assert.ok(Math.abs(back[i][k] - b[k]) < 0.5, `${b.name} ${k}: ${b[k]} → ${back[i][k]}`);
+    // focus mode's key on the Board: back to the work, whose panels open again
+    await boardKey(page).click();
+    await page.waitForTimeout(450);
+    await page.keyboard.press("Control+Shift+KeyF");
+    await page.waitForTimeout(900);
+    assert.equal(await onBoard(page), false, "focus mode's key leaves the Board");
+    assert.ok(!/\bhidden\b/.test((await boxes(page)).find((b) => b.name === "Files")?.cls ?? ""), "the panels open");
   } finally {
     await app.close();
   }

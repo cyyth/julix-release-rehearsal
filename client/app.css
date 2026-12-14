@@ -830,3 +830,87 @@ button.drow.on {
 .filesp .panel-body > :not(.files-tree) {
   flex: none;
 }
+
+/* the Board (julix#224 stage 5; client/board/): the work and the Board laid out one over the other (the kit's
+   BoardSwitch), cross-faded on --glide; on the Board, Files and the Workspace panel are slim bars at its sides */
+.ws-switch {
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.ws-switch > .board-layer > .ws {
+  flex: 1;
+}
+.board-view {
+  flex: 1;
+  min-height: 0;
+}
+.board-view:focus {
+  outline: none;
+}
+.board-head {
+  gap: 8px;
+}
+.board-head > .tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  height: auto;
+  align-self: stretch;
+  padding: 0;
+  border-bottom: 0;
+}
+.board-head .tabs button {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.board-head > .tools {
+  flex: none;
+}
+.board-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-muted);
+}
+.board-title b {
+  color: var(--text);
+}
+.board-head .board-name {
+  height: 26px;
+  min-width: 0;
+  width: 240px;
+  padding: 0 8px;
+  font: var(--size-sm) var(--font-sans);
+}
+/* a Board is one page: its tabs are the folder's Boards, so Arrange offers none of its own */
+.board-view .board-arrange [role="group"][aria-label="Tabs"] {
+  display: none;
+}
+/* a card's screen is the kit's Instrument's, not the Figure pane's .screen above */
+.board-view .instrument > .screen {
+  display: block;
+  place-items: normal;
+  padding: 0;
+  overflow: hidden;
+}
+/* a figure's card: the figure on its own paper, as in the Figure pane */
+.board-view .instrument.board-figure > .screen {
+  display: flex;
+}
+.instrument.board-figure > .screen > .screen {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: 0;
+  padding: 4px;
+}
+.instrument.board-figure > .screen > .screen > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

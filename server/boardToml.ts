@@ -319,6 +319,7 @@ function cardLines(c: BoardCard): string[] {
   if (c.show !== undefined) out.push(`show = ${quote(c.show)}`);
   out.push(`size = ${quote(c.size)}`);
   if (c.at) out.push(`at = [${c.at[0]}, ${c.at[1]}]`);
+  if (c.span) out.push(`span = [${c.span[0]}, ${c.span[1]}]`);
   if (c.pinned !== undefined) out.push(`pinned = ${quote(c.pinned)}`);
   return out;
 }

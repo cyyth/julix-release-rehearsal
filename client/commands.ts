@@ -31,6 +31,8 @@ const CHORDS: Record<PanelId, Command["chord"]> = {
   b: { key: "j", ctrl: true },
   r: { key: "b", ctrl: true, alt: true },
 };
+/** The Board key's shortcut (shortcuts.toml): the Board used last, and pressed again, back. */
+export const BOARD_KEYS = "Alt B";
 /** The menu bar (REBRAND "Menu bar"): File, Edit, View, Julix's own Kernel, Help. */
 export const MENUS = [
   { id: "file", label: "File" },
@@ -64,6 +66,8 @@ export type CommandsOf = {
   setEditor: (e: EditorSettings) => void;
   shown: (s: PanelId) => boolean;
   focus: { on: boolean; onToggle: () => void };
+  /** The Board shows in place of the script, the Figure pane and the Console (the Board key, Alt B). */
+  board: { on: boolean; onToggle: () => void };
   theme: Theme;
   running: boolean;
   debugging: boolean;
@@ -208,6 +212,19 @@ export function julixCommands(c: CommandsOf): Command[] {
       }),
     ),
     focusCommand(c.focus),
+    {
+      id: "view.board",
+      label: "Board",
+      menu: "view",
+      group: "board",
+      shortcut: BOARD_KEYS,
+      chord: { key: "b", alt: true },
+      icon: "a-board",
+      checked: c.board.on,
+      ...folder,
+      when: "a folder or hub is open; again, back to the script and panels as they were",
+      run: c.board.onToggle,
+    },
     ...(["light", "dark", "system"] as Theme[]).map(
       (t): Command => ({
         id: `view.theme.${t}`,

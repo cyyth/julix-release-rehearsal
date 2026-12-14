@@ -2,6 +2,7 @@
 // the runtimes key, the notifications, the Panels key and the window keys.
 import {
   AppMark,
+  Key,
   MenuBar,
   Notifications,
   PanelsKey,
@@ -13,7 +14,7 @@ import {
 import { WorkspaceWell, type Opening } from "@paperboatlab/ui/workspace";
 import type { Ref } from "react";
 import type { HubInfo, Workspace } from "./api.ts";
-import { GROUP_TITLES, MENUS, PANELS } from "./commands.ts";
+import { BOARD_KEYS, GROUP_TITLES, MENUS, PANELS } from "./commands.ts";
 import { kitHub } from "./entries.ts";
 import { JuliaRuntimes } from "./JuliaRuntimes.tsx";
 import { LAYOUT } from "./panelLayout.ts";
@@ -38,6 +39,7 @@ export function TopBar({
   notes,
   shown,
   onToggle,
+  board,
 }: {
   /** The kit's useBarFit: icons only in a window too narrow for the keys. */
   barRef: Ref<HTMLElement>;
@@ -60,6 +62,8 @@ export function TopBar({
   /** Whether a panel shows, and show or hide one. */
   shown: (id: string) => boolean;
   onToggle: (id: string, hide?: boolean) => void;
+  /** The Board key: the Board used last in place of the script, the Figure pane and the Console; again, back. */
+  board?: { on: boolean; onToggle: () => void };
 }) {
   const { state: session, peekVersion } = usePage().state.session;
   return (
@@ -89,6 +93,19 @@ export function TopBar({
       <span className="bend">
         <JuliaRuntimes running={running} starting={session === "starting"} version={peekVersion} />
         <Notifications {...notes} />
+        {board && (
+          <Key
+            size="sm"
+            kind="quiet"
+            icon="a-board"
+            className="board-key"
+            aria-pressed={board.on}
+            title={board.on ? `Back to the script (${BOARD_KEYS})` : `Board (${BOARD_KEYS})`}
+            onClick={board.onToggle}
+          >
+            <span className="bar-label">Board</span>
+          </Key>
+        )}
         <PanelsKey
           panels={PANELS.map((p) => ({ id: p.id, label: p.name, keys: p.keys, shown: shown(p.id) }))}
           layout={LAYOUT}

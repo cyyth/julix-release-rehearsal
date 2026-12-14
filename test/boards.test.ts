@@ -40,6 +40,7 @@ const FULL: Board = {
     { id: "c2", kind: "plot", script: "pendulum.jl", figure: 1, plot: 2, size: "S" },
     { id: "c3", kind: "variable", name: "θ", show: "table", size: "M", pinned: "2026-12-14T14:02:11Z" },
     { id: "ça va", kind: "variable", name: "ω'", size: "L", at: [2, 0] },
+    { id: "c5", kind: "figure", script: "a.jl", figure: 1, size: "L", at: [0, 6], span: [3, 2] },
   ],
 };
 
@@ -175,6 +176,11 @@ test("what is not a Board is said as such, with the card and the field", () => {
   bad('name = "x"\n[[card]]\nid = "a"\nkind = "variable"\nname = "a"\nsize = "XXL"\n', /size must be S, M, L, XL/);
   bad('name = "x"\n[[card]]\nid = "a"\nkind = "variable"\nname = "a"\nat = [1]\n', /at must be \[column, row\]/);
   bad('name = "x"\n[[card]]\nid = "a"\nkind = "variable"\nname = "a"\nat = [0, -1]\n', /at must be/);
+  bad(
+    'name = "x"\n[[card]]\nid = "a"\nkind = "variable"\nname = "a"\nspan = [0, 2]\n',
+    /span must be \[columns, rows\]/,
+  );
+  bad('name = "x"\n[[card]]\nid = "a"\nkind = "variable"\nname = "a"\nspan = [2, 25]\n', /span must be/);
   bad(
     'name = "x"\n[[card]]\nid = "a"\nkind = "variable"\nname = "a"\n[[card]]\nid = "a"\nkind = "variable"\nname = "b"\n',
     /two cards are called a/,

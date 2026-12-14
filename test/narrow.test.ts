@@ -11,6 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { skip, startApp } from "./browser.ts";
+import { boardKey, figure, onBoard, seedBoard, variable } from "./boardPage.ts";
 import { openFigurePane, seedFigures } from "./figurePage.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -175,6 +176,54 @@ test("a narrow window: the side panels fold so the script keeps its width, and n
       at1280,
       "wide again after the looks: the same layout",
     );
+  } finally {
+    await app.close();
+  }
+});
+
+test("the Board at 480 px: between Files' and the Workspace's slim bars, fewer columns, nothing past the window", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("julix-narrow-board-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  fs.writeFileSync(path.join(ws, "a.jl"), "x = 1\n");
+  seedFigures(ws, "r1", 1, "a.jl");
+  seedBoard(ws, "b", {
+    name: "Compare damping",
+    columns: 6,
+    cards: [figure("f", "a.jl", 1), variable("v", "x", { size: "XL" }), variable("w", "y")],
+  });
+  const app = await startApp(ws, { tmp, bin: path.join(tmp, "no-paperboat") });
+  try {
+    const page = await app.page({ viewport: { width: 480, height: 800 } });
+    await boardKey(page).click();
+    await page.waitForTimeout(900);
+    assert.equal(await onBoard(page), true);
+    const layer = ".board-layer-board";
+    const files = await box(page, `${layer} .panel[aria-label="Files"]`);
+    const bay = await box(page, `${layer} .mid.bay`);
+    const workspace = await box(page, `${layer} .panel[aria-label="Workspace"]`);
+    assert.ok(files.w <= 40 && workspace.w <= 40, "Files and the Workspace are slim bars");
+    assert.ok(bay.x >= files.x + files.w - 0.5 && bay.x + bay.w <= workspace.x + 0.5, "the Board between them");
+    assert.ok(workspace.x + workspace.w <= 480 + 0.5, "nothing past the window");
+    const cols = await page
+      .locator(`${layer} .board-grid`)
+      .evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
+    assert.ok(cols < 6 && cols >= 2, `fewer columns than the Board's 6 (${cols})`);
+    const cells = await page
+      .locator(`${layer} .board-cell`)
+      .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right));
+    const grid = await box(page, `${layer} .board-grid`);
+    for (const r of cells) assert.ok(r <= grid.x + grid.w + 0.5, "every card inside the Board");
+    const head = await box(page, `${layer} .board-head`);
+    const more = await box(page, `${layer} .board-head .tools`);
+    assert.ok(more.x + more.w <= head.x + head.w + 0.5, "the head's keys in view");
+    if (process.env.PB_SHOTS) await page.screenshot({ path: path.join(process.env.PB_SHOTS, "julix-board-480.png") });
+    await page.keyboard.press("Alt+KeyB");
+    await page.waitForTimeout(900);
+    assert.equal(await onBoard(page), false);
   } finally {
     await app.close();
   }

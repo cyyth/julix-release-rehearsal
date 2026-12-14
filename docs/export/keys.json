@@ -159,6 +159,14 @@
       "from": "kit"
     },
     {
+      "keys": "Alt B",
+      "mac": "Option B",
+      "command": "view.board",
+      "label": "Board",
+      "menu": "View",
+      "where": "window"
+    },
+    {
       "keys": "F5",
       "mac": "F5",
       "command": "kernel.run",

@@ -43,6 +43,7 @@ import {
   type AppEntry,
   type LoadedSettings,
 } from "@paperboatlab/ui/workspace";
+import { BoardSwitch } from "@paperboatlab/ui/board";
 import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
@@ -78,6 +79,9 @@ import { useDraft, useTheirs } from "./useDraft.ts";
 import { usePage } from "./state/page.tsx";
 import { running as isRunning } from "./state/session.ts";
 import { julixCommands, type PanelId } from "./commands.ts";
+import { BoardView } from "./board/BoardView.tsx";
+import { useBoards } from "./board/useBoards.ts";
+import { lastUsed } from "./board/model.ts";
 
 /** Screenshot and annotate's files, as base64 for the server (POST /api/screenshots). */
 async function saveShots(files: ShotFile[]) {
@@ -227,6 +231,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     setFigureOpen(false);
   };
   const showFigure = (f: FigureRef) => {
+    setOnBoard(false);
     dispatch({ type: "figures/show", shown: f });
     openFigure();
   };
@@ -235,6 +240,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const lastMade = useRef<string | null>(null); // the run whose plot opened the pane: its later news doesn't open it again
   const shownFigure = shown && figures.find((f) => f.run === shown.run && f.n === shown.n);
   const panelToggle = (id: string, hide?: boolean) => {
+    setOnBoard(false); // a panel is the work's: the Board makes way for it
     if (id !== "f") return toggle(id, hide);
     if (!figureOpen) {
       if (hide === true) return;
@@ -246,11 +252,61 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const panelShown = (id: string) => (id === "f" ? figureOpen && fit.shown("f") : fit.shown(id));
   // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files, Figure, Console and Workspace collapse, the
   // script stays; the same key opens them again as they were (their sizes are kept while collapsed)
+  const [onBoard, setOnBoard] = useState(false);
   const focusMode = useFocusMode({
     hidden,
-    onHidden: (h) => setHidden(h as Record<PanelId, boolean>),
+    // focus mode hears its key itself (ahead of the registry): either way it shows the work, so it leaves the Board
+    onHidden: (h) => {
+      setOnBoard(false);
+      setHidden(h as Record<PanelId, boolean>);
+    },
     remember: "julix.focus",
   });
+  // The Board (julix#224 stage 5): in place of the script, the Figure pane and the Console, with Files and the
+  // Workspace panel slim bars at its sides. Both views stay laid out, one over the other (the kit's BoardSwitch): the
+  // switch is a cross-fade on --glide and lays nothing out, and going back finds every panel as it was. The Board
+  // shown is the one used last (kept per folder in the browser); the Board key (Alt B) shows it and goes back.
+  const boards = useBoards(ws?.root ?? null, fail);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const shownBoard =
+    boards.list.find((b) => b.file === viewing) ??
+    (boards.draft?.file === viewing ? boards.draft : undefined) ??
+    lastUsed(boards.list, boards.last) ??
+    boards.draft;
+  const toBoard = (on: boolean) => {
+    if (on === onBoard || (on && !ws)) return;
+    if (on) {
+      const b = shownBoard ?? boards.open();
+      setViewing(b.file);
+      if (boards.list.some((x) => x.file === b.file)) boards.setLast(b.file);
+    }
+    setOnBoard(on);
+  };
+  const showBoard = useCallback(
+    (file: string) => {
+      setViewing(file);
+      boards.setLast(file);
+    },
+    [boards.setLast],
+  );
+  // the focus moves to the Board, and back to where it was in the work (the script, a panel) when the work shows again
+  const focusWas = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const seen = (e: FocusEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.(".board-layer-work")) focusWas.current = t;
+    };
+    document.addEventListener("focusin", seen);
+    return () => document.removeEventListener("focusin", seen);
+  }, []);
+  useEffect(() => {
+    if (onBoard) document.querySelector<HTMLElement>(".board-layer-board .board-view")?.focus({ preventScroll: true });
+    else {
+      const now = document.activeElement;
+      const lost = !now || now === document.body || !!now.closest(".board-layer-board, .win > .bar");
+      if (lost && focusWas.current?.isConnected) focusWas.current.focus({ preventScroll: true });
+    }
+  }, [onBoard]);
 
   const { open, keep } = useOpen(editor.previewTabs);
   // a script's line (the run notch's error): its file shown, the cursor on the line
@@ -520,7 +576,11 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     editor,
     setEditor,
     shown: panelShown,
-    focus: { on: focusMode.on, onToggle: focusMode.toggle },
+    focus: {
+      on: focusMode.on,
+      onToggle: focusMode.toggle,
+    },
+    board: { on: onBoard, onToggle: () => toBoard(!onBoard) },
     theme,
     running,
     debugging,
@@ -556,7 +616,10 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
         const v = view();
         if (v) openSearchPanel(v);
       },
-      files: showFiles,
+      files: () => {
+        setOnBoard(false);
+        showFiles();
+      },
       switchApp: openSwitcher,
       search: () => setSearch((x) => !x),
       toggle: (s) => panelToggle(s),
@@ -655,6 +718,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
           notes={notes}
           shown={panelShown}
           onToggle={panelToggle}
+          board={ws ? { on: onBoard, onToggle: () => toBoard(!onBoard) } : undefined}
         />
 
         {info && !ws && (
@@ -692,171 +756,215 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
           </main>
         )}
         {ws && (
-          <main className="ws">
-            <FilesPanel
-              {...fit.panel("l")}
-              files={tree.files}
-              readOnly={readOnly}
-              onNewScript={() => newScript("")}
-              onNewFolder={() => newFolder("")}
-              more={[
-                ...fileStepMenu(fileSteps),
-                "-",
-                trashMenuItem(trashList?.list.length ?? 0, () => setDialog("trash")),
-              ]}
-              actions={treeActions}
-              menu={menuFor}
-              reveal={revealed}
-              treeView={treeView}
-              onChosen={setChosenFiles}
-              ws={ws}
-              home={home}
-            />
+          <BoardSwitch
+            className="ws-switch"
+            showBoard={onBoard}
+            board={
+              (onBoard || boards.list.length > 0) &&
+              shownBoard && (
+                <div className="ws board-ws">
+                  <Panel
+                    name="Files"
+                    side="left"
+                    hidden
+                    icon="folder"
+                    width={FILES_W}
+                    onHidden={() => {
+                      setOnBoard(false);
+                      toggle("l", false);
+                    }}
+                  />
+                  <div className="mid bay">
+                    <BoardView
+                      boards={boards}
+                      shown={shownBoard}
+                      onShow={showBoard}
+                      figures={figures}
+                      variables={variables}
+                      show={show}
+                    />
+                  </div>
+                  <Panel
+                    name="Workspace"
+                    side="right"
+                    hidden
+                    icon="a-variables"
+                    width={WORKSPACE_W}
+                    onHidden={() => {
+                      setOnBoard(false);
+                      toggle("r", false);
+                    }}
+                  />
+                </div>
+              )
+            }
+          >
+            <main className="ws">
+              <FilesPanel
+                {...fit.panel("l")}
+                files={tree.files}
+                readOnly={readOnly}
+                onNewScript={() => newScript("")}
+                onNewFolder={() => newFolder("")}
+                more={[
+                  ...fileStepMenu(fileSteps),
+                  "-",
+                  trashMenuItem(trashList?.list.length ?? 0, () => setDialog("trash")),
+                ]}
+                actions={treeActions}
+                menu={menuFor}
+                reveal={revealed}
+                treeView={treeView}
+                onChosen={setChosenFiles}
+                ws={ws}
+                home={home}
+              />
 
-            <div className="mid bay">
-              {example && (
-                <ExampleBanner
-                  name={example.name}
-                  pkg={examplePackage(
-                    examples.find((x) => x.id === example.id && x.source !== "index") ?? {
-                      package: null,
-                      version: null,
-                    },
-                  )}
-                  folder={example.to && tilde(example.to, home)}
-                  cache={example.cache}
-                  onCopy={copyExample}
-                />
-              )}
-              <Split
-                className={`top${laid.f || !figureOpen ? " fig-hidden" : ""}${figureOpen ? "" : " fig-away"}`}
-                sized="end"
-                size={!figureOpen ? 0 : laid.f ? SLIM_WIDTH : figW}
-                defaultSize={figWidth()}
-                min={320}
-                otherMin={SCRIPT_MIN}
-                onSize={setFigW}
-                onHidden={closeFigure}
-                label="Figure width"
-              >
-                <ScriptPanel
-                  strip={strip}
-                  onShow={(p) => open(p, "look")}
-                  onClose={close}
-                  tabMenu={tabItems}
-                  onKeep={keep}
-                  dirty={draft !== null}
-                  isJl={isJl}
-                  onRunCell={runCellAtCursor}
-                  bpItems={bpItems}
-                  readOnly={readOnly}
-                  onNewScript={() => newScript("")}
-                  doc={doc}
-                  docStates={docStates}
-                  text={textNow()}
-                  onEdit={edited}
-                  cursor={cursor}
-                  cells={scriptCells}
-                  editor={editor}
-                  breakpoints={breakpointsByFile}
-                  onBreakpoint={toggleBreakpoint}
-                  onFigure={(run, n) => showFigure({ run, n })}
-                  appTheme={appTheme}
-                  run={{
-                    cell: (c, l) => run("cell", c, l),
-                    line: (c, l) => run("line", c, l),
-                    file: () => run("file"),
-                    save: () => draftRef.current !== null && current && save(current, draftRef.current),
+              <div className="mid bay">
+                {example && (
+                  <ExampleBanner
+                    name={example.name}
+                    pkg={examplePackage(
+                      examples.find((x) => x.id === example.id && x.source !== "index") ?? {
+                        package: null,
+                        version: null,
+                      },
+                    )}
+                    folder={example.to && tilde(example.to, home)}
+                    cache={example.cache}
+                    onCopy={copyExample}
+                  />
+                )}
+                <Split
+                  className={`top${laid.f || !figureOpen ? " fig-hidden" : ""}${figureOpen ? "" : " fig-away"}`}
+                  sized="end"
+                  size={!figureOpen ? 0 : laid.f ? SLIM_WIDTH : figW}
+                  defaultSize={figWidth()}
+                  min={320}
+                  otherMin={SCRIPT_MIN}
+                  onSize={setFigW}
+                  onHidden={closeFigure}
+                  label="Figure width"
+                >
+                  <ScriptPanel
+                    strip={strip}
+                    onShow={(p) => open(p, "look")}
+                    onClose={close}
+                    tabMenu={tabItems}
+                    onKeep={keep}
+                    dirty={draft !== null}
+                    isJl={isJl}
+                    onRunCell={runCellAtCursor}
+                    bpItems={bpItems}
+                    readOnly={readOnly}
+                    onNewScript={() => newScript("")}
+                    doc={doc}
+                    docStates={docStates}
+                    text={textNow()}
+                    onEdit={edited}
+                    cursor={cursor}
+                    cells={scriptCells}
+                    editor={editor}
+                    breakpoints={breakpointsByFile}
+                    onBreakpoint={toggleBreakpoint}
+                    onFigure={(run, n) => showFigure({ run, n })}
+                    appTheme={appTheme}
+                    run={{
+                      cell: (c, l) => run("cell", c, l),
+                      line: (c, l) => run("line", c, l),
+                      file: () => run("file"),
+                      save: () => draftRef.current !== null && current && save(current, draftRef.current),
+                    }}
+                  />
+
+                  <FigurePanel
+                    {...fit.panel("f")}
+                    hidden={figureOpen && laid.f}
+                    away={!figureOpen}
+                    onHidden={(h) => (h ? closeFigure() : toggle("f", false))}
+                    width={figureOpen ? figW : 0}
+                    onSave={(f) =>
+                      saveFigure(f, { ws, documents: info?.documents, home, pickSave: pickSave.pick, show, fail })
+                    }
+                  />
+                </Split>
+
+                {/* the notch before the console in the tab order (its layer is fixed: where it sits is the bay's edge): the
+              console's line keeps Tab for completion */}
+                <RunNotch
+                  session={session}
+                  detail={detail}
+                  runs={runs}
+                  paused={paused}
+                  debugging={debugging}
+                  script={isJl ? current : null}
+                  runtime={julia && `julia ${julia.version}`}
+                  onRun={() => run("file")}
+                  onCell={runCellAtCursor}
+                  onInterrupt={() => {
+                    api.interrupt().catch(fail);
                   }}
+                  onRestart={() => {
+                    api.restart().catch(fail);
+                  }}
+                  onRuntimes={() => {
+                    api.manageRuntimes().catch(fail);
+                  }}
+                  onDebug={command}
+                  onLine={showLine}
+                  handle={notch}
                 />
+                <Console
+                  runs={runs}
+                  running={running}
+                  state={session}
+                  hidden={hidden.b}
+                  onHidden={(h) => toggle("b", h)}
+                  onRun={runConsole}
+                  onFigure={(run, n) => showFigure({ run, n })}
+                />
+              </div>
 
-                <FigurePanel
-                  {...fit.panel("f")}
-                  hidden={figureOpen && laid.f}
-                  away={!figureOpen}
-                  onHidden={(h) => (h ? closeFigure() : toggle("f", false))}
-                  width={figureOpen ? figW : 0}
-                  onSave={(f) =>
-                    saveFigure(f, { ws, documents: info?.documents, home, pickSave: pickSave.pick, show, fail })
+              <Panel
+                help={HELP.workspace}
+                name="Workspace"
+                count={julia ? `julia ${julia.version}` : session === "starting" ? "starting…" : ""}
+                side="right"
+                {...fit.panel("r")}
+                icon="a-variables"
+                width={WORKSPACE_W}
+              >
+                <WorkspacePanel
+                  tab={workspaceTab}
+                  onTab={setWorkspaceTab}
+                  variables={variables}
+                  figures={figures}
+                  shown={figureOpen ? shown : null}
+                  onCopy={copy}
+                  onError={fail}
+                  onShow={(f) => {
+                    // the card that is selected, clicked again: deselected, and the pane next to the script closes
+                    if (figureOpen && fit.shown("f") && shown?.run === f.run && shown.n === f.n) closeFigure();
+                    else showFigure(f);
+                  }}
+                  paused={!!paused}
+                  debug={
+                    <Debug
+                      paused={paused}
+                      debugging={debugging}
+                      current={isJl ? current : null}
+                      breakpoints={breakpointsByFile}
+                      onStart={() => run("file", undefined, 1, true)}
+                      onCommand={command}
+                      onBreakpoints={setBreakpoints}
+                      onOpen={(p) => open(p, "look")}
+                      onError={fail}
+                    />
                   }
                 />
-              </Split>
-
-              {/* the notch before the console in the tab order (its layer is fixed: where it sits is the bay's edge): the
-              console's line keeps Tab for completion */}
-              <RunNotch
-                session={session}
-                detail={detail}
-                runs={runs}
-                paused={paused}
-                debugging={debugging}
-                script={isJl ? current : null}
-                runtime={julia && `julia ${julia.version}`}
-                onRun={() => run("file")}
-                onCell={runCellAtCursor}
-                onInterrupt={() => {
-                  api.interrupt().catch(fail);
-                }}
-                onRestart={() => {
-                  api.restart().catch(fail);
-                }}
-                onRuntimes={() => {
-                  api.manageRuntimes().catch(fail);
-                }}
-                onDebug={command}
-                onLine={showLine}
-                handle={notch}
-              />
-              <Console
-                runs={runs}
-                running={running}
-                state={session}
-                hidden={hidden.b}
-                onHidden={(h) => toggle("b", h)}
-                onRun={runConsole}
-                onFigure={(run, n) => showFigure({ run, n })}
-              />
-            </div>
-
-            <Panel
-              help={HELP.workspace}
-              name="Workspace"
-              count={julia ? `julia ${julia.version}` : session === "starting" ? "starting…" : ""}
-              side="right"
-              {...fit.panel("r")}
-              icon="a-variables"
-              width={WORKSPACE_W}
-            >
-              <WorkspacePanel
-                tab={workspaceTab}
-                onTab={setWorkspaceTab}
-                variables={variables}
-                figures={figures}
-                shown={figureOpen ? shown : null}
-                onCopy={copy}
-                onError={fail}
-                onShow={(f) => {
-                  // the card that is selected, clicked again: deselected, and the pane next to the script closes
-                  if (figureOpen && fit.shown("f") && shown?.run === f.run && shown.n === f.n) closeFigure();
-                  else showFigure(f);
-                }}
-                paused={!!paused}
-                debug={
-                  <Debug
-                    paused={paused}
-                    debugging={debugging}
-                    current={isJl ? current : null}
-                    breakpoints={breakpointsByFile}
-                    onStart={() => run("file", undefined, 1, true)}
-                    onCommand={command}
-                    onBreakpoints={setBreakpoints}
-                    onOpen={(p) => open(p, "look")}
-                    onError={fail}
-                  />
-                }
-              />
-            </Panel>
-          </main>
+              </Panel>
+            </main>
+          </BoardSwitch>
         )}
 
         <WindowDialogs

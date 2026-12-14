@@ -238,6 +238,17 @@
       "from": "kit"
     },
     {
+      "id": "view.board",
+      "label": "Board",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Alt B"
+      ],
+      "when": "a folder or hub is open; again, back to the script and panels as they were"
+    },
+    {
       "id": "view.theme.light",
       "label": "Light",
       "menu": [
