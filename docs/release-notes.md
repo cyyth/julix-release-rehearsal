@@ -2,6 +2,13 @@
 
 What changed in each release of Julix, newest first. Every release on [GitHub](https://github.com/paperboatlab/julix/releases) has the full list.
 
+## 0.5.3
+
+Not released yet.
+
+- **Dragging a figure to a Board always lands** (julix#271): a figure the Board already has, the same figure again, or one with the same name from another script or run each make a card of their own, and cards with one name show apart.
+- **The run dock stays in Board view** (julix#273): Run, Interrupt and Restart are there while you look at the Board.
+
 ## 0.5.2
 
 Not released yet.
