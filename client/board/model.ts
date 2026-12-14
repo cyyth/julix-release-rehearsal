@@ -7,6 +7,7 @@
 import {
   arrange,
   layoutOf as recorded,
+  placeCard,
   type BoardCard as KitCard,
   type BoardLayout,
   type Size as KitSize,
@@ -126,4 +127,46 @@ export function figureOf(c: BoardCard, figures: readonly Figure[]): { figure: Fi
 export function showOf(c: BoardCard, kind: "scalar" | "vector" | "matrix" | undefined): "number" | "table" | "plot" {
   if (c.show) return c.show;
   return kind === "vector" ? "plot" : kind === "matrix" ? "table" : "number";
+}
+
+/** What is dragged out of the Workspace panel to a Board: a variable by its row, a whole figure by its card. */
+export type Dragged =
+  | { kind: "variable"; name: string; type: string }
+  | { kind: "figure"; script: string; figure: number };
+/** The drag's own type in its `dataTransfer`: the Board takes a drag that has it (its data stays in the page). */
+export const DRAG_TYPE = "application/x-julix-card";
+
+/** A dragged thing's name, as its card will be called. */
+export const draggedName = (d: Dragged) => (d.kind === "variable" ? d.name : `Figure ${d.figure}`);
+
+/** The size a dropped card takes: a figure L; a vector, range, matrix or array M (a small plot or table); else S. */
+export function dropSize(d: Dragged): BoardSize {
+  if (d.kind === "figure") return "L";
+  return /^(Vector|Matrix|Array|StepRange|UnitRange|LinRange|StepRangeLen|AbstractRange)\b/.test(d.type) ? "M" : "S";
+}
+
+/** A card id no card of the Board has: c1, c2, … */
+export function freshId(b: Board): string {
+  const taken = new Set(b.cards.map((c) => c.id));
+  let n = b.cards.length + 1;
+  while (taken.has(`c${n}`)) n++;
+  return `c${n}`;
+}
+
+/** The card a drop makes on Board `b`: live (it follows each run), at its drop size. */
+export function cardOf(d: Dragged, b: Board): BoardCard {
+  const id = freshId(b);
+  const size = dropSize(d);
+  return d.kind === "variable"
+    ? { id, kind: "variable", name: d.name, size }
+    : { id, kind: "figure", script: d.script, figure: d.figure, size };
+}
+
+/** The Board with a dropped card: first in its file; at the cell it was let go on (the others making room, every
+ *  place resolved as `withLayout` does), or in the automatic order when no cell is given (a drop on the Board's tab)
+ *  or the Board was empty. */
+export function withDropped(b: Board, card: BoardCard, at?: { col: number; row: number }): Board {
+  const next = { ...b, cards: [card, ...b.cards] };
+  if (!at || !b.cards.length) return next;
+  return withLayout(next, placeCard(layoutOf(next), card.id, at, "", KIT_SIZE[card.size]));
 }

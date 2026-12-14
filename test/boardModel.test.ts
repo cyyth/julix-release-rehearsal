@@ -1,6 +1,6 @@
 // The Board as Julix keeps it and as the kit's Board takes it (client/board/model.ts): the layout made from the cards,
 // an arrangement written back into them with no two cards on one cell, Reset layout, a removal and its Undo, new names
-// and files, the figure a card shows and how a variable shows.
+// and files, the figure a card shows and how a variable shows; a card dropped on a Board (stage 6).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as Kit from "@paperboatlab/ui/board";
@@ -9,8 +9,23 @@ import type { Board, BoardCard } from "../shared/boards.ts";
 import type { Figure } from "../shared/types.ts";
 import { bundled } from "./bundle.ts";
 
-const { figureOf, freshFile, freshName, kitCards, lastUsed, layoutOf, showOf, withCard, withLayout, withoutCard } =
-  await bundled<typeof Model>("client/board/model.ts");
+const {
+  cardOf,
+  draggedName,
+  dropSize,
+  figureOf,
+  freshFile,
+  freshId,
+  freshName,
+  kitCards,
+  lastUsed,
+  layoutOf,
+  showOf,
+  withCard,
+  withDropped,
+  withLayout,
+  withoutCard,
+} = await bundled<typeof Model>("client/board/model.ts");
 const { arrange, moveInstrument, resizeInstrument, spanInstrument } = await bundled<typeof Kit>(
   "node_modules/@paperboatlab/ui/src/board/layout.ts",
 );
@@ -157,4 +172,55 @@ test("a figure card follows its script's latest run; a variable shows by what it
   assert.equal(showOf(v("x"), "matrix"), "table");
   assert.equal(showOf(v("x"), undefined), "number");
   assert.equal(showOf(v("x", { show: "table" }), "vector"), "table");
+});
+
+test("a dropped card: its size by what it is, a fresh id, live", () => {
+  assert.equal(dropSize({ kind: "figure", script: "a.jl", figure: 1 }), "L");
+  assert.equal(dropSize({ kind: "variable", name: "θ", type: "Vector{Float64}" }), "M");
+  assert.equal(dropSize({ kind: "variable", name: "r", type: "UnitRange{Int64}" }), "M");
+  assert.equal(dropSize({ kind: "variable", name: "A", type: "Matrix{Float64}" }), "M");
+  assert.equal(dropSize({ kind: "variable", name: "c", type: "Float64" }), "S");
+  assert.equal(dropSize({ kind: "variable", name: "s", type: "String" }), "S");
+  assert.equal(draggedName({ kind: "figure", script: "a.jl", figure: 2 }), "Figure 2");
+  assert.equal(draggedName({ kind: "variable", name: "θ", type: "Float64" }), "θ");
+  assert.equal(freshId({ ...BOARD, cards: [v("c1"), v("c3")] }), "c4", "past the ids taken");
+  assert.equal(freshId({ ...BOARD, cards: [] }), "c1");
+  assert.equal(freshId(BOARD), "c5");
+  assert.deepEqual(cardOf({ kind: "variable", name: "θ", type: "Vector{Float64}" }, BOARD), {
+    id: "c5",
+    kind: "variable",
+    name: "θ",
+    size: "M",
+  });
+  assert.deepEqual(cardOf({ kind: "figure", script: "a.jl", figure: 2 }, BOARD), {
+    id: "c5",
+    kind: "figure",
+    script: "a.jl",
+    figure: 2,
+    size: "L",
+  });
+});
+
+test("a card dropped on a cell takes it, the others make room; on a tab or an empty Board, the automatic order", () => {
+  const card = v("n");
+  const on = withDropped(BOARD, card, { col: 4, row: 0 });
+  assert.equal(on.cards[0].id, "n", "first in the file");
+  assert.deepEqual(on.cards[0].at, [4, 0], "where it was let go");
+  fits(on);
+  const shown = arrange(kitCards(on), layoutOf(on), on.columns);
+  const n = shown.instruments.find((i) => i.block === "n");
+  assert.deepEqual([n?.col, n?.row], [4, 0], "the kit shows it there");
+  // on a Board with kept places, too
+  const kept = withLayout(BOARD, moveInstrument(arranged(BOARD), "c", 5, 0));
+  const again = withDropped(kept, v("m"), { col: 0, row: 0 });
+  assert.deepEqual(again.cards[0].at, [0, 0]);
+  fits(again);
+  // its tab: no cell, the automatic order, nothing else moved
+  const tabbed = withDropped(BOARD, card);
+  assert.deepEqual(
+    tabbed.cards.map((c) => [c.id, c.at]),
+    [["n", undefined], ...BOARD.cards.map((c) => [c.id, undefined])],
+  );
+  // an empty Board: the card, in the automatic order
+  assert.deepEqual(withDropped({ ...BOARD, cards: [] }, card, { col: 3, row: 2 }).cards, [card]);
 });

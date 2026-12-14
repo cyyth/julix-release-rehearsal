@@ -81,7 +81,8 @@ import { running as isRunning } from "./state/session.ts";
 import { julixCommands, type PanelId } from "./commands.ts";
 import { BoardView } from "./board/BoardView.tsx";
 import { useBoards } from "./board/useBoards.ts";
-import { lastUsed } from "./board/model.ts";
+import { cardOf, draggedName, lastUsed, withDropped, withoutCard } from "./board/model.ts";
+import { useBoardDrag } from "./board/useBoardDrag.ts";
 
 /** Screenshot and annotate's files, as base64 for the server (POST /api/screenshots). */
 async function saveShots(files: ShotFile[]) {
@@ -271,6 +272,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const shownBoard =
     boards.list.find((b) => b.file === viewing) ??
     (boards.draft?.file === viewing ? boards.draft : undefined) ??
+    (boards.spare?.file === viewing ? boards.spare : undefined) ??
     lastUsed(boards.list, boards.last) ??
     boards.draft;
   const toBoard = (on: boolean) => {
@@ -288,6 +290,72 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       boards.setLast(file);
     },
     [boards.setLast],
+  );
+  // Dragging to a Board (stage 6): a variable's row or a figure's card dragged out of the Workspace panel shows the
+  // Board the moment the pointer leaves the panel; passing over a tab shows that Board. A drop adds the card and goes
+  // back to the script, with a note to Show it (it settles in its place) or Undo; Esc or the strip just goes back.
+  const [landed, setLanded] = useState<string | null>(null);
+  const land = (id: string) => {
+    setLanded(null);
+    requestAnimationFrame(() => setLanded(id));
+  };
+  const viewingBefore = useRef<string | null>(null);
+  const boardDrag = useBoardDrag({
+    onStart: () => {
+      viewingBefore.current = viewing;
+      setViewing((shownBoard ?? boards.open()).file);
+    },
+    onSwitch: () => setOnBoard(true),
+    onPeek: (file) => setViewing(file ?? boards.makeSpare().file),
+    onDrop: (item, file, at) => {
+      const to = boards.list.find((b) => b.file === file) ?? [boards.draft, boards.spare].find((b) => b?.file === file);
+      if (!to) return;
+      const card = cardOf(item, to.board);
+      const fresh = !boards.list.some((b) => b.file === file);
+      boards.change(file, (b) => withDropped(b, card, at));
+      boards.setLast(file);
+      setViewing(file);
+      setLanded(card.id);
+      setOnBoard(false);
+      show({
+        ...toast("julix.msg.board-card-added", { card: draggedName(item), board: to.board.name }),
+        actions: [
+          {
+            label: "Show",
+            run: () => {
+              setViewing(file);
+              boards.setLast(file);
+              setOnBoard(true);
+              land(card.id);
+            },
+          },
+          {
+            label: "Undo",
+            primary: true,
+            run: () => (fresh ? boards.remove(file) : boards.change(file, (b) => withoutCard(b, card.id))),
+          },
+        ],
+      });
+    },
+    onEnd: (dropped) => {
+      if (!dropped) {
+        setOnBoard(false);
+        setViewing(viewingBefore.current);
+      }
+      boards.dropSpare();
+    },
+  });
+  const backTo = current ? baseName(current) : "the script";
+  const boardDragging = useMemo(
+    () =>
+      boardDrag.drag && {
+        ...boardDrag.drag,
+        peek: boardDrag.peek,
+        drop: boardDrag.drop,
+        cancel: boardDrag.cancel,
+        backTo,
+      },
+    [boardDrag, backTo],
   );
   // the focus moves to the Board, and back to where it was in the work (the script, a panel) when the work shows again
   const focusWas = useRef<HTMLElement | null>(null);
@@ -760,7 +828,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
             className="ws-switch"
             showBoard={onBoard}
             board={
-              (onBoard || boards.list.length > 0) &&
+              (onBoard || boards.list.length > 0 || boardDragging) &&
               shownBoard && (
                 <div className="ws board-ws">
                   <Panel
@@ -782,6 +850,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                       figures={figures}
                       variables={variables}
                       show={show}
+                      drag={boardDragging}
+                      landed={landed}
                     />
                   </div>
                   <Panel
@@ -942,6 +1012,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   shown={figureOpen ? shown : null}
                   onCopy={copy}
                   onError={fail}
+                  onDragOut={ws ? boardDrag.start : undefined}
                   onShow={(f) => {
                     // the card that is selected, clicked again: deselected, and the pane next to the script closes
                     if (figureOpen && fit.shown("f") && shown?.run === f.run && shown.n === f.n) closeFigure();

@@ -647,6 +647,16 @@ export const MESSAGES = msg([
     meaning: "The Board was removed (its ⋯ › Remove board), and its file in .julix/boards/ with it.",
     fix: "Undo brings the Board back, with every card on it.",
   },
+  {
+    id: "julix.msg.board-card-added",
+    level: "done",
+    from: "page",
+    title: "{card} added to {board}",
+    params: { card: "the card's name (a variable, or Figure n)", board: "the Board's name" },
+    meaning:
+      "A variable or a figure dragged out of the Workspace panel was let go on a Board, and the Board's file in .julix/boards/ was written with it. The card follows each run.",
+    fix: "Show goes to the Board, where the card settles in its place; Undo takes it off again.",
+  },
 
   // ── Make a package ──
   {

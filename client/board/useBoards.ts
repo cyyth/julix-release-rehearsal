@@ -15,6 +15,8 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
   const [loaded, setLoaded] = useState(false);
   // a Board not yet in a file: the one the key shows in a folder with none, until something is done with it
   const [draft, setDraft] = useState<BoardFile | null>(null);
+  // the empty Board a drag shows over "New board": kept only if something is dropped on it
+  const [spare, setSpare] = useState<BoardFile | null>(null);
   const [last, setLastFile] = useState<string | null>(null);
   useEffect(() => {
     setLastFile((root && readStored(lastKey(root), (v): v is string => typeof v === "string")) || null);
@@ -76,7 +78,9 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
   /** A Board changed: shown at once, kept in its file. */
   const change = useCallback(
     (file: string, next: (b: Board) => Board) => {
-      const now = listRef.current.find((b) => b.file === file)?.board ?? (draft?.file === file ? draft.board : null);
+      const now =
+        listRef.current.find((b) => b.file === file)?.board ??
+        (draft?.file === file ? draft.board : spare?.file === file ? spare.board : null);
       if (!now) return;
       const board = next(now);
       if (board === now) return;
@@ -86,10 +90,11 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
         : [...listRef.current, { file, board }];
       listRef.current = list;
       setList(list);
-      if (!there) setDraft(null);
+      if (!there && draft?.file === file) setDraft(null);
+      if (!there && spare?.file === file) setSpare(null);
       send(api.putBoard(file, board));
     },
-    [draft, send],
+    [draft, spare, send],
   );
 
   /** A new, empty Board, kept in a file of its own at once; it becomes the one used last. */
@@ -180,8 +185,52 @@ export function useBoards(root: string | null, fail: (e: unknown) => void) {
     return made;
   }, [draft, last]);
 
+  /** The empty Board "New board" shows during a drag (the same one until the drag ends): not in a file until a drop. */
+  const makeSpare = useCallback((): BoardFile => {
+    if (spare) return spare;
+    const all = draft ? [...listRef.current, draft] : listRef.current;
+    const name = freshName(all);
+    const made = { file: freshFile(name, all), board: { name, columns: DEFAULT_COLUMNS, cards: [] } };
+    setSpare(made);
+    return made;
+  }, [draft, spare]);
+  /** The drag ended: its spare Board, if nothing was dropped on it, goes. */
+  const dropSpare = useCallback(() => setSpare(null), []);
+
   return useMemo(
-    () => ({ list, bad, loaded, draft, last, setLast, change, create, rename, remove, restore, open }),
-    [list, bad, loaded, draft, last, setLast, change, create, rename, remove, restore, open],
+    () => ({
+      list,
+      bad,
+      loaded,
+      draft,
+      spare,
+      last,
+      setLast,
+      change,
+      create,
+      rename,
+      remove,
+      restore,
+      open,
+      makeSpare,
+      dropSpare,
+    }),
+    [
+      list,
+      bad,
+      loaded,
+      draft,
+      spare,
+      last,
+      setLast,
+      change,
+      create,
+      rename,
+      remove,
+      restore,
+      open,
+      makeSpare,
+      dropSpare,
+    ],
   );
 }

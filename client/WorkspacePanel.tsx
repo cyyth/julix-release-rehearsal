@@ -1,13 +1,14 @@
 // The Workspace card: the session's variables (filtered by name), the debugger (Debug.tsx), and every
-// figure kept, by run.
+// figure kept, by run. A variable's row and a figure's card are dragged out of it to a Board (board/useBoardDrag.ts).
 import { Key, RemoveKey, Tabs, VariableEditor, VariableList, VariableRow, type ValueGridValue } from "@paperboatlab/ui";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { Heatmap, Plot2D } from "@paperboatlab/ui/plot";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { type DragEvent, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Figure, type Variable } from "./api.ts";
 import { FIGURE } from "../shared/types.ts";
 
 import type { FigureRef } from "./state/figures.ts";
+import type { Dragged } from "./board/model.ts";
 const time = (iso: string) => (iso ? new Date(iso).toTimeString().slice(0, 5) : "");
 
 /** What a type is, briefly: `Matrix{Float64}` stays, a long parametric type keeps its head. */
@@ -25,6 +26,7 @@ export function WorkspacePanel({
   onError,
   debug,
   paused,
+  onDragOut,
 }: {
   tab: WorkspaceTab;
   onTab: (t: WorkspaceTab) => void;
@@ -36,6 +38,8 @@ export function WorkspacePanel({
   onShow: (f: FigureRef) => void;
   onCopy: (text: string, what: string) => void;
   onError: (e: unknown) => void;
+  /** A variable's row or a figure's card dragged (to a Board, once it leaves the panel); absent: neither drags. */
+  onDragOut?: (d: Dragged, e: DragEvent) => void;
 }) {
   const [filter, setFilter] = useState("");
   const vars = useMemo(
@@ -95,7 +99,7 @@ export function WorkspacePanel({
               // biome-ignore lint/a11y/noStaticElementInteractions: a double-click on a row's head is the mouse's shortcut; the keyboard has the inspector's Open key
               <div
                 key={v.name}
-                title={`${v.name}::${v.type}\n${v.summary}\n\nDouble-click opens it`}
+                title={`${v.name}::${v.type}\n${v.summary}\n\nDouble-click opens it${onDragOut ? "; drag it to a Board" : ""}`}
                 onDoubleClick={(e) => (e.target as Element).closest(".var-row-head") && edit(v)}
               >
                 <VariableRow
@@ -104,6 +108,7 @@ export function WorkspacePanel({
                   value={v.summary}
                   open={sel === v.name}
                   onOpen={() => setSel(v.name)}
+                  onDragStart={onDragOut && ((e) => onDragOut({ kind: "variable", name: v.name, type: v.type }, e))}
                 >
                   <Inspect v={v} onCopy={onCopy} onEdit={() => edit(v)} />
                 </VariableRow>
@@ -138,14 +143,17 @@ export function WorkspacePanel({
                   type="button"
                   className={`frow${shown?.run === run && shown.n === f.n ? " on" : ""}`}
                   onClick={() => onShow({ run, n: f.n })}
+                  title={onDragOut ? "Show it; drag it to a Board" : undefined}
+                  draggable={!!onDragOut}
+                  onDragStart={onDragOut && ((e) => onDragOut({ kind: "figure", script: f.source, figure: f.n }, e))}
                 >
                   {f.mime !== FIGURE ? (
                     <span className="fth">
-                      <img src={api.figure(f)} alt="" loading="lazy" />
+                      <img src={api.figure(f)} alt="" loading="lazy" draggable={false} />
                     </span>
                   ) : f.thumb ? (
                     <span className="fth paper">
-                      <img src={api.thumb(f)} alt="" loading="lazy" />
+                      <img src={api.thumb(f)} alt="" loading="lazy" draggable={false} />
                     </span>
                   ) : (
                     <span className="fth scene">plot</span>

@@ -494,6 +494,11 @@
       "title": "{board} removed"
     },
     {
+      "id": "julix.msg.board-card-added",
+      "kind": "message",
+      "title": "{card} added to {board}"
+    },
+    {
       "id": "julix.msg.package-name",
       "kind": "message",
       "title": "{name} isn't a package name: a-z, 0-9 and -"
