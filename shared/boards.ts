@@ -2,6 +2,7 @@
 // Board must hold to be one (`readBoard`, which both the file's reader and the PUT route check with), and the name of
 // the file a Board's name makes (`boardFile`).
 
+import { isNum } from "./numbers.ts";
 import type { Values } from "./types.ts";
 
 export const SIZES = ["S", "M", "L", "XL"] as const;
@@ -206,7 +207,25 @@ export type PinnedVariable = {
 };
 export type Pinned = PinnedFigure | PinnedVariable;
 
-const isNumber = (x: unknown) => typeof x === "number" || x === null; // JSON keeps NaN and ±Inf as null
+const isNumber = isNum; // a number, or its text (NaN, Inf, -Inf, a big integer); null in a pin from 0.5.0, NaN or ±Inf
+/** `values` with the nulls a pin from before NaN and ±Inf were text kept as NaN (all the file kept of them). */
+function nullsAsNaN(values: Values): Values {
+  const fix = (xs: unknown[]) => xs.map((x) => x ?? "NaN") as never;
+  switch (values.kind) {
+    case "scalar":
+      return { kind: "scalar", value: values.value ?? "NaN" };
+    case "vector":
+      return { kind: "vector", values: fix(values.values) };
+    case "matrix":
+      return { kind: "matrix", rows: values.rows.map(fix) };
+    case "series":
+      return {
+        ...values,
+        t: fix(values.t),
+        channels: values.channels.map((c) => ({ ...c, values: fix(c.values) })),
+      };
+  }
+}
 /** `v` as a pinned card's data, or a `BoardInvalid` saying why it is none. */
 export function readPinned(v: unknown): Pinned {
   const where = "the pinned data";
@@ -255,7 +274,7 @@ export function readPinned(v: unknown): Pinned {
       name: text(v, "name", where, true) as string,
       type: text(v, "type", where) ?? "",
       summary: text(v, "summary", where) ?? "",
-      values: values as Values | null,
+      values: values === null ? null : nullsAsNaN(values as Values),
       time,
     };
   }

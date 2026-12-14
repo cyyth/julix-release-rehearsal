@@ -19,6 +19,7 @@ import {
 import { FIGURE } from "../../shared/types.ts";
 import { plotsOf } from "../figure/layout.ts";
 import { type SceneAxis2D, unpackScene } from "../figure/scene.ts";
+import { toNumber, toNumbers } from "../../shared/numbers.ts";
 import { cardName, kitCards, layoutOf } from "./model.ts";
 
 /** What a card shows when the Board is saved: its run's figure or variable (live, or the copy a pinned card keeps, in
@@ -64,8 +65,8 @@ function f32(x: number): number {
 }
 const numbers = (a: ArrayLike<number>): number[] =>
   a instanceof Float32Array ? Array.from(a, f32) : Array.from(a, (x) => Number(x));
-/** JSON keeps NaN and ±Inf as null: a value the card had, but not which, so NaN. */
-const num = (x: number | null) => (x === null ? Number.NaN : x);
+/** A card's number as a float for the file: NaN and ±Inf came as text (as null, from a pin before they did: NaN). */
+const num = toNumber;
 
 const sameNumbers = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
@@ -256,7 +257,8 @@ function figureCard(m: Made, c: BoardCard, pin: PinnedFigure): TomlTable {
   return out;
 }
 
-/** A variable card: its number as a parameter, its vector or matrix as a table and a view, a time series as its
+/** A variable card: its number as a parameter, its vector or matrix as a plain table (by index, with no view: a
+ *  vector holds no times, and a results viewer would graph a time view of it over the index), a time series as its
  *  signals over its own times and a time view, else its words. */
 function variableCard(m: Made, c: BoardCard, v: PinnedVariable): TomlTable {
   const out: TomlTable = { shown: v.time };
@@ -268,8 +270,8 @@ function variableCard(m: Made, c: BoardCard, v: PinnedVariable): TomlTable {
     out.parameter = v.name;
     return out;
   }
-  if (vals.kind === "series" && vals.t.length && forward(vals.t)) {
-    const t = m.table(c.id, vals.t, false);
+  if (vals.kind === "series" && vals.t.length && forward(toNumbers(vals.t))) {
+    const t = m.table(c.id, toNumbers(vals.t), false);
     const ids = vals.channels.map(
       (ch) =>
         m.signal(
@@ -323,7 +325,6 @@ function variableCard(m: Made, c: BoardCard, v: PinnedVariable): TomlTable {
     rows,
     v.name,
   );
-  m.views.push({ name: v.name, mode: "time", signals: [s.id] });
   out.signals = [s.id];
   return out;
 }

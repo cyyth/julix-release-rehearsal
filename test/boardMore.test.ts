@@ -134,10 +134,11 @@ test(
       const kit = await bundled<typeof Kit>("test/pbrKit.ts");
       const r = await kit.readResults(new Uint8Array(fs.readFileSync(to)));
       assert.deepEqual(
-        r.views.map((v) => v.name),
-        ["θ"],
-        "only the card",
+        r.signals.map((s) => s.id),
+        ["v3.θ"],
+        "only the card: its values, a plain table with no view (a vector holds no times)",
       );
+      assert.deepEqual(r.views, []);
     }),
 );
 

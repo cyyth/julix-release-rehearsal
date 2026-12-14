@@ -225,16 +225,6 @@ signals = ["c1.lines", "c1.scatter", "c1.stairs", "c1.scatterlines", "c1.stem", 
 x = [-0.25, 5.25]
 
 [[results.view]]
-name = "θ"
-mode = "time"
-signals = ["c2.θ"]
-
-[[results.view]]
-name = "A"
-mode = "time"
-signals = ["c4.A"]
-
-[[results.view]]
 name = "Figure 3"
 mode = "xy"
 signals = ["c6.θ_ω.x", "c6.θ_ω.y"]

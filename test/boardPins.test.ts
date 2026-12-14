@@ -140,7 +140,7 @@ test(
       assert.match(await cardOn(page, "θ").locator("figcaption").innerText(), /Vector\{Float64\} · pinned/);
       assert.deepEqual(
         await cardOn(page, "θ").locator("table.values-table tbody td").allInnerTexts(),
-        ["1", "0.8", "0.3", "−0.2", "−0.6", "−0.7"],
+        ["1.0", "0.8", "0.3", "-0.2", "-0.6", "-0.7"],
         "θ as its pinned run left it, its values",
       );
       await shot(page, "run-again");

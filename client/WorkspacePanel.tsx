@@ -17,7 +17,8 @@ import { api, type Figure, type Variable } from "./api.ts";
 import { FIGURE } from "../shared/types.ts";
 
 import type { FigureRef } from "./state/figures.ts";
-import { ARRAY_TYPE, type Dragged, SERIES_TYPE } from "./board/model.ts";
+import type { Dragged } from "./board/model.ts";
+import { finiteSamples, toNumber, toNumbers } from "../shared/numbers.ts";
 import { arraySize, ValuesTable } from "./ValuesTable.tsx";
 
 /** What a type is, briefly: `Matrix{Float64}` stays, a long parametric type keeps its head. */
@@ -71,11 +72,11 @@ export function WorkspacePanel({
           value: !r
             ? v.summary
             : r.kind === "scalar"
-              ? r.value
+              ? toNumber(r.value)
               : r.kind === "vector"
-                ? r.values
+                ? toNumbers(r.values)
                 : r.kind === "matrix"
-                  ? r.rows
+                  ? r.rows.map(toNumbers)
                   : v.summary,
         }),
       () => setEditing({ v, value: v.summary }),
@@ -220,20 +221,19 @@ function Inspect({
   onEdit: () => void;
 }) {
   const [vals, setVals] = useState<Values>(null);
-  const plottable = ARRAY_TYPE.test(v.type) || SERIES_TYPE.test(v.type);
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the variable changes (its type and summary are the triggers)
   useEffect(() => {
     let live = true;
     setVals(null);
-    if (plottable)
-      api.values(v.name).then(
-        (r) => live && setVals(r),
-        () => {},
-      );
+    // any type: the session says whether it holds numbers (an Adjoint, a view, a BitVector do), as for a Board's card
+    api.values(v.name).then(
+      (r) => live && setVals(r),
+      () => {},
+    );
     return () => {
       live = false;
     };
-  }, [v.name, v.type, v.summary, plottable]);
+  }, [v.name, v.type, v.summary]);
   return (
     <div className="insp">
       <div className="ih">
@@ -247,13 +247,16 @@ function Inspect({
       {(vals?.kind === "vector" || vals?.kind === "matrix") && (
         <div className="ivalues">
           <small>{arraySize(vals, v.type)}</small>
-          <ValuesTable vals={vals} label={`${v.name}: its values by index`} />
+          <ValuesTable vals={vals} type={v.type} label={`${v.name}: its values by index`} />
         </div>
       )}
       {vals?.kind === "series" && (
         <div className="iplot">
           <Plot2D
-            series={vals.channels.map((c) => ({ x: vals.t, y: c.values, label: c.label }))}
+            series={vals.channels.map((c) => {
+              const s = finiteSamples(vals.t, c.values);
+              return { x: s.times, y: s.values, label: c.label };
+            })}
             axes={{
               grid: true,
               xlabel: { text: "t" },

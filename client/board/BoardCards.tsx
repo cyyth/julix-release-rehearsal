@@ -12,6 +12,7 @@ import { DisplayInstrument, GraphInstrument, Instrument, TexText } from "@paperb
 import { baseName } from "@paperboatlab/ui/workspace";
 import { Suspense, lazy, memo, useCallback, useEffect, useState } from "react";
 import { api, type Figure, type Values, type Variable } from "../api.ts";
+import { finiteSamples } from "../../shared/numbers.ts";
 import { arraySize, ValuesTable } from "../ValuesTable.tsx";
 import type { BoardCard, Pinned, PinnedFigure } from "../../shared/boards.ts";
 import type { FigureSource } from "./BoardFigure.tsx";
@@ -168,7 +169,7 @@ export const VariableFace = memo(function VariableFace({
           id: `${name}${i}`,
           label: c.label,
           unit: c.unit,
-          buf: { times: vals.t, values: c.values },
+          buf: finiteSamples(vals.t, c.values),
         }))}
       />
     );
@@ -182,10 +183,15 @@ export const VariableFace = memo(function VariableFace({
         className="display board-array"
         label={`${name}: ${arraySize(vals, variable.type)}`}
       >
-        <ValuesTable vals={vals} label={`${name}: its values by index`} rows={ROWS_BY_SIZE[place.size] ?? 50} />
+        <ValuesTable
+          vals={vals}
+          type={variable.type}
+          label={`${name}: its values by index`}
+          rows={ROWS_BY_SIZE[place.size] ?? 50}
+        />
       </Instrument>
     );
-  const latest = vals?.kind === "scalar" ? vals.value : variable.summary;
+  const latest = vals?.kind === "scalar" && typeof vals.value === "number" ? vals.value : variable.summary; // NaN, Inf: as Julia says
   return <DisplayInstrument name={name} detail={detail} latest={latest} size={place.size} />;
 });
 

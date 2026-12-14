@@ -78,7 +78,7 @@ const INPUT: Parameters<typeof boardResults>[0] = {
   sources: [{ path: "pendulum.jl", text: "θ = sim()\nlines(t, θ)\n" }],
   shown: {
     c1: fig(1, scene("lines")),
-    c2: variable("θ", "Vector{Float64}", "4-element Vector{Float64}", { kind: "vector", values: [1, 0.5, null, -0] }),
+    c2: variable("θ", "Vector{Float64}", "4-element Vector{Float64}", { kind: "vector", values: [1, 0.5, "NaN", -0] }),
     c3: variable("c", "Float64", "0.25", { kind: "scalar", value: 0.25 }),
     c4: variable("A", "Matrix{Float64}", "2×3 Matrix{Float64}", {
       kind: "matrix",
@@ -128,15 +128,19 @@ test("a saved Board read back with the kit's readResults: views, signals, parame
   );
   assert.equal(new TextDecoder().decode(await r.pbr.bytes("sources/pendulum.jl")), "θ = sim()\nlines(t, θ)\n");
 
-  // one view per card that has signals, in the Board's order: the figure's lines, θ, A, the phase portrait (x–y)
+  // one view per card with signals over time, in the Board's order: the figure's lines, the phase portrait (x–y);
+  // a vector's θ and a matrix's A are plain tables, with no view (a results viewer would graph one over its index)
   assert.deepEqual(
     r.views.map((v) => [v.name, v.mode, v.signals]),
     [
       ["Figure 1", "time", ["c1.lines", "c1.scatter", "c1.stairs", "c1.scatterlines", "c1.stem", "c1.segments"]],
-      ["θ", "time", ["c2.θ"]],
-      ["A", "time", ["c4.A"]],
       ["Figure 3", "xy", ["c6.θ_ω.x", "c6.θ_ω.y"]],
     ],
+  );
+  assert.deepEqual(
+    r.views.filter((v) => (v.signals as string[]).some((id) => /^c[24]\./.test(id))),
+    [],
+    "a vector and a matrix have no view, in time or any mode",
   );
   assert.deepEqual(r.views[0].x, [-0.25, 5.25], "the figure's view at its axis's x limits");
   for (const v of r.views) for (const id of v.signals as string[]) assert.ok(r.signal(id), `${id} is a signal`);

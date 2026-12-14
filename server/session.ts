@@ -22,6 +22,7 @@ import {
 } from "./packages.ts";
 import { newsNote, packageNews, usedKinds } from "./changes.ts";
 import { say } from "../shared/messages.ts";
+import { type Num, readNum } from "../shared/numbers.ts";
 import {
   type Breakpoint,
   FIGURE,
@@ -41,9 +42,8 @@ const PACKAGE_KINDS = usedKinds();
 /** What values.jl printed, read: s<scalar>, v<vector>, m<columns>;<rows>, or a time series as t<times> and, for each
  *  channel, a line "<label>\t<unit>" and a line of its values; null for anything else (it printed nothing). */
 export function parseValues(text: string): Values | null {
-  const num = (x: string) => (x === "Inf" ? Infinity : x === "-Inf" ? -Infinity : Number(x)); // NaN reads as NaN
-  if (text.startsWith("s")) return { kind: "scalar", value: num(text.slice(1)) };
-  const list = (s: string | undefined) => (s ? s.split(",").map(num) : []);
+  const list = (s: string | undefined) => (s ? s.split(",").map(readNum) : []);
+  if (text.startsWith("s")) return { kind: "scalar", value: readNum(text.slice(1)) };
   if (text.startsWith("v")) return { kind: "vector", values: list(text.slice(1)) };
   if (text.startsWith("t")) {
     const [times, ...rest] = text.slice(1).split("\n");
@@ -57,8 +57,8 @@ export function parseValues(text: string): Values | null {
   const m = /^m(\d+);(.*)$/s.exec(text);
   if (!m) return null;
   const cols = Number(m[1]),
-    all = m[2] ? m[2].split(",").map(num) : [],
-    rows: number[][] = [];
+    all = list(m[2]),
+    rows: Num[][] = [];
   for (let i = 0; i < all.length; i += cols) rows.push(all.slice(i, i + cols));
   return { kind: "matrix", rows };
 }

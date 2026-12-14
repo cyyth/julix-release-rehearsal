@@ -1,12 +1,14 @@
 # A variable's numbers (the Workspace panel, a Board's card, the variable editor): prints s<scalar>, v<vector>,
 # m<columns>;<rows>, or a time series as t<times>, then for each channel a line "<label>\t<unit>" and a line of its
 # values. A time series is one of JulixBase's (Series, a flow run's; ResultSeries, a results file's; SystemRun), found
-# by its module's name, so the session needs no JulixBase loaded for the rest. A missing value is NaN.
+# by its module's name, so the session needs no JulixBase loaded for the rest. A missing value is NaN. An integer array
+# prints its integers (exact, past 2^53 too; a Bool as 1 or 0), anything else Float64; NaN, Inf and -Inf print as such.
 # {{VARIABLE}}: the variable, read from the session's namespace.
 let v = {{VARIABLE}}
   T = typeof(v)
   julixbase = nameof(parentmodule(T)) === :JulixBase
   reals(x) = x isa AbstractVector{<:Union{Missing, Real}} && !(x isa AbstractVector{Missing})
+  nums(x) = eltype(x) <: Bool ? Int.(x) : eltype(x) <: Integer ? x : Float64.(x)
   line(s) = replace(string(s), r"[\t\n\r]" => " ")
   function series(t, channels)
     print("t", join(Float64.(coalesce.(t, NaN)), ","))
@@ -26,8 +28,8 @@ let v = {{VARIABLE}}
   elseif julixbase && nameof(T) === :SystemRun && length(v.t) <= 100_000
     series(v.t, [(o, "", v.y[:, j]) for (j, o) in enumerate(first(v.system.outputs, 8))])
   elseif v isa AbstractVector{<:Real} && length(v) <= 100_000
-    print("v", join(Float64.(v), ","))
+    print("v", join(nums(v), ","))
   elseif v isa AbstractMatrix{<:Real} && all(<=(400), size(v))
-    print("m", size(v, 2), ";", join(Float64.(vec(permutedims(v))), ","))
+    print("m", size(v, 2), ";", join(nums(vec(permutedims(v))), ","))
   end
 end;

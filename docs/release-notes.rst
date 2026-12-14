@@ -4,6 +4,18 @@ Release notes
 What changed in each release of Julix, newest first. Every release on
 `GitHub <https://github.com/paperboatlab/julix/releases>`_ has the full list.
 
+0.5.1
+-----
+
+Not released yet.
+
+- **A vector's values as Julia shows them**: ``NaN``, ``Inf`` and ``-Inf`` show as such (they showed as ``−∞``), an
+  integer shows exactly (``1234567``, not ``1234570``) and a float as Julia prints it (``1.0e20``, ``0.1234567891``);
+  selecting a value and copying it gives that text. A BitVector, an Adjoint, a Transpose, a view and a range open as a
+  table in the Workspace panel, as on the Board. The editor's result chips tell a vector's first values and a matrix's
+  size instead of drawing a sparkline or a heatmap. **Save board as .pbr** writes a vector as a plain table, with no
+  time view for a results viewer to graph.
+
 0.5.0
 -----
 

@@ -478,7 +478,7 @@ test("a pin's data as the page sends it: a variable's kept, read back, forgotten
     name: "θ",
     type: "Vector{Float64}",
     summary: "3-element Vector{Float64}",
-    values: { kind: "vector", values: [1, null, 3] },
+    values: { kind: "vector", values: [1, "NaN", 3] },
     time: "2026-12-14T14:02:11Z",
   };
   assert.deepEqual(boards.putPin("b", "c1", theta), theta);
@@ -496,6 +496,15 @@ test("a pin's data as the page sends it: a variable's kept, read back, forgotten
     null,
   ])
     assert.deepEqual((boards.putPin("b", "c2", { ...theta, values }) as { values: unknown }).values, values);
+  // NaN, Inf and -Inf are kept as text, an integer past 2^53 as its digits; a pin from 0.5.0 kept NaN and ±Inf as null: NaN
+  const odd = { kind: "vector", values: ["NaN", "Inf", "-Inf", "123456789012345678901", 2] };
+  assert.deepEqual((boards.putPin("b", "c3", { ...theta, values: odd }) as { values: unknown }).values, odd);
+  const old = { kind: "series", t: [0, null], channels: [{ label: "y", values: [null, 1] }] };
+  assert.deepEqual((boards.putPin("b", "c3", { ...theta, values: old }) as { values: unknown }).values, {
+    kind: "series",
+    t: [0, "NaN"],
+    channels: [{ label: "y", values: ["NaN", 1] }],
+  });
   refuses(() => boards.putPin("b", "c1", { ...theta, values: { kind: "vector", values: ["x"] } }), 400, /values/);
   refuses(() => boards.putPin("b", "c1", { ...theta, time: undefined }), 400, /time is missing/);
   refuses(() => boards.putPin("b", "c1", { ...theta, kind: "plot" }), 400, /kind must be/);

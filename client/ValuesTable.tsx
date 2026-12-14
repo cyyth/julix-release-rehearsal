@@ -1,13 +1,10 @@
 // A vector or a matrix as what it is, an array of numbers: a table of its values by index, with its size and element
 // type. The Workspace panel's open variable and a Board's variable card both show one; neither draws a vector as a
 // graph (only a time series is one: JulixBase's Series, ResultSeries or SystemRun, Values' "series").
-import { formatNumber } from "@paperboatlab/ui";
+import { elementType, showNum } from "../shared/numbers.ts";
 import type { Values } from "../shared/types.ts";
 
 export type ArrayValues = Extract<Values, { kind: "vector" | "matrix" }>;
-
-/** The element type a variable's type names: Float64 of Vector{Float64}, Int64 of UnitRange{Int64}; else the type. */
-export const elementType = (type: string) => /\{([^,{}]+)/.exec(type)?.[1].trim() ?? type;
 
 /** An array's size and element type: "2000-element Float64", "3 × 4 Float64". */
 export function arraySize(vals: ArrayValues, type: string): string {
@@ -16,19 +13,23 @@ export function arraySize(vals: ArrayValues, type: string): string {
   return `${vals.rows.length} × ${vals.rows[0]?.length ?? 0} ${of}`;
 }
 
-/** At most `rows` rows and `cols` columns of the values, each with its index (1-based, as Julia counts); a last row
- *  says how many more there are. */
+/** At most `rows` rows and `cols` columns of the values, each with its index (1-based, as Julia counts) and as Julia
+ *  prints it by the variable's `type` (an integer exactly, 1.0e20, NaN, Inf, -Inf); a last row says how many more there
+ *  are. A selection copies the values as shown. */
 export function ValuesTable({
   vals,
+  type,
   label,
   rows = 200,
   cols = 12,
 }: {
   vals: ArrayValues;
+  type: string;
   label: string;
   rows?: number;
   cols?: number;
 }) {
+  const of = elementType(type);
   const n = vals.kind === "vector" ? vals.values.length : vals.rows.length;
   const width = vals.kind === "vector" ? 1 : (vals.rows[0]?.length ?? 0);
   const shownCols = Math.min(width, cols);
@@ -57,11 +58,11 @@ export function ValuesTable({
           <tr key={i}>
             <th scope="row">{i + 1}</th>
             {vals.kind === "vector" ? (
-              <td>{formatNumber(vals.values[i], 6)}</td>
+              <td>{showNum(vals.values[i], of)}</td>
             ) : (
               vals.rows[i].slice(0, shownCols).map((x, j) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: a cell is its column, which never reorders
-                <td key={j}>{formatNumber(x, 6)}</td>
+                <td key={j}>{showNum(x, of)}</td>
               ))
             )}
             {width > shownCols && <td className="more">⋯</td>}

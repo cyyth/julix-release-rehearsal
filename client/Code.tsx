@@ -10,7 +10,6 @@ import {
   type EditorSettings,
   type Session,
 } from "@paperboatlab/ui/editor";
-import { rgbHex, sampleColormap } from "@paperboatlab/ui/plot";
 import { Prec, RangeSet, RangeSetBuilder } from "@codemirror/state";
 import {
   Decoration,
@@ -25,6 +24,7 @@ import {
 } from "@codemirror/view";
 import { useMemo, useRef } from "react";
 import { cellAround, cellAt, isHead } from "./cells.ts";
+import { elementType, showNum } from "../shared/numbers.ts";
 import { api, type Breakpoint, type Variable } from "./api.ts";
 import { short, type Result } from "./results.ts";
 
@@ -119,10 +119,13 @@ type Chip = {
   label: string;
   key: string;
   name?: string;
+  /** The variable's type (a vector or matrix chip). */
+  type?: string;
   open?: () => void;
 };
 const shortType = (t: string) => t.replace(/\{.*$/, "").replace(/^.*\./, "");
-const heat = (u: number) => rgbHex(sampleColormap(undefined, u)); // the kit Heatmap's default map, as the inspector
+/** How many of a vector's first values its chip shows. */
+const PREVIEW = 4;
 
 function chipOf(e: Result, vars: Map<string, Variable>, onFigure: (run: string, n: number) => void): Chip | null {
   const key = `${e.run}:${e.r.line}`,
@@ -140,8 +143,9 @@ function chipOf(e: Result, vars: Map<string, Variable>, onFigure: (run: string, 
     const v = vs[0];
     if (/^JulixPlot\./.test(v.type)) return figure ?? { kind: "text", label: shortType(v.type), key };
     if (/^(Vector|Array\{[^,]+, ?1\}|.*Range|LinRange)/.test(v.type) && (v.size ?? 0) > 1)
-      return { kind: "vector", label: `${v.size}`, key, name: v.name };
-    if (/^(Matrix|Array\{[^,]+, ?2\})/.test(v.type)) return { kind: "matrix", label: `${v.size}`, key, name: v.name };
+      return { kind: "vector", label: `${v.size}`, key, name: v.name, type: v.type };
+    if (/^(Matrix|Array\{[^,]+, ?2\})/.test(v.type))
+      return { kind: "matrix", label: `${v.size}`, key, name: v.name, type: v.type };
     if (v.size === 1 && /^(Float|Int|UInt|Bool|Rational|Irrational|BigFloat|BigInt)/.test(v.type))
       return { kind: "text", label: short(v.summary), key };
     if (v.type === "String")
@@ -177,44 +181,17 @@ class ChipWidget extends WidgetType {
     }
     if (c.name && (c.kind === "vector" || c.kind === "matrix")) {
       s.title = `${c.name}: ${c.kind === "vector" ? "the values" : "the matrix"}`;
+      // a short summary of the values, never a plot: a vector's first values, a matrix's size
+      const of = elementType(c.type ?? "");
       api.values(c.name).then(
         (v) => {
-          if (v?.kind === "vector" && v.values.length > 1) {
-            const xs = v.values.filter((_, i) => i % Math.ceil(v.values.length / 24) === 0).filter(Number.isFinite);
-            const lo = Math.min(...xs),
-              hi = Math.max(...xs),
-              d = hi - lo || 1;
-            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-            svg.setAttribute("viewBox", "0 0 22 10");
-            svg.setAttribute("class", "spk");
-            const p = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-            p.setAttribute(
-              "points",
-              xs.map((x, i) => `${(i / (xs.length - 1)) * 22},${9.5 - ((x - lo) / d) * 9}`).join(" "),
-            );
-            svg.append(p);
-            s.prepend(svg);
-          } else if (v?.kind === "matrix" && v.rows.length) {
-            const rows = v.rows,
-              cols = rows[0].length,
-              cv = document.createElement("canvas");
-            cv.width = Math.min(16, cols);
-            cv.height = Math.min(10, rows.length);
-            cv.className = "heat";
-            const all = rows.flat().filter(Number.isFinite),
-              lo = Math.min(...all),
-              d = Math.max(...all) - lo || 1,
-              g = cv.getContext("2d");
-            for (let y = 0; g && y < cv.height; y++)
-              for (let x = 0; x < cv.width; x++) {
-                g.fillStyle = heat(
-                  (rows[Math.floor((y * rows.length) / cv.height)][Math.floor((x * cols) / cv.width)] - lo) / d,
-                );
-                g.fillRect(x, y, 1, 1);
-              }
-            s.prepend(cv);
-            label.textContent = `${rows.length} × ${cols}`;
-          }
+          if (v?.kind === "vector" && v.values.length > 1)
+            label.textContent = `[${v.values
+              .slice(0, PREVIEW)
+              .map((x) => showNum(x, of))
+              .join(", ")}${v.values.length > PREVIEW ? ", …" : ""}]`;
+          else if (v?.kind === "matrix" && v.rows.length)
+            label.textContent = `${v.rows.length} × ${v.rows[0].length} ${of}`;
         },
         () => {},
       );
@@ -268,8 +245,6 @@ function chips(results: Result[], vars: Variable[], onFigure: (run: string, n: n
         borderColor: "color-mix(in srgb, var(--accent) 35%, var(--line))",
         cursor: "pointer",
       },
-      ".res .spk": { width: "22px", height: "10px", stroke: "currentColor", fill: "none", strokeWidth: "1" },
-      ".res .heat": { width: "16px", height: "10px", borderRadius: "2px", imageRendering: "pixelated" },
     }),
   ];
 }

@@ -2,6 +2,7 @@
 // and client/api.ts types its calls with them.
 import type { HubPlace } from "@paperboatlab/ui/hub";
 import type { MessageId } from "./messages.ts";
+import type { Num } from "./numbers.ts";
 
 /** A file or folder in the workspace's tree. */
 export type Entry = {
@@ -72,12 +73,12 @@ export type Variable = { name: string; type: string; summary: string; size?: num
  *  their values, never as a graph), or a time series (JulixBase's `Series`, `ResultSeries` or `SystemRun`: times and
  *  one or more channels of values at those times, shown as a graph). */
 export type Values =
-  | { kind: "scalar"; value: number }
-  | { kind: "vector"; values: number[] }
-  | { kind: "matrix"; rows: number[][] }
-  | { kind: "series"; t: number[]; channels: SeriesChannel[] };
+  | { kind: "scalar"; value: Num }
+  | { kind: "vector"; values: Num[] }
+  | { kind: "matrix"; rows: Num[][] }
+  | { kind: "series"; t: Num[]; channels: SeriesChannel[] };
 /** One channel of a time series: its name, its unit (when it has one), a value at each time. */
-export type SeriesChannel = { label: string; unit?: string; values: number[] };
+export type SeriesChannel = { label: string; unit?: string; values: Num[] };
 
 /** A breakpoint in a file (paperboat docs/runtime.md "Debugging"): a line, and Julia code that must be true. */
 export type Breakpoint = { line: number; condition?: string; enabled?: boolean };

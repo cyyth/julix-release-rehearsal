@@ -52,7 +52,7 @@ export const figure = (id: string, script: string, n: number, more: Partial<Boar
 });
 
 /** The session's variables, as the server sends them after a run. */
-export const variablesSay = (page: Page, vars: { name: string; type: string; summary: string }[]) =>
+export const variablesSay = (page: Page, vars: { name: string; type: string; summary: string; size?: number }[]) =>
   serverSays(page, { type: "variables", variables: vars });
 
 /** The Board key in the bar, and the layers of the switch. */

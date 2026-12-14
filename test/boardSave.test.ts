@@ -87,12 +87,11 @@ test("Save board as…: every card as it shows, written as a results file the ki
       [m.title, m.origin.app, m.source[0].path, m.source[0].copied],
       ["Compare", "julix", "a.jl", "sources/a.jl"],
     );
+    // θ, a vector, is a plain table of its values (v1.θ), with no view: a viewer would graph it over its index
+    assert.deepEqual(r.signal("v1.θ")?.table, "v1");
     assert.deepEqual(
       r.views.map((v) => [v.name, v.signals]),
-      [
-        ["Figure 1", ["f1.lines", "f1.scatter", "f1.stairs", "f1.scatterlines", "f1.stem", "f1.segments"]],
-        ["θ", ["v1.θ"]],
-      ],
+      [["Figure 1", ["f1.lines", "f1.scatter", "f1.stairs", "f1.scatterlines", "f1.stem", "f1.segments"]]],
     );
     const lines = await r.readTable("f1");
     assert.deepEqual(Array.from(lines["f1.lines"].values as Float64Array), [0, 1, 4, 9, 16, 25]);
