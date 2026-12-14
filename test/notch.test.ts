@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { skip as browserSkip, startApp } from "./browser.ts";
+import { openFigurePane, seedFigures } from "./figurePage.ts";
 import { fakeCli, tempDir } from "./helpers.ts";
 
 const daemon =
@@ -215,12 +216,14 @@ test("Tab reaches the run notch before the console's line, which keeps Tab for c
     cli = path.join(tmp, "paperboat");
   fs.mkdirSync(ws);
   fs.writeFileSync(path.join(ws, "a.jl"), SCRIPT);
+  seedFigures(ws);
   fakeCli(cli, `#!/bin/sh\n[ "$1" = settings ] && echo '{"rev":1}' || echo '[]'\n`);
   const app = await startApp(ws, { tmp, bin: cli });
   try {
     const page = await app.page({ viewport: { width: 1440, height: 900 } });
     await page.getByRole("treeitem", { name: /a\.jl/ }).first().click();
     await page.locator(".cm-content").filter({ hasText: "global x" }).waitFor();
+    await openFigurePane(page); // the pane is there once a figure is looked at
     // forward from the Figure panel's key (the script's editor keeps Tab to indent): the notch's key comes before the
     // console's line, and focus coming in by Tab opens it and moves into it
     await page.locator(".figp .hide-key").focus();

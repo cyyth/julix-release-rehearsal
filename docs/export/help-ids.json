@@ -384,6 +384,11 @@
       "title": "no folder open: open one first"
     },
     {
+      "id": "julix.msg.no-figure-yet",
+      "kind": "message",
+      "title": "No figure yet"
+    },
+    {
       "id": "julix.msg.hub-unknown",
       "kind": "message",
       "title": "no such hub"

@@ -596,6 +596,29 @@ body {
 .split.top.fig-hidden > .split-handle {
   pointer-events: none;
 }
+/* no figure to look at (a fresh folder, or Hide): the pane is gone, with no slim bar, and the script has the room. It
+   slides on the kit's own panel slide (--slide-time, 0 ms under reduced motion), as a hidden panel does; the
+   gutter closes with it. Nothing in it can take the focus once it is gone. */
+.split.top > .split-handle {
+  transition:
+    width var(--slide),
+    visibility 0s;
+}
+.split.top.fig-away > .split-handle {
+  width: 0;
+  visibility: hidden;
+  transition:
+    width var(--slide),
+    visibility 0s var(--slide-time);
+}
+.panel.side.figp.away {
+  border-width: 0;
+  visibility: hidden;
+  transition:
+    width var(--slide),
+    border-width 0s var(--slide-time),
+    visibility 0s var(--slide-time);
+}
 .frow .fth.paper {
   background: var(--surface-raised);
   border: 1px solid var(--line);

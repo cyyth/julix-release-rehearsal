@@ -46,7 +46,7 @@ import {
 import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, settingsIO, type Breakpoint, type Entry, type Workspace } from "./api.ts";
 import { cells } from "./cells.ts";
 import { DocumentDialogs } from "./DocumentDialogs.tsx";
@@ -64,6 +64,7 @@ import { OpenDialogs, TYPES } from "./OpenDialogs.tsx";
 import { files } from "./entries.ts";
 import { FILES_W, ROW_FIXED, SCRIPT_MIN, WORKSPACE_W, isHidden } from "./panelLayout.ts";
 import { FigurePanel } from "./FigurePanel.tsx";
+import type { FigureRef } from "./state/figures.ts";
 import { HELP, docsAt, toast } from "./help.ts";
 import { saveFigure } from "./figure/saveFigure.ts";
 import { ScriptPanel } from "./ScriptPanel.tsx";
@@ -161,11 +162,16 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     () => readStored("julix.figure", (v): v is number => typeof v === "number") ?? figWidth(),
   );
   useEffect(() => writeStored("julix.figure", figW), [figW]);
+  // the Figure pane is there only once there is a figure to look at: a run that plotted, or a figure's card (or a
+  // "→ figure n" link) clicked. Its Hide key, or its card clicked again, takes it away until then; not kept (a new
+  // page, a new folder: none). While away it takes no room in the panel fit, and no slim bar is left.
+  const [figureOpen, setFigureOpen] = useState(false);
+  const opening = useRef(false); // the pane opened just now: its panel fit, as a panel shown, once it is in the fit
   // the panels as laid out: those the window has no room for folded, one opened again lying over the script
   const fit = usePanelFit({
     hidden,
     onHidden: (h) => setHidden(h as Record<PanelId, boolean>),
-    panels: { r: WORKSPACE_W, l: FILES_W, f: figW },
+    panels: figureOpen ? { r: WORKSPACE_W, l: FILES_W, f: figW } : { r: WORKSPACE_W, l: FILES_W },
     main: SCRIPT_MIN,
     fixed: ROW_FIXED,
   });
@@ -201,6 +207,43 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     writeStored("julix.preview", preview);
   }, [tabs, current, preview]);
   const toggle = fit.toggle; // a side panel shown or hidden (`hide`), or the other way round
+  // the Figure pane's own: shown (when it was away, a figure's card clicked) or taken away, never a slim bar
+  const openFigure = () => {
+    if (figureOpen) toggle("f", false);
+    else {
+      opening.current = true;
+      setFigureOpen(true);
+    }
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the pane is in the fit; `toggle` is stable
+  useLayoutEffect(() => {
+    if (figureOpen && opening.current) {
+      opening.current = false;
+      toggle("f", false);
+    }
+  }, [figureOpen]);
+  const closeFigure = () => {
+    opening.current = false;
+    setFigureOpen(false);
+  };
+  const showFigure = (f: FigureRef) => {
+    dispatch({ type: "figures/show", shown: f });
+    openFigure();
+  };
+  // the Figure's key (Ctrl Alt F, View, the Panels key): away it shows the figure last shown, if any; shown it hides;
+  // folded for want of room it opens as any panel does
+  const lastMade = useRef<string | null>(null); // the run whose plot opened the pane: its later news doesn't open it again
+  const shownFigure = shown && figures.find((f) => f.run === shown.run && f.n === shown.n);
+  const panelToggle = (id: string, hide?: boolean) => {
+    if (id !== "f") return toggle(id, hide);
+    if (!figureOpen) {
+      if (hide === true) return;
+      if (shownFigure) openFigure();
+      else show(toast("julix.msg.no-figure-yet"));
+    } else if (hide === true || (hide === undefined && fit.shown("f") && fit.overlay !== "f")) closeFigure();
+    else toggle("f", hide);
+  };
+  const panelShown = (id: string) => (id === "f" ? figureOpen && fit.shown("f") : fit.shown(id));
   // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files, Figure, Console and Workspace collapse, the
   // script stays; the same key opens them again as they were (their sizes are kept while collapsed)
   const focusMode = useFocusMode({
@@ -280,7 +323,11 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     reload,
     reread,
     reloadFigures,
-    figureMade: () => setHidden((h) => (h.f ? { ...h, f: false } : h)),
+    figureMade: (run) => {
+      if (lastMade.current === run) return;
+      lastMade.current = run;
+      openFigure();
+    },
     stopped,
     notStarted,
     moved: () => {
@@ -472,7 +519,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     },
     editor,
     setEditor,
-    shown: fit.shown,
+    shown: panelShown,
     focus: { on: focusMode.on, onToggle: focusMode.toggle },
     theme,
     running,
@@ -512,7 +559,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       files: showFiles,
       switchApp: openSwitcher,
       search: () => setSearch((x) => !x),
-      toggle: (s) => toggle(s),
+      toggle: (s) => panelToggle(s),
       setTheme,
       run: () => run("file"),
       cell: () => runCellAtCursor(),
@@ -558,10 +605,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       setWorkspaceTab("vars");
       toggle("r", false);
     },
-    showFigure: (f) => {
-      dispatch({ type: "figures/show", shown: f });
-      toggle("f", false);
-    },
+    showFigure,
   });
   // the hubs are read again as anything that shows them opens
   useEffect(() => {
@@ -609,8 +653,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
           onFiles={showFiles}
           onOpenInMalachite={openInMalachite}
           notes={notes}
-          shown={fit.shown}
-          onToggle={toggle}
+          shown={panelShown}
+          onToggle={panelToggle}
         />
 
         {info && !ws && (
@@ -685,14 +729,14 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                 />
               )}
               <Split
-                className={`top${laid.f ? " fig-hidden" : ""}`}
+                className={`top${laid.f || !figureOpen ? " fig-hidden" : ""}${figureOpen ? "" : " fig-away"}`}
                 sized="end"
-                size={laid.f ? SLIM_WIDTH : figW}
+                size={!figureOpen ? 0 : laid.f ? SLIM_WIDTH : figW}
                 defaultSize={figWidth()}
                 min={320}
                 otherMin={SCRIPT_MIN}
                 onSize={setFigW}
-                onHidden={() => toggle("f", true)}
+                onHidden={closeFigure}
                 label="Figure width"
               >
                 <ScriptPanel
@@ -716,10 +760,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   editor={editor}
                   breakpoints={breakpointsByFile}
                   onBreakpoint={toggleBreakpoint}
-                  onFigure={(run, n) => {
-                    dispatch({ type: "figures/show", shown: { run, n } });
-                    toggle("f", false);
-                  }}
+                  onFigure={(run, n) => showFigure({ run, n })}
                   appTheme={appTheme}
                   run={{
                     cell: (c, l) => run("cell", c, l),
@@ -731,7 +772,10 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
 
                 <FigurePanel
                   {...fit.panel("f")}
-                  width={figW}
+                  hidden={figureOpen && laid.f}
+                  away={!figureOpen}
+                  onHidden={(h) => (h ? closeFigure() : toggle("f", false))}
+                  width={figureOpen ? figW : 0}
                   onSave={(f) =>
                     saveFigure(f, { ws, documents: info?.documents, home, pickSave: pickSave.pick, show, fail })
                   }
@@ -770,10 +814,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                 hidden={hidden.b}
                 onHidden={(h) => toggle("b", h)}
                 onRun={runConsole}
-                onFigure={(run, n) => {
-                  dispatch({ type: "figures/show", shown: { run, n } });
-                  toggle("f", false);
-                }}
+                onFigure={(run, n) => showFigure({ run, n })}
               />
             </div>
 
@@ -791,12 +832,13 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                 onTab={setWorkspaceTab}
                 variables={variables}
                 figures={figures}
-                shown={shown}
+                shown={figureOpen ? shown : null}
                 onCopy={copy}
                 onError={fail}
                 onShow={(f) => {
-                  dispatch({ type: "figures/show", shown: f });
-                  toggle("f", false);
+                  // the card that is selected, clicked again: deselected, and the pane next to the script closes
+                  if (figureOpen && fit.shown("f") && shown?.run === f.run && shown.n === f.n) closeFigure();
+                  else showFigure(f);
                 }}
                 paused={!!paused}
                 debug={

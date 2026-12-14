@@ -15,10 +15,13 @@ type Fitted = ReturnType<ReturnType<typeof usePanelFit>["panel"]>;
 
 export function FigurePanel({
   width,
+  away,
   onSave,
   ...panel
 }: Fitted & {
   width: number;
+  /** There is no figure to look at yet, or it was hidden: the pane is not there (no slim bar, no room). */
+  away: boolean;
   /** Save the figure… (SVG or PNG). */
   onSave: (f: Figure) => void;
 }) {
@@ -34,7 +37,7 @@ export function FigurePanel({
       {...panel}
       icon="file-media"
       width={width}
-      className="figp"
+      className={`figp${away ? " away" : ""}`}
       tools={
         shownFig && (
           <>

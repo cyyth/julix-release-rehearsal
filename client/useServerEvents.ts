@@ -24,8 +24,8 @@ export function useServerEvents(on: {
   reread: (path: string) => void;
   /** The figures read again. */
   reloadFigures: () => void;
-  /** A run ended with figures: the figure pane shows. */
-  figureMade: () => void;
+  /** A run (its id) ended with figures: the figure pane shows. */
+  figureMade: (run: string) => void;
   /** A debug run waits (or goes on). */
   stopped: (p: Paused | null) => void;
   /** The session didn't start: why, in the toast `id` if one is up. */
@@ -48,7 +48,7 @@ export function useServerEvents(on: {
           dispatch(e); // the page's state shows its last figure
           if (lastFigure(e.run)) {
             reloadFigures();
-            on.figureMade();
+            on.figureMade(e.run.id);
           }
         } else if (e.type === "clc" || e.type === "output" || e.type === "variables") dispatch(e);
         else if (e.type === "figures") reloadFigures();

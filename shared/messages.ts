@@ -448,6 +448,17 @@ export const MESSAGES = msg([
     fix: "Open a folder (Ctrl Shift O) or a hub.",
   },
 
+  // ── figures ──
+  {
+    id: "julix.msg.no-figure-yet",
+    level: "done",
+    from: "page",
+    title: "No figure yet",
+    meaning:
+      "The Figure key was pressed and no run has made a figure: the Figure pane is only there when there is one.",
+    fix: "Run a script that plots; its figure appears next to the script.",
+  },
+
   // ── hubs, apps ──
   {
     id: "julix.msg.hub-unknown",

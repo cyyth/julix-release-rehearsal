@@ -11,6 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { skip, startApp } from "./browser.ts";
+import { openFigurePane, seedFigures } from "./figurePage.ts";
 import { tempDir } from "./helpers.ts";
 
 const MAIN = 320; // the script's minimum (App.tsx SCRIPT_MIN)
@@ -44,11 +45,13 @@ test("a narrow window: the side panels fold so the script keeps its width, and n
   const ws = path.join(tmp, "ws");
   fs.mkdirSync(ws);
   fs.writeFileSync(path.join(ws, "a.jl"), "x = 1\ny = 2\n");
+  seedFigures(ws); // the Figure pane is there once a figure is looked at
   const app = await startApp(ws, { tmp, bin: path.join(tmp, "no-paperboat") });
   try {
     const page = await app.page({ viewport: { width: 1280, height: 800 } });
     await page.getByRole("treeitem", { name: /a\.jl/ }).first().click();
     await page.locator(".cm-content").waitFor();
+    await openFigurePane(page);
     const settle = () => page.waitForTimeout(900); // the panels' slide
     const shot = async (name: string) => {
       if (process.env.PB_SHOTS) await page.screenshot({ path: path.join(process.env.PB_SHOTS, `julix-${name}.png`) });
@@ -131,6 +134,7 @@ test("a narrow window: the side panels fold so the script keeps its width, and n
     await page.evaluate(() => localStorage.setItem("julix.figure", "440"));
     await page.reload();
     await page.locator(".cm-content").waitFor();
+    await openFigurePane(page);
     await settle();
     c = await cards(page);
     const at1280 = { files: slim(c.files), figure: slim(c.figure), workspace: slim(c.workspace) };

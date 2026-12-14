@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { skip, startApp } from "./browser.ts";
+import { openFigurePane, seedFigures } from "./figurePage.ts";
 import { tempDir, settingsCli } from "./helpers.ts";
 
 type Box = { name: string; cls: string; x: number; y: number; w: number; h: number };
@@ -35,6 +36,7 @@ test("Ctrl Shift F: Files, Figure, Console and Workspace collapse, and come back
   const ws = path.join(tmp, "ws");
   fs.mkdirSync(ws);
   fs.writeFileSync(path.join(ws, "a.jl"), "x = 1\ny = 2\n");
+  seedFigures(ws); // the Figure pane is there once a figure is looked at
   const app = await startApp(ws, { tmp, bin: settingsCli(tmp) });
   try {
     const page = await app.page({ viewport: { width: 1400, height: 860 }, go: false });
@@ -51,6 +53,7 @@ test("Ctrl Shift F: Files, Figure, Console and Workspace collapse, and come back
     await page.goto(app.url);
     await page.getByRole("treeitem", { name: /a\.jl/ }).first().click();
     await page.locator(".cm-content").waitFor();
+    await openFigurePane(page);
     // a layout of the user's own: the Workspace hidden (Ctrl Alt B), the Figure narrower than its default (its gutter's keys)
     await page.keyboard.press("Control+Alt+KeyB");
     await page.getByRole("separator", { name: "Figure width" }).focus();
