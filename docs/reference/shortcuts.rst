@@ -14,6 +14,8 @@ Where a key works
 - :kbd:`F1` on a panel or dialog opens its section in :doc:`interface`; in the script's text or the Console's line,
   Julia's docs.
 - The run keys work with Standard, Vim and Helix editor keys alike.
+- In a read-only example the keys that move, select, search or copy work in Vim and Helix too; the ones that edit are
+  stopped with a hint. See :doc:`../concepts/examples`.
 - :kbd:`Alt S` (:kbd:`Option S` on a Mac) takes a screenshot anywhere in the window; with Helix keys, in the script
   it is Helix's own key, so use :kbd:`Ctrl K` there. See :doc:`../guides/take-a-screenshot`.
 - :kbd:`Ctrl W` closes the script in a Paperboat window; a browser keeps the key for itself.

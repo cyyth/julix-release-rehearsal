@@ -12,6 +12,10 @@ Paperboat; a package can bring more. Opening one opens its folder where it lies,
 top that says it is read-only and offers to copy it. The examples of packages you don't have yet are listed too, and
 opening one offers to install its package first.
 
+In an example the editor keys you chose, Standard, Vim or Helix, still move and select: motions, visual mode, search,
+yank (copy) and scrolling all work. A key that would change the text (insert, delete, change, paste, undo, redo)
+changes nothing and says so in a short hint, *Read-only: save a copy to edit*.
+
 Why it works this way
 ---------------------
 
