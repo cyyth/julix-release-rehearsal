@@ -688,6 +688,25 @@ export const MESSAGES = msg([
       "What a pinned card keeps (a figure's scene or picture, or a variable's values) was sent or read in a shape Julix doesn't know.",
     fix: "Unpin the card and pin it again. If it comes again, report it with what you did.",
   },
+  {
+    id: "julix.msg.board-saved",
+    level: "done",
+    from: "page",
+    title: "{board} saved as {name}",
+    detail: "{where}",
+    params: { board: "the Board's name", name: "the results file", where: "the folder it went to" },
+    meaning:
+      "The Board's ⋯ › Save board as… wrote a results file (.pbr) of every card as it showed: a figure's lines as signals, a number as a parameter, a vector or a matrix as a table, one view per card. Every Paperboat app opens it.",
+    fix: "Nothing to do. The Board itself is unchanged, and goes on following each run.",
+  },
+  {
+    id: "julix.msg.board-pbr-ending",
+    level: "error",
+    from: "server",
+    title: "a Board saves as a .pbr results file",
+    meaning: "The file name must end .pbr.",
+    fix: "Change the ending.",
+  },
 
   // ── Make a package ──
   {

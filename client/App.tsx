@@ -80,6 +80,7 @@ import { usePage } from "./state/page.tsx";
 import { running as isRunning } from "./state/session.ts";
 import { julixCommands, type PanelId } from "./commands.ts";
 import { BoardView } from "./board/BoardView.tsx";
+import { saveBoard } from "./board/saveBoard.ts";
 import { useBoards } from "./board/useBoards.ts";
 import { cardOf, draggedName, lastUsed, withDropped, withoutCard } from "./board/model.ts";
 import { useBoardDrag } from "./board/useBoardDrag.ts";
@@ -853,6 +854,18 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                       fail={fail}
                       drag={boardDragging}
                       landed={landed}
+                      onSave={(b, cards) =>
+                        saveBoard(b, {
+                          ...cards,
+                          ws,
+                          documents: info?.documents,
+                          home,
+                          version: info?.version,
+                          pickSave: pickSave.pick,
+                          show,
+                          fail,
+                        })
+                      }
                     />
                   </div>
                   <Panel

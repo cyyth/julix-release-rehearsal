@@ -310,3 +310,49 @@ test("a pinned card's data: a run's figure copied beside the Board, a variable's
     await s.close();
   }
 });
+
+test("Save board as…: the page's results file written to a whole path; a wrong ending, not a .pbr, an example refused", async () => {
+  const tmp = tempDir("julix-boardroutes-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  const ex = path.join(tmp, "examples", "julix", "01-numerics");
+  fs.mkdirSync(ex, { recursive: true });
+  const known = new Examples(async () => [], { id: "julix/01-numerics", folder: ex });
+  const s = await startServer(ws, { tmp, known });
+  try {
+    // the zip's first entry, manifest.toml, stored: how every .pbr starts
+    const name = Buffer.from("manifest.toml");
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(name.length, 26);
+    const pbr = Buffer.concat([head, name, Buffer.from('format = "paperboat"\n')]);
+    const to = path.join(tmp, "out", "Compare damping.pbr");
+    const saved = await s.call("POST", "/api/boards/save", { path: to, pbr: pbr.toString("base64") });
+    assert.deepEqual([saved.status, saved.json], [200, { path: to }]);
+    assert.deepEqual(fs.readFileSync(to), pbr, "written as sent, its folder made");
+    assert.deepEqual(fs.readdirSync(path.dirname(to)), ["Compare damping.pbr"], "no temporary file left");
+
+    const ending = await s.call("POST", "/api/boards/save", {
+      path: path.join(tmp, "b.zip"),
+      pbr: pbr.toString("base64"),
+    });
+    assert.deepEqual([ending.status, ending.json.id], [400, "julix.msg.board-pbr-ending"]);
+    const deflated = Buffer.from(pbr);
+    deflated.writeUInt16LE(8, 8);
+    for (const bad of [Buffer.from("not a zip"), deflated]) {
+      const r = await s.call("POST", "/api/boards/save", {
+        path: path.join(tmp, "c.pbr"),
+        pbr: bad.toString("base64"),
+      });
+      assert.deepEqual([r.status, r.json.id], [400, "julix.msg.bad-request"]);
+    }
+    const locked = await s.call("POST", "/api/boards/save", {
+      path: path.join(ex, "d.pbr"),
+      pbr: pbr.toString("base64"),
+    });
+    assert.deepEqual([locked.status, locked.json.id], [403, "julix.msg.example-locked"]);
+    assert.deepEqual(fs.existsSync(path.join(tmp, "c.pbr")) || fs.existsSync(path.join(ex, "d.pbr")), false);
+  } finally {
+    await s.close();
+  }
+});

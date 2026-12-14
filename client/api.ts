@@ -205,6 +205,8 @@ export const api = {
   pinFigure: (file: string, id: string, run: string, n: number) =>
     call<PinnedFigure>("POST", `/api/boards/${q(file)}/pins/${q(id)}/figure`, { run, n }),
   forgetPin: (file: string, id: string) => call("DELETE", `/api/boards/${q(file)}/pins/${q(id)}`),
+  /** Save board as…: the Board's results file (a .pbr's zip, base64) written to a whole path. */
+  saveBoard: (path: string, pbr: string) => call<{ path: string }>("POST", "/api/boards/save", { path, pbr }),
   runtimes: () => call<Peek>("GET", "/api/runtimes"),
   figure: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}`,
   thumb: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}&thumb`,

@@ -1,0 +1,3 @@
+kind,name,value,type,unit,path,description
+variable,c,0.25,f64,,c3.c,Float64
+variable,label,"""damped""",text,,c9.label,String

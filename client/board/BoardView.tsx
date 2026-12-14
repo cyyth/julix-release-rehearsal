@@ -11,6 +11,8 @@
 // Each card's own keys (stage 7), beside its ×: its pin, which keeps the run it shows (a copy kept beside the Board's
 // file) until it is unpinned, and its ⋯: Pin or Unpin, and for a figure with several plots Split into separate plots
 // (one plot card each, in the figure's place, the pin carried; a note to Undo).
+//
+// The Board's ⋯ › Save board as… (stage 8) writes every card as it shows now to a results .pbr (saveBoard.ts).
 import { Icon, Key, MenuKey, type MenuEntry, type ToastNews } from "@paperboatlab/ui";
 import { ArrangeKey, Board, type BoardDrop, BoardTabs, type Removed } from "@paperboatlab/ui/board";
 import { type DragEvent, type KeyboardEvent, memo, type ReactNode, useCallback, useMemo, useState } from "react";
@@ -36,6 +38,7 @@ import {
   withUnsplit,
 } from "./model.ts";
 import type { BoardDragging } from "./useBoardDrag.ts";
+import type { SaveContext, saveBoard } from "./saveBoard.ts";
 import type { Boards } from "./useBoards.ts";
 import { usePins } from "./usePins.ts";
 
@@ -67,6 +70,7 @@ export const BoardView = memo(function BoardView({
   fail,
   drag,
   landed,
+  onSave,
 }: {
   boards: Boards;
   /** The Board on view. */
@@ -81,6 +85,8 @@ export const BoardView = memo(function BoardView({
   drag: BoardViewDrag | null;
   /** A card just dropped or shown from its note: it settles in its place. */
   landed: string | null;
+  /** Save board as…: the Board's cards as they show now, as a results file (saveBoard.ts). */
+  onSave: (shown: BoardFile, cards: Omit<Parameters<typeof saveBoard>[1], keyof SaveContext>) => void;
 }) {
   const { list } = boards;
   const { file, board } = shown;
@@ -219,6 +225,14 @@ export const BoardView = memo(function BoardView({
   const more: MenuEntry[] = [
     { id: "board.new", label: "New board", icon: "add", run: () => onShow(boards.create()) },
     { id: "board.rename", label: "Rename…", icon: "rename", run: () => setRenaming(true) },
+    {
+      id: "board.save",
+      label: "Save board as…",
+      icon: "file-results",
+      disabled: !board.cards.length,
+      why: "there is nothing on this Board yet",
+      run: () => onSave(shown, { figures, variables: vars, pinned: pins.load, lastRun }),
+    },
     "-",
     {
       id: "board.remove",

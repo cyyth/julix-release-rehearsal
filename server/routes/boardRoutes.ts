@@ -1,8 +1,21 @@
 // The folder's Boards (server/boards.ts): the list, one Board kept (gathered, written a moment later), renamed (its file
 // too) and removed. The Board's file is named in the path (`:file`, without `.toml`). A pinned card's data beside it
-// (`:id`, the card's id): read, kept as the page sends it, copied from a run's figure, forgotten.
+// (`:id`, the card's id): read, kept as the page sends it, copied from a run's figure, forgotten. Save board as… (stage 8):
+// the results file the page made (client/board/boardResults.ts) written to a whole path.
+import fs from "node:fs";
+import path from "node:path";
 import type { BoardFile, BoardList, Pinned } from "../../shared/boards.ts";
+import { say } from "../../shared/messages.ts";
+import { exampleLocked, FolderError } from "../folder.ts";
+import { absolute } from "../paths.ts";
 import type { FolderCtx, Routes } from "./context.ts";
+
+/** A zip whose first entry is manifest.toml, stored: how every .pbr starts (paperboat docs/pbr/container.md 1.5). */
+const isPbr = (b: Buffer) =>
+  b.length > 30 &&
+  b.readUInt32LE(0) === 0x04034b50 &&
+  b.readUInt16LE(8) === 0 &&
+  b.subarray(30, 30 + b.readUInt16LE(26)).toString("utf8") === "manifest.toml";
 
 export const boardRoutes: Routes<FolderCtx> = {
   // { boards: [{ file, board }], bad: [{ file, error }] }: a file that isn't a Board is listed in `bad`, and left as it is
@@ -26,5 +39,19 @@ export const boardRoutes: Routes<FolderCtx> = {
   "DELETE /api/boards/:file/pins/:id": async ({ boards, params }) => {
     boards.keepPinned(params.file, params.id, undefined);
     return {};
+  },
+  // { path, pbr }: a Board saved as a results file (its zip, base64), written by Julix to a whole path
+  "POST /api/boards/save": async ({ body, str, known }) => {
+    const abs = absolute(str("path"));
+    if (path.extname(abs).toLowerCase() !== ".pbr") throw new FolderError(say("julix.msg.board-pbr-ending"));
+    await known.ready;
+    if (known.locked(abs)) throw exampleLocked(str("path"));
+    const bytes = Buffer.from(typeof body.pbr === "string" ? body.pbr : "", "base64");
+    if (!isPbr(bytes)) throw new FolderError(say("julix.msg.bad-request", { why: "not a results file" }));
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    const tmp = `${abs}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, bytes);
+    fs.renameSync(tmp, abs);
+    return { path: abs };
   },
 };

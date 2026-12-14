@@ -514,6 +514,16 @@
       "title": "That isn't a pinned card's copy: {why}"
     },
     {
+      "id": "julix.msg.board-saved",
+      "kind": "message",
+      "title": "{board} saved as {name}"
+    },
+    {
+      "id": "julix.msg.board-pbr-ending",
+      "kind": "message",
+      "title": "a Board saves as a .pbr results file"
+    },
+    {
       "id": "julix.msg.package-name",
       "kind": "message",
       "title": "{name} isn't a package name: a-z, 0-9 and -"

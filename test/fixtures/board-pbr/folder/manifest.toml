@@ -1,0 +1,243 @@
+format = "paperboat"
+kind = "results"
+version = "1.0"
+kind_version = "1.0"
+state = "complete"
+created = 2026-12-14T15:00:00Z
+title = "Compare damping"
+
+[origin]
+app = "julix"
+app_version = "0.4.2"
+paperboat_version = "0.8.1"
+
+[[source]]
+path = "pendulum.jl"
+role = "script"
+sha256 = "sha256:db1914c1a79e517bd6c16b08fa82379787588d1e7fec8c6010d72b807e50fc7e"
+bytes = 24
+copied = "sources/pendulum.jl"
+
+[[part]]
+path = "extensions/julix/c5.json"
+type = "application/json"
+bytes = 11254
+sha256 = "3167ec4c5de75f519725b7d6aa6a932d3ab32b037a190742ca7c3a15b5443bb6"
+role = "extension"
+
+[[part]]
+path = "extensions/julix/c7.json"
+type = "application/json"
+bytes = 2538
+sha256 = "aab0568ba176f3a62a529493563aea647f269c774f1f28eac7f40d73ece741e5"
+role = "extension"
+
+[[part]]
+path = "extensions/julix/c8.json"
+type = "application/json"
+bytes = 251
+sha256 = "88ddff5adff61cbc5414892b3c24b77f87fca72ca4bfccea066613385dfdb01f"
+role = "extension"
+
+[[part]]
+path = "log.csv"
+type = "text/csv"
+bytes = 133
+sha256 = "637d27cd3fa2098ded0c3da253679157092598d3a7d84a49671dc5013eb4e5a3"
+role = "log"
+
+[[part]]
+path = "parameters.csv"
+type = "text/csv"
+bytes = 127
+sha256 = "7d185ff7a74278c6da13ba9a41baadfa9942f02226b39f2bf52901209d79862d"
+role = "parameters"
+
+[[part]]
+path = "sources/pendulum.jl"
+type = "text/plain"
+bytes = 24
+sha256 = "db1914c1a79e517bd6c16b08fa82379787588d1e7fec8c6010d72b807e50fc7e"
+role = "source"
+
+[[part]]
+path = "tables/c1-2.csv"
+type = "text/csv"
+bytes = 62
+sha256 = "0f6bf1b1a4125103b5da2d88ebea15f43487699be4b6b102f21e5ea89af91f63"
+role = "table"
+
+[[part]]
+path = "tables/c1-3.csv"
+type = "text/csv"
+bytes = 30
+sha256 = "dfd76762c2323361e160562994e42ce46f1de72e0ce8ee1c6c62e7710532b7a7"
+role = "table"
+
+[[part]]
+path = "tables/c1.csv"
+type = "text/csv"
+bytes = 117
+sha256 = "801974e225594ac7a60b5f5c3b75950b007a9aae491884e357905ef74bb463c2"
+role = "table"
+
+[[part]]
+path = "tables/c2.csv"
+type = "text/csv"
+bytes = 29
+sha256 = "3168bdbbf1e53ce3146fd418afcbd6b310af939c106666c98cd67d7da22cfda1"
+role = "table"
+
+[[part]]
+path = "tables/c4.csv"
+type = "text/csv"
+bytes = 42
+sha256 = "f74e885a44d96ef217ff686c917dbe5f80545d6a0bbbbce3504fdb7f9548d591"
+role = "table"
+
+[[part]]
+path = "tables/c6.csv"
+type = "text/csv"
+bytes = 66
+sha256 = "beeb39dd782d87680a5d74da00b346e7a088ebb6501bb1a5dd633ff2bcef0ecb"
+role = "table"
+
+[[results.table]]
+id = "c1"
+part = "tables/c1.csv"
+kind = "variable"
+unit = "1"
+rows = 6
+
+[[results.table]]
+id = "c1-2"
+part = "tables/c1-2.csv"
+kind = "variable"
+unit = "1"
+rows = 11
+
+[[results.table]]
+id = "c1-3"
+part = "tables/c1-3.csv"
+kind = "variable"
+unit = "1"
+rows = 4
+
+[[results.table]]
+id = "c2"
+part = "tables/c2.csv"
+kind = "fixed"
+unit = "1"
+dt = 1.0
+rows = 4
+
+[[results.table]]
+id = "c4"
+part = "tables/c4.csv"
+kind = "fixed"
+unit = "1"
+dt = 1.0
+rows = 2
+
+[[results.table]]
+id = "c6"
+part = "tables/c6.csv"
+kind = "fixed"
+unit = "1"
+dt = 1.0
+rows = 5
+
+[[results.signal]]
+id = "c1.lines"
+table = "c1"
+name = "lines"
+description = "Figure 1 of pendulum.jl (y)"
+interpolation = "linear"
+
+[[results.signal]]
+id = "c1.scatter"
+table = "c1"
+name = "scatter"
+description = "Figure 1 of pendulum.jl (y)"
+interpolation = "none"
+
+[[results.signal]]
+id = "c1.stairs"
+table = "c1-2"
+name = "stairs"
+description = "Figure 1 of pendulum.jl (y)"
+interpolation = "hold"
+
+[[results.signal]]
+id = "c1.scatterlines"
+table = "c1"
+name = "scatterlines"
+description = "Figure 1 of pendulum.jl (y)"
+interpolation = "none"
+
+[[results.signal]]
+id = "c1.stem"
+table = "c1"
+name = "stem"
+description = "Figure 1 of pendulum.jl (y)"
+interpolation = "none"
+
+[[results.signal]]
+id = "c1.segments"
+table = "c1-3"
+name = "segments"
+description = "Figure 1 of pendulum.jl (y)"
+interpolation = "none"
+
+[[results.signal]]
+id = "c2.θ"
+table = "c2"
+name = "θ"
+path = "θ"
+description = "Vector{Float64}"
+
+[[results.signal]]
+id = "c4.A"
+table = "c4"
+name = "A"
+path = "A"
+description = "Matrix{Float64}, pinned to the run of 2026-12-14T14:02:11Z"
+shape = [3]
+
+[[results.signal]]
+id = "c6.θ_ω.x"
+table = "c6"
+name = "θ, ω: x"
+description = "Figure 3 of pendulum.jl (x)"
+interpolation = "linear"
+
+[[results.signal]]
+id = "c6.θ_ω.y"
+table = "c6"
+name = "θ, ω"
+description = "Figure 3 of pendulum.jl (y)"
+interpolation = "linear"
+
+[[results.view]]
+name = "Figure 1"
+mode = "time"
+signals = ["c1.lines", "c1.scatter", "c1.stairs", "c1.scatterlines", "c1.stem", "c1.segments"]
+x = [-0.25, 5.25]
+
+[[results.view]]
+name = "θ"
+mode = "time"
+signals = ["c2.θ"]
+
+[[results.view]]
+name = "A"
+mode = "time"
+signals = ["c4.A"]
+
+[[results.view]]
+name = "Figure 3"
+mode = "xy"
+signals = ["c6.θ_ω.x", "c6.θ_ω.y"]
+
+[extensions.julix]
+board = { name = "Compare damping", columns = 6, card = [{ id = "c1", kind = "figure", script = "pendulum.jl", figure = 1, size = "L", at = [0, 0], run = "r1", figure_n = 1, shown = "2026-12-14T14:02:11Z", signals = ["c1.lines", "c1.scatter", "c1.stairs", "c1.scatterlines", "c1.stem", "c1.segments"] }, { id = "c2", kind = "variable", name = "θ", show = "plot", size = "M", at = [2, 0], shown = "2026-12-14T14:02:11Z", signals = ["c2.θ"] }, { id = "c3", kind = "variable", name = "c", size = "S", at = [4, 0], shown = "2026-12-14T14:02:11Z", parameter = "c" }, { id = "c4", kind = "variable", name = "A", size = "M", at = [4, 1], pinned = "2026-12-14T14:02:11Z", shown = "2026-12-14T14:02:11Z", signals = ["c4.A"] }, { id = "c5", kind = "plot", script = "pendulum.jl", figure = 2, plot = 2, size = "L", at = [0, 2], span = [3, 2], run = "r1", figure_n = 2, shown = "2026-12-14T14:02:11Z", scene = "extensions/julix/c5.json" }, { id = "c6", kind = "figure", script = "pendulum.jl", figure = 3, size = "L", at = [3, 2], run = "r1", figure_n = 3, shown = "2026-12-14T14:02:11Z", signals = ["c6.θ_ω.x", "c6.θ_ω.y"] }, { id = "c7", kind = "figure", script = "pendulum.jl", figure = 4, size = "M", at = [0, 4], run = "r1", figure_n = 4, shown = "2026-12-14T14:02:11Z", scene = "extensions/julix/c7.json" }, { id = "c8", kind = "figure", script = "pendulum.jl", figure = 5, size = "M", at = [2, 4], run = "r1", figure_n = 5, shown = "2026-12-14T14:02:11Z", scene = "extensions/julix/c8.json" }, { id = "c9", kind = "variable", name = "label", size = "S", at = [4, 4], shown = "2026-12-14T14:02:11Z", parameter = "label" }, { id = "c10", kind = "variable", name = "gone", size = "S", at = [5, 4], gone = "gone is gone: cleared, or not made by the last run" }] }
