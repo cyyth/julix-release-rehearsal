@@ -13,6 +13,9 @@ const IMAGES = [FIGURE, "image/svg+xml", "image/png"] as const;
 const EXT: Record<string, string> = { [FIGURE]: "json", "image/svg+xml": "svg", "image/png": "png" };
 const MIME_OF: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
 
+/** How many takings of figures (`Figures.remove`) wait for an Undo. */
+const UNDOS = 20;
+
 /** How many JulixPlot figures a session keeps to save as SVG (the newest; an older one saves as PNG, as drawn). */
 export const KEPT = 20;
 /** And at most this many bytes of them, together (`Base.summarysize`): a figure of millions of points is a copy of them
@@ -176,7 +179,73 @@ export class Figures {
     return out ? Buffer.from(out, "base64") : null;
   }
 
-  remove(run: string) {
-    if (/^[\w-]+$/.test(run)) fs.rmSync(this.dir(run), { recursive: true, force: true });
+  /** Where figures taken away wait for an Undo: beside the figures folder, so listing them never meets one. */
+  private undoDir(token?: string) {
+    return path.join(path.dirname(this.root), "figures-undo", ...(token ? [token] : []));
+  }
+  /** What each token holds of the session's kept JulixPlot figures, so a figure that comes back can still be saved as SVG. */
+  private takings = 0;
+  private away = new Map<string, [string, { seq: number; id: string }][]>();
+
+  /** A run's figures `ns` (all of its, with none given) taken away, to come back with `restore(token)`; the token, or
+   *  undefined when there was nothing to take. The run's record goes with the last of its figures. The newest
+   *  ${UNDOS} takings are kept. */
+  remove(run: string, ns?: readonly number[]): string | undefined {
+    if (!/^[\w-]+$/.test(run)) return undefined;
+    const from = this.dir(run);
+    if (!fs.existsSync(from)) return undefined;
+    const mine = (f: string) => {
+      const m = /^(\d+)\.(json|svg|png|thumb\.png)$/.exec(f);
+      return !!m && (!ns || ns.includes(Number(m[1])));
+    };
+    const all = fs.readdirSync(from);
+    const taken = all.filter(mine);
+    if (!taken.length) return undefined;
+    // in the order they were taken, so the oldest are the first by name
+    const token = `${Date.now().toString(36)}-${(++this.takings).toString(36).padStart(6, "0")}`;
+    const to = path.join(this.undoDir(token), run);
+    fs.mkdirSync(to, { recursive: true });
+    for (const f of taken) fs.renameSync(path.join(from, f), path.join(to, f));
+    const left = all.some((f) => /^\d+\.(json|svg|png)$/.test(f) && !taken.includes(f));
+    const record = path.join(from, "run.json");
+    if (fs.existsSync(record)) {
+      if (left) fs.copyFileSync(record, path.join(to, "run.json"));
+      else fs.renameSync(record, path.join(to, "run.json"));
+    }
+    if (!left) fs.rmSync(from, { recursive: true, force: true });
+    const kept: [string, { seq: number; id: string }][] = [];
+    for (const f of taken) {
+      const n = /^(\d+)\./.exec(f)?.[1];
+      const k = `${run}/${n}`;
+      const was = this.kept.get(k);
+      if (was && !kept.some(([key]) => key === k)) kept.push([k, was]);
+      this.kept.delete(k);
+    }
+    this.away.set(token, kept);
+    // the oldest takings go for good
+    const tokens = fs.readdirSync(this.undoDir()).sort();
+    for (const t of tokens.slice(0, Math.max(0, tokens.length - UNDOS))) {
+      fs.rmSync(this.undoDir(t), { recursive: true, force: true });
+      this.away.delete(t);
+    }
+    return token;
+  }
+
+  /** What `remove` took, back where it was (a figure the run has made since under the same number is not replaced).
+   *  False when there is nothing under the token any more. */
+  restore(token: string): boolean {
+    if (!/^[\w-]+$/.test(token)) return false;
+    const from = this.undoDir(token);
+    if (!fs.existsSync(from)) return false;
+    for (const run of fs.readdirSync(from)) {
+      const dir = this.dir(run);
+      fs.mkdirSync(dir, { recursive: true });
+      for (const f of fs.readdirSync(path.join(from, run)))
+        if (!fs.existsSync(path.join(dir, f))) fs.renameSync(path.join(from, run, f), path.join(dir, f));
+    }
+    fs.rmSync(from, { recursive: true, force: true });
+    for (const [k, v] of this.away.get(token) ?? []) this.kept.set(k, v);
+    this.away.delete(token);
+    return true;
   }
 }

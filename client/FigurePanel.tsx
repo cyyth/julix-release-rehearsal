@@ -1,11 +1,12 @@
 // The figure panel: the figure shown (the page's state: client/state/figures.ts), drawn by the figure code, which loads
-// with the first figure shown (most of the bundle, none of the start); Reset view and Save in its head.
+// with the first figure shown (most of the bundle, none of the start); Reset view, Save and Clear figure in its head.
 import { Key, Panel, Spinner, type usePanelFit } from "@paperboatlab/ui";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { Suspense, lazy, useState } from "react";
 import type { Figure } from "./api.ts";
 import { HELP } from "./help.ts";
 import { usePage } from "./state/page.tsx";
+import { CLEAR_FIGURE } from "./commands.ts";
 import { FIGURE } from "../shared/types.ts";
 
 const FigurePane = lazy(() => import("./figure/Figure.tsx").then((m) => ({ default: m.Figure })));
@@ -17,6 +18,7 @@ export function FigurePanel({
   width,
   away,
   onSave,
+  onClear,
   ...panel
 }: Fitted & {
   width: number;
@@ -24,6 +26,8 @@ export function FigurePanel({
   away: boolean;
   /** Save the figure… (SVG or PNG). */
   onSave: (f: Figure) => void;
+  /** Clear figure: the figure goes from the pane (and the Figures tab); the Boards' cards stay. */
+  onClear: (f: Figure) => void;
 }) {
   const { shown, list: figures } = usePage().state.figures;
   const shownFig = shown && figures.find((f) => f.run === shown.run && f.n === shown.n);
@@ -53,6 +57,14 @@ export function FigurePanel({
               icon="desktop-download"
               label="Save the figure… (SVG or PNG)"
               onClick={() => onSave(shownFig)}
+            />
+            <Key
+              round
+              size="sm"
+              kind="quiet"
+              icon="trash"
+              label={`Clear figure (${CLEAR_FIGURE})`}
+              onClick={() => onClear(shownFig)}
             />
           </>
         )

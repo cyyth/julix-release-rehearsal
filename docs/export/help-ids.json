@@ -464,6 +464,21 @@
       "title": "no such figure"
     },
     {
+      "id": "julix.msg.figure-deleted",
+      "kind": "message",
+      "title": "{figure} deleted"
+    },
+    {
+      "id": "julix.msg.figure-deleted-board",
+      "kind": "message",
+      "title": "{figure} deleted"
+    },
+    {
+      "id": "julix.msg.figure-cleared",
+      "kind": "message",
+      "title": "{figure} cleared"
+    },
+    {
       "id": "julix.msg.board-file",
       "kind": "message",
       "title": "{file} can't be the name of a Board's file"

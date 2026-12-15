@@ -110,3 +110,65 @@ test(`the newest ${KEPT} JulixPlot figures are kept to save as SVG, the oldest g
   figures.save("r2", 1, { [FIGURE]: JSON.stringify({ scene: {} }) });
   assert.deepEqual(figures.formats("r2", 1).formats, ["png"]);
 });
+
+test("julix#266: a figure taken away comes back with its token; the run's record goes with the last of its figures", (t) => {
+  const { figures } = setup(t);
+  for (const n of [1, 2, 3]) figures.save("r1", n, { "image/png": PNG.toString("base64") });
+  figures.save("r2", 1, { "image/svg+xml": "<svg/>" });
+  figures.record(run("r1"));
+  figures.record(run("r2"));
+  const keys = () => figures.list().map((f) => `${f.run}/${f.n}`);
+  assert.deepEqual(keys(), ["r2/1", "r1/1", "r1/2", "r1/3"]);
+  // one figure of a run: the others, and the run, stay
+  const one = figures.remove("r1", [2]);
+  assert.ok(one);
+  assert.deepEqual(keys(), ["r2/1", "r1/1", "r1/3"]);
+  // the rest of the run: its record goes too, and the folder
+  const rest = figures.remove("r1");
+  assert.ok(rest);
+  assert.deepEqual(keys(), ["r2/1"]);
+  assert.equal(fs.existsSync(figures.dir("r1")), false);
+  // nothing to take: no token
+  assert.equal(figures.remove("r1"), undefined);
+  assert.equal(figures.remove("r9"), undefined);
+  assert.equal(figures.remove("../x"), undefined);
+  // back, each by its token, in any order; the run is listed again with its record
+  assert.equal(figures.restore(rest as string), true);
+  assert.deepEqual(keys(), ["r2/1", "r1/1", "r1/3"]);
+  assert.equal(figures.restore(one as string), true);
+  assert.deepEqual(keys(), ["r2/1", "r1/1", "r1/2", "r1/3"]);
+  assert.equal(figures.list().find((f) => f.run === "r1")?.source, "a.jl");
+  // a token is used once, and only a token
+  assert.equal(figures.restore(one as string), false);
+  assert.equal(figures.restore("../figures"), false);
+  assert.equal(figures.restore("nope"), false);
+});
+
+test("julix#266: what was taken away never lists among the figures, and only the newest takings wait for an Undo", (t) => {
+  const { figures } = setup(t);
+  const tokens: string[] = [];
+  for (let i = 1; i <= 24; i++) {
+    figures.save(`r${i}`, 1, { "image/png": PNG.toString("base64") });
+    figures.record(run(`r${i}`));
+    tokens.push(figures.remove(`r${i}`) as string);
+  }
+  assert.deepEqual(figures.list(), []);
+  assert.equal(figures.restore(tokens[0]), false, "the oldest taking went for good");
+  assert.equal(figures.restore(tokens[23]), true);
+  assert.deepEqual(
+    figures.list().map((f) => f.run),
+    ["r24"],
+  );
+});
+
+test("julix#266: a JulixPlot figure that comes back can still be saved as SVG", async (t) => {
+  const { figures, session } = setup(t);
+  figures.save("r1", 1, { [FIGURE]: scene("f1") }, 1);
+  figures.record(run("r1"));
+  assert.deepEqual(figures.formats("r1", 1).formats, ["svg", "png"]);
+  session.draws.set("1/f1", Buffer.from("<svg/>").toString("base64"));
+  const token = figures.remove("r1", [1]) as string;
+  assert.throws(() => figures.formats("r1", 1), /figure/i);
+  figures.restore(token);
+  assert.deepEqual(figures.formats("r1", 1).formats, ["svg", "png"]);
+});

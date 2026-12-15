@@ -167,6 +167,14 @@
       "where": "window"
     },
     {
+      "keys": "Alt Delete",
+      "mac": "Option Delete",
+      "command": "view.clear-figure",
+      "label": "Clear figure",
+      "menu": "View",
+      "where": "window"
+    },
+    {
       "keys": "F5",
       "mac": "F5",
       "command": "kernel.run",

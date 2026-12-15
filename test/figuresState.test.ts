@@ -41,13 +41,13 @@ test("a run that ended with figures: its last one; running, or none made: nothin
   assert.equal(lastFigure(run("done", [figures2[1]])), null);
 });
 
-test("the list read: the first figure shows when none did, the one shown stays", () => {
+test("the list read: the first figure shows when none did, the one shown stays while the list has it", () => {
   const s = apply({ type: "figures/list", list: [fig("r0", 1), fig("r0", 2)] });
   assert.deepEqual(s.shown, { run: "r0", n: 1 });
   assert.equal(apply({ type: "figures/list", list: [] }).shown, null);
-  const t = figuresReducer(s, { type: "figures/list", list: [fig("r9", 1)] });
+  const t = figuresReducer(s, { type: "figures/list", list: [fig("r0", 1), fig("r9", 1)] });
   assert.deepEqual(t.shown, { run: "r0", n: 1 });
-  assert.deepEqual(t.list, [fig("r9", 1)]);
+  assert.deepEqual(t.list, [fig("r0", 1), fig("r9", 1)]);
 });
 
 test("one chosen shows; a run's last figure shows over it; a run without one leaves it", () => {
@@ -98,4 +98,27 @@ test("the starting toast: opens, says Pkg's step, ends ready or stopped; a failu
     said: { id: "julix.msg.julia-stopped" },
   });
   assert.equal(startingStep({ type: "session", state: "stopped" }, false), null);
+});
+
+test("julix#266: a figure shown that is no longer in the list (deleted, cleared) shows no more; one the list hasn't reached yet stays", () => {
+  const listed = apply(
+    { type: "figures/list", list: [fig("r1", 1), fig("r1", 2)] },
+    { type: "figures/show", shown: { run: "r1", n: 2 } },
+  );
+  assert.deepEqual(listed.shown, { run: "r1", n: 2 });
+  // taken away: nothing shows, and the first isn't chosen in its place
+  const gone = figuresReducer(listed, { type: "figures/list", list: [fig("r1", 1)] });
+  assert.equal(gone.shown, null);
+  // the next list with a figure in it picks the first, as it does for a page that has shown none
+  assert.deepEqual(figuresReducer(gone, { type: "figures/list", list: [fig("r1", 1)] }).shown, { run: "r1", n: 1 });
+  // a run's news names its figure before the list has it: it stays shown while the list catches up
+  const news = apply(
+    { type: "figures/list", list: [fig("r1", 1)] },
+    { type: "figures/show", shown: { run: "r2", n: 1 } },
+  );
+  assert.deepEqual(figuresReducer(news, { type: "figures/list", list: [fig("r1", 1)] }).shown, { run: "r2", n: 1 });
+  assert.deepEqual(figuresReducer(news, { type: "figures/list", list: [fig("r2", 1), fig("r1", 1)] }).shown, {
+    run: "r2",
+    n: 1,
+  });
 });

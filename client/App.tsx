@@ -65,6 +65,8 @@ import { OpenDialogs, TYPES } from "./OpenDialogs.tsx";
 import { files } from "./entries.ts";
 import { FILES_W, ROW_FIXED, SCRIPT_MIN, WORKSPACE_W, isHidden } from "./panelLayout.ts";
 import { FigurePanel } from "./FigurePanel.tsx";
+import { DeleteFigures } from "./figure/DeleteFigures.tsx";
+import { useFigureRemoval } from "./figure/useFigureRemoval.ts";
 import type { FigureRef } from "./state/figures.ts";
 import { HELP, docsAt, toast } from "./help.ts";
 import { saveFigure } from "./figure/saveFigure.ts";
@@ -393,9 +395,21 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       },
     [boardDrag, backTo],
   );
-  // the run dock (julix#273): in the bay's bottom edge, in the script's view and in the Board's, so a run is started,
-  // stopped and restarted from either. Both are drawn (the view not shown is inert, as its panels are); the one on
-  // show has the page's Run controls (Ctrl .).
+  // the run dock (julix#273, julix#277): in the bay's bottom edge, in the script's view and in the Board's, so a run is
+  // started, stopped and restarted from either. Both are drawn (the view not shown is inert, as its panels are) and
+  // they are one dock: its open state is held here, and only the one on show may change it (a dock under the inert
+  // view must not close what the other is being used in) and has the page's Run controls (Ctrl .). Their places are
+  // measured again when a view's cross-fade ends: a view lands scaled to 98.5%, so a dock measured then sat off its
+  // bay's edge for good.
+  const [dockOpen, setDockOpen] = useState(false);
+  useEffect(() => {
+    const again = (e: Event) => {
+      const layer = e.target as HTMLElement;
+      if (layer.classList?.contains("board-layer")) layer.querySelector(".bay")?.dispatchEvent(new Event("pb:avoid"));
+    };
+    document.addEventListener("transitionend", again);
+    return () => document.removeEventListener("transitionend", again);
+  }, []);
   const runDock = (on: boolean) => (
     <RunNotch
       session={session}
@@ -419,6 +433,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       onDebug={command}
       onLine={showLine}
       handle={on ? notch : undefined}
+      open={dockOpen}
+      onOpenChange={on ? setDockOpen : undefined}
     />
   );
   // the focus moves to the Board, and back to where it was in the work (the script, a panel) when the work shows again
@@ -426,7 +442,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   useEffect(() => {
     const seen = (e: FocusEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t?.closest?.(".board-layer-work")) focusWas.current = t;
+      // not the run dock's keys: it is in both views, and focus put back in it would hold it open
+      if (t?.closest?.(".board-layer-work") && !t.closest(".notch")) focusWas.current = t;
     };
     document.addEventListener("focusin", seen);
     return () => document.removeEventListener("focusin", seen);
@@ -501,6 +518,17 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       ),
     [dispatch],
   );
+  // figures deleted (a card's ×, Delete on it) and cleared (the Figure pane's key): client/figure/useFigureRemoval.ts
+  const removal = useFigureRemoval({
+    figures,
+    boards,
+    show,
+    fail,
+    reload: reloadFigures,
+    gone: (taken) => {
+      if (shown && taken.some((f) => f.run === shown.run && f.n === shown.n)) closeFigure();
+    },
+  });
   useFirstLoad({
     readHubs,
     readRecent,
@@ -747,6 +775,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       onToggle: focusMode.toggle,
     },
     board: { on: onBoard, onToggle: () => toBoard(!onBoard) },
+    figure: { shown: !!shownFigure && figureOpen, onClear: () => shownFigure && removal.clear(shownFigure) },
     theme,
     running,
     debugging,
@@ -1070,6 +1099,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                     onSave={(f) =>
                       saveFigure(f, { ws, documents: info?.documents, home, pickSave: pickSave.pick, show, fail })
                     }
+                    onClear={removal.clear}
                   />
                 </Split>
 
@@ -1110,6 +1140,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                     if (figureOpen && fit.shown("f") && shown?.run === f.run && shown.n === f.n) closeFigure();
                     else showFigure(f);
                   }}
+                  onRemove={removal.remove}
                   paused={!!paused}
                   debug={
                     <Debug
@@ -1129,6 +1160,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
             </main>
           </BoardSwitch>
         )}
+        {removal.asking && <DeleteFigures ask={removal.asking} onClose={removal.closeAsk} />}
 
         <WindowDialogs
           dialog={dialog}

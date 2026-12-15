@@ -249,6 +249,17 @@
       "when": "a folder or hub is open; again, back to the script and panels as they were"
     },
     {
+      "id": "view.clear-figure",
+      "label": "Clear figure",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Alt Delete"
+      ],
+      "when": "the Figure pane shows a figure; the figure goes from the pane and the Figures tab, its cards on the Boards stay"
+    },
+    {
       "id": "view.theme.light",
       "label": "Light",
       "menu": [

@@ -15,7 +15,8 @@ export type FiguresView = {
 export const FIGURES: FiguresView = { list: [], shown: null };
 
 export type FiguresAction =
-  /** The list read again: the first one shows when none did. */
+  /** The list read again: the first one shows when none did; the one that showed, gone from the list (deleted,
+   *  cleared), shows no more. */
   | { type: "figures/list"; list: Figure[] }
   /** One chosen (the Figures tab, a result's thumbnail, the command search). */
   | { type: "figures/show"; shown: FigureRef }
@@ -33,7 +34,10 @@ export function figuresReducer(s: FiguresView, a: FiguresAction): FiguresView {
   switch (a.type) {
     case "figures/list": {
       const first = a.list[0];
-      return { list: a.list, shown: s.shown ?? (first ? { run: first.run, n: first.n } : null) };
+      const has = (l: Figure[], r: FigureRef) => l.some((f) => f.run === r.run && f.n === r.n);
+      // gone: it was in the list, and is not now (a figure that is not in it yet may be the run's news ahead of the list)
+      const goneNow = !!s.shown && has(s.list, s.shown) && !has(a.list, s.shown);
+      return { list: a.list, shown: goneNow ? null : (s.shown ?? (first ? { run: first.run, n: first.n } : null)) };
     }
     case "figures/show":
       return { ...s, shown: a.shown };

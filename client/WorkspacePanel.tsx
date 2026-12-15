@@ -32,6 +32,7 @@ export function WorkspacePanel({
   figures,
   shown,
   onShow,
+  onRemove,
   onCopy,
   onError,
   debug,
@@ -46,6 +47,8 @@ export function WorkspacePanel({
   paused: boolean;
   shown: FigureRef | null;
   onShow: (f: FigureRef) => void;
+  /** Figures deleted (a card's ×, Delete on it, its run's ×): the page asks first when they are on a Board. */
+  onRemove: (figures: Figure[]) => void;
   onCopy: (text: string, what: string) => void;
   onError: (e: unknown) => void;
   /** A variable's row or a figure's card dragged (to a Board, once it leaves the panel); absent: neither drags. */
@@ -163,41 +166,47 @@ export function WorkspacePanel({
                 <span>
                   {fs.length} {fs.length === 1 ? "figure" : "figures"}
                 </span>
-                <RemoveKey
-                  label={`Close the figures of this run`}
-                  onClick={() => api.removeFigures(run).catch(() => {})}
-                />
+                <RemoveKey label="Delete the figures of this run" onClick={() => onRemove(fs)} />
               </div>
               {fs.map((f) => (
-                <button
-                  key={f.n}
-                  type="button"
-                  className={`frow${shown?.run === run && shown.n === f.n ? " on" : ""}`}
-                  onClick={() => onShow({ run, n: f.n })}
-                  title={onDragOut ? "Show it; drag it to a Board" : undefined}
-                  draggable={!!onDragOut}
-                  onDragStart={
-                    onDragOut && ((e) => onDragOut({ kind: "figure", script: f.source, figure: f.n, run }, e))
-                  }
-                >
-                  {f.mime !== FIGURE ? (
-                    <span className="fth">
-                      <img src={api.figure(f)} alt="" loading="lazy" draggable={false} />
+                <div key={f.n} className="fcard">
+                  <button
+                    type="button"
+                    className={`frow${shown?.run === run && shown.n === f.n ? " on" : ""}`}
+                    onClick={() => onShow({ run, n: f.n })}
+                    onKeyDown={(e) => {
+                      // Delete on a card deletes its figure (the kit's tree: Delete, never Backspace)
+                      if (e.key !== "Delete" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+                      e.preventDefault();
+                      onRemove([f]);
+                    }}
+                    title={onDragOut ? "Show it; drag it to a Board" : undefined}
+                    draggable={!!onDragOut}
+                    onDragStart={
+                      onDragOut && ((e) => onDragOut({ kind: "figure", script: f.source, figure: f.n, run }, e))
+                    }
+                  >
+                    {f.mime !== FIGURE ? (
+                      <span className="fth">
+                        <img src={api.figure(f)} alt="" loading="lazy" draggable={false} />
+                      </span>
+                    ) : f.thumb ? (
+                      <span className="fth paper">
+                        <img src={api.thumb(f)} alt="" loading="lazy" draggable={false} />
+                      </span>
+                    ) : (
+                      <span className="fth scene">plot</span>
+                    )}
+                    <span>
+                      <b>Figure {f.n}</b>
+                      <small>
+                        {baseName(f.source)} ·{" "}
+                        {f.mime === FIGURE ? "JulixPlot" : f.mime === "image/png" ? "PNG" : "SVG"}
+                      </small>
                     </span>
-                  ) : f.thumb ? (
-                    <span className="fth paper">
-                      <img src={api.thumb(f)} alt="" loading="lazy" draggable={false} />
-                    </span>
-                  ) : (
-                    <span className="fth scene">plot</span>
-                  )}
-                  <span>
-                    <b>Figure {f.n}</b>
-                    <small>
-                      {baseName(f.source)} · {f.mime === FIGURE ? "JulixPlot" : f.mime === "image/png" ? "PNG" : "SVG"}
-                    </small>
-                  </span>
-                </button>
+                  </button>
+                  <RemoveKey label={`Delete Figure ${f.n} of ${baseName(f.source)}`} onClick={() => onRemove([f])} />
+                </div>
               ))}
             </div>
           ))}

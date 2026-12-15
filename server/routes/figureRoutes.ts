@@ -1,5 +1,5 @@
 // The figures a run made: the list, one figure's file (shown as an image, never run as a page), the formats it saves
-// as, its Save, its thumbnail, and forgetting a run's figures.
+// as, its Save, its thumbnail, and taking a figure or a run's figures away (and bringing them back).
 import fs from "node:fs";
 import path from "node:path";
 import { say } from "../../shared/messages.ts";
@@ -58,8 +58,16 @@ export const figureRoutes: Routes<FolderCtx> = {
     emit({ type: "figures" });
     return {};
   },
-  "POST /api/figures/remove": async ({ str, session }) => {
-    session.figures.remove(str("run"));
-    return {};
+  // { run, n? }: figure n of the run, or all of its (no n); { token } for `restore`, undefined when there was none
+  "POST /api/figures/remove": async ({ body, str, emit, session }) => {
+    const token = session.figures.remove(str("run"), body.n === undefined ? undefined : [Number(body.n)]);
+    if (token) emit({ type: "figures" });
+    return { token };
+  },
+  // { token }: what a remove took, back
+  "POST /api/figures/restore": async ({ str, emit, session }) => {
+    const restored = session.figures.restore(str("token"));
+    if (restored) emit({ type: "figures" });
+    return { restored };
   },
 };

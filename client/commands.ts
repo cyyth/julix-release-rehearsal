@@ -33,6 +33,8 @@ const CHORDS: Record<PanelId, Command["chord"]> = {
 };
 /** The Board key's shortcut (shortcuts.toml): the Board used last, and pressed again, back. */
 export const BOARD_KEYS = "Alt B";
+/** Clear figure's shortcut (shortcuts.toml): the Figure pane's figure goes, and no Board's card. */
+export const CLEAR_FIGURE = "Alt Delete";
 /** The menu bar (REBRAND "Menu bar"): File, Edit, View, Julix's own Kernel, Help. */
 export const MENUS = [
   { id: "file", label: "File" },
@@ -68,6 +70,8 @@ export type CommandsOf = {
   focus: { on: boolean; onToggle: () => void };
   /** The Board shows in place of the script, the Figure pane and the Console (the Board key, Alt B). */
   board: { on: boolean; onToggle: () => void };
+  /** Clear figure: on while the Figure pane shows a figure. */
+  figure: { shown: boolean; onClear: () => void };
   theme: Theme;
   running: boolean;
   debugging: boolean;
@@ -224,6 +228,19 @@ export function julixCommands(c: CommandsOf): Command[] {
       ...folder,
       when: "a folder or hub is open; again, back to the script and panels as they were",
       run: c.board.onToggle,
+    },
+    {
+      id: "view.clear-figure",
+      label: "Clear figure",
+      menu: "view",
+      group: "figure",
+      shortcut: CLEAR_FIGURE,
+      chord: { key: "delete", alt: true },
+      icon: "trash",
+      enabled: c.figure.shown,
+      why: "no figure shows in the Figure pane",
+      when: "the Figure pane shows a figure; the figure goes from the pane and the Figures tab, its cards on the Boards stay",
+      run: c.figure.onClear,
     },
     ...(["light", "dark", "system"] as Theme[]).map(
       (t): Command => ({

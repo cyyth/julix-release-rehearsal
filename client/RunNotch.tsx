@@ -41,6 +41,9 @@ export type RunNotchProps = {
   onLine: (path: string, line: number) => void;
   /** For Kernel › Run controls (Ctrl ., the page's registry): opens it with focus in, or closes it. */
   handle?: Ref<NotchHandle>;
+  /** Held by the page, so one dock keeps its state across the views it is drawn in (julix#277). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 };
 
 /** What a narrow room drops, in turn (the kit's Notch `drops`): the runtime and the last run, then the keys' words, then
@@ -206,6 +209,8 @@ export function RunNotch(p: RunNotchProps) {
       shortcut={null}
       keys="Ctrl ."
       handle={p.handle}
+      open={p.open}
+      onOpenChange={p.onOpenChange}
       openOn={openOn}
       peek={peek}
       drops={DROPS}

@@ -190,7 +190,11 @@ export const api = {
   /** Writes a figure to a whole path (`png`: the page's drawing, for a JulixPlot figure the session no longer keeps). */
   saveFigure: (run: string, n: number, path: string, png?: string) =>
     call<{ path: string }>("POST", "/api/figure/save", { run, n, path, ...(png ? { png } : {}) }),
-  removeFigures: (run: string) => call("POST", "/api/figures/remove", { run }),
+  /** Figure `n` of a run, or all of the run's (no `n`), taken away: the token that brings them back (none: there were none). */
+  removeFigures: (run: string, n?: number) =>
+    call<{ token?: string }>("POST", "/api/figures/remove", { run, ...(n === undefined ? {} : { n }) }),
+  /** What `removeFigures` took, back where it was. */
+  restoreFigures: (token: string) => call<{ restored: boolean }>("POST", "/api/figures/restore", { token }),
   /** The folder's Boards (.julix/boards/), and the files there that aren't Boards. */
   boards: () => call<BoardList>("GET", "/api/boards"),
   /** A Board kept in its file (a new file when there is none); the server writes a burst of these once. `rev`: the

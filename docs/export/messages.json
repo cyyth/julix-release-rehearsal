@@ -654,6 +654,41 @@
       "fix": "Run the script again."
     },
     {
+      "id": "julix.msg.figure-deleted",
+      "level": "done",
+      "from": "page",
+      "title": "{figure} deleted",
+      "params": {
+        "figure": "the figure's name (Figure n of the script), or how many figures of a script"
+      },
+      "meaning": "A figure on no Board was deleted from the Figures tab (its ×, or Delete on it): its file is gone, and it no longer shows in the Figure pane.",
+      "fix": "Undo brings the figure back."
+    },
+    {
+      "id": "julix.msg.figure-deleted-board",
+      "level": "done",
+      "from": "page",
+      "title": "{figure} deleted",
+      "detail": "and taken off {boards}",
+      "params": {
+        "figure": "the figure's name (Figure n of the script), or how many figures of a script",
+        "boards": "the Boards it was on"
+      },
+      "meaning": "A figure on a Board was deleted from the Figures tab, after Julix asked: its file is gone, and so are its cards on the Boards named. Those Boards' other cards are not touched.",
+      "fix": "Undo brings the figure back, and its cards where they were."
+    },
+    {
+      "id": "julix.msg.figure-cleared",
+      "level": "done",
+      "from": "page",
+      "title": "{figure} cleared",
+      "params": {
+        "figure": "the figure's name (Figure n of the script)"
+      },
+      "meaning": "The Figure pane's figure was cleared (Clear figure): the pane is empty, and the figure is gone from the Figures tab. Its cards on the Boards stay; a live card says its figure is cleared, until the script runs again.",
+      "fix": "Undo brings the figure back."
+    },
+    {
       "id": "julix.msg.board-file",
       "level": "error",
       "from": "server",

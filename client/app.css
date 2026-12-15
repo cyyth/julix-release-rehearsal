@@ -383,6 +383,28 @@ body {
   font: var(--size-3xs) var(--font-mono);
   color: var(--text-muted);
 }
+/* a figure's card and its ×: the key shows while the pointer is over the card or the focus is in it (a touch screen has
+   no pointer to wait for), as a Board's card does */
+.fcard {
+  position: relative;
+}
+.fcard > .remove {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  opacity: 0;
+  transition: opacity var(--motion);
+}
+.fcard:hover > .remove,
+.fcard:focus-within > .remove,
+.fcard > .remove:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .fcard > .remove {
+    opacity: 1;
+  }
+}
 
 /* dialogs */
 
