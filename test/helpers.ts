@@ -48,3 +48,23 @@ console.log(JSON.stringify(s));
 `,
   );
 }
+
+/** The system a binary at `file` is built for, when it isn't `platform`: "Linux" (ELF) or "macOS" (Mach-O). Undefined
+ *  when it runs here, or is a script or not there. A Linux build fails on a Mac with ENOEXEC (julix#143). */
+export function builtElsewhere(file: string, platform: string = process.platform): string | undefined {
+  const head = Buffer.alloc(4);
+  try {
+    const fd = fs.openSync(file, "r");
+    try {
+      fs.readSync(fd, head, 0, 4, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return undefined;
+  }
+  const magic = head.readUInt32BE(0);
+  const os =
+    magic === 0x7f454c46 ? "linux" : [0xcffaedfe, 0xcefaedfe, 0xcafebabe].includes(magic) ? "darwin" : undefined;
+  return os && os !== platform ? { linux: "Linux", darwin: "macOS" }[os] : undefined;
+}

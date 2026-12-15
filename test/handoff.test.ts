@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { serve } from "../server/main.ts";
 import { Share } from "../server/share.ts";
 import { paperboatHome } from "../server/store.ts";
+import { builtElsewhere } from "./helpers.ts";
 
 const onPath = (b: string) =>
   (process.env.PATH ?? "")
@@ -28,6 +29,18 @@ const station =
   [paperboatHome(), path.join(os.userInfo().homedir, ".local", "share", "paperboat")]
     .map((h) => path.join(h, "apps", "simplicial", "bin", "paperboat-scratchpad"))
     .find((p) => fs.existsSync(p));
+// a build for another system (a Linux release's on a Mac) can't start here: none for this one yet (paperboat#415)
+const elsewhere = (what: string, file: string) => {
+  const os = builtElsewhere(file);
+  return os && `${what} (${file}) is a ${os} build: none for this machine yet (paperboat#415)`;
+};
+const skip = !daemon
+  ? "no paperboatd"
+  : !station
+    ? "no Simplicial station (install simplicial, or SIMPLICIAL_STATION)"
+    : !fs.existsSync(station)
+      ? `no Simplicial station at ${station} (SIMPLICIAL_STATION)`
+      : elsewhere("paperboatd", daemon) || elsewhere("the Simplicial station", station);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Msg = { type: string; [k: string]: unknown };
@@ -63,8 +76,7 @@ const remote = (heard: Msg[]) =>
 const valueOf = (heard: Msg[], name: string) => remote(heard)?.find((v) => v.name === name)?.value;
 
 test("k = 2.5 in Julix shows in Simplicial's live variables, a flow using k runs with it", {
-  skip:
-    (!daemon && "no paperboatd") || (!station && "no Simplicial station (install simplicial, or SIMPLICIAL_STATION)"),
+  skip,
   timeout: 600_000,
 }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "julix-handoff-"));
