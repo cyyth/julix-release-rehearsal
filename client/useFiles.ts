@@ -54,6 +54,8 @@ export type FilesOf = {
   docStates: DocStates;
   save: (path: string, text: string) => Promise<boolean>;
   open: (path: string, how?: How) => void;
+  /** The editor takes the focus once it shows `path` (a script just made). */
+  focusWhenShown: (path: string) => void;
   keep: (path: string | null) => void;
   closeTabs: (paths: string[]) => void;
   reload: () => unknown;
@@ -93,6 +95,7 @@ export function useFiles(o: FilesOf) {
     docStates,
     save,
     open,
+    focusWhenShown,
     keep,
     closeTabs,
     reload,
@@ -222,6 +225,7 @@ export function useFiles(o: FilesOf) {
           )
           .then((r) => {
             reload();
+            focusWhenShown(r.path);
             open(r.path);
             step({ kind: "create", items: [{ path: r.path, expect: r.expect }] });
           }, fail),

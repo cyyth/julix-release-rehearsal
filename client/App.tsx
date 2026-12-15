@@ -544,25 +544,26 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     fail,
   });
 
-  const { doc, docRef, docStates, fromDisk, reread, save, guard, closeTabs, close, textNow, text } = useDocument({
-    ws,
-    readOnly,
-    currentRef,
-    draft,
-    draftRef,
-    putDraft,
-    typedAt,
-    draftOf,
-    theirs,
-    theirsRef,
-    setTheirs,
-    asking,
-    askedAt,
-    closing,
-    setClosing,
-    show,
-    fail,
-  });
+  const { doc, docRef, docStates, fromDisk, reread, save, guard, closeTabs, close, textNow, text, focusWhenShown } =
+    useDocument({
+      ws,
+      readOnly,
+      currentRef,
+      draft,
+      draftRef,
+      putDraft,
+      typedAt,
+      draftOf,
+      theirs,
+      theirsRef,
+      setTheirs,
+      asking,
+      askedAt,
+      closing,
+      setClosing,
+      show,
+      fail,
+    });
 
   // live: files (anyone's changes), runs, the variables, the session
   useServerEvents({
@@ -726,6 +727,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     docStates,
     save,
     open,
+    focusWhenShown,
     keep,
     closeTabs,
     reload,

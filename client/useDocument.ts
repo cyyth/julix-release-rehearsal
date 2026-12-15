@@ -231,6 +231,18 @@ export function useDocument(o: DocumentOf) {
     void save(was, t);
   }, [current]);
 
+  // a script just made (New script › Create): the editor takes the focus once it shows it, so what is typed next goes
+  // into it (the dialog that asked for the name is gone by then; the Mac QA, 2026-12-15)
+  const focusNext = useRef<string | null>(null);
+  const focusWhenShown = useCallback((p: string) => {
+    focusNext.current = p;
+  }, []);
+  useEffect(() => {
+    if (!doc || doc.path !== focusNext.current) return;
+    focusNext.current = null;
+    editorView()?.focus();
+  }, [doc]);
+
   /** The script's text now (what is typed, else what was read). */
   const textNow = () => draftRef.current ?? doc?.text ?? "";
   const text = draft ?? doc?.text ?? ""; // as drawn: it follows typing once it pauses
@@ -246,5 +258,6 @@ export function useDocument(o: DocumentOf) {
     close,
     textNow,
     text,
+    focusWhenShown,
   };
 }
