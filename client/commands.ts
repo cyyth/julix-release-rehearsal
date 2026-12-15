@@ -3,6 +3,7 @@
 // gives what is open and what each command does (`CommandsOf`); the export gives a window with nothing open.
 import {
   DEBUG_KEYS,
+  describe,
   exampleCommands,
   focusCommand,
   searchCommand,
@@ -329,7 +330,7 @@ export function julixCommands(c: CommandsOf): Command[] {
       group: "files",
       icon: "package",
       enabled: !!c.ws && c.chosen > 0,
-      why: c.ws ? MAKE_WHY : "no folder open",
+      why: c.ws ? describe(MAKE_WHY) : "no folder open",
       when: "files are chosen in Files",
       meta: c.chosen ? `${c.chosen} file${c.chosen === 1 ? "" : "s"}` : undefined,
       run: c.on.make,

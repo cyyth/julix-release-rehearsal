@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { skip, startApp } from "./browser.ts";
+import { ALT, skip, startApp } from "./browser.ts";
 import {
   boardKey,
   boardLayer,
@@ -189,7 +189,7 @@ test("the Board key: the Board used last in place of the script, the Figure pane
     await page.getByRole("menubar").getByRole("menuitem", { name: "View", exact: true }).click();
     const item = page.getByRole("menuitemcheckbox", { name: /^Board/ });
     assert.equal(await item.getAttribute("aria-checked"), "true");
-    assert.match(await item.innerText(), /Alt B/);
+    assert.match(await item.innerText(), new RegExp(`${ALT} B`));
     await page.keyboard.press("Escape");
   } finally {
     await app.close();

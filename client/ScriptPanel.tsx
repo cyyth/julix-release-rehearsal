@@ -1,6 +1,6 @@
 // The script panel: the editor's tabs, the open script (Code) and its footer. The session's part of it (what runs,
 // its results, a debug run's stop) comes from the page's state; the steps on files and runs come from App.
-import { AppMark, isWebPage, Key, Menu, Spinner, type MenuEntry, WebPageBar } from "@paperboatlab/ui";
+import { AppMark, describe, isWebPage, Key, Menu, Spinner, type MenuEntry, WebPageBar } from "@paperboatlab/ui";
 import { EditorTabs, type DocStates, type EditorPos, type EditorSettings } from "@paperboatlab/ui/editor";
 import { mediaOf } from "@paperboatlab/ui/files";
 import { baseName } from "@paperboatlab/ui/workspace";
@@ -106,7 +106,13 @@ export function ScriptPanel({
         onUnpin={(p) => dispatch({ type: "tabs/pin", path: p, on: false })}
       >
         {isJl && (
-          <Key size="sm" kind="quiet" icon="play" onClick={onRunCell} title="Run the cell at the cursor (Ctrl Enter)">
+          <Key
+            size="sm"
+            kind="quiet"
+            icon="play"
+            onClick={onRunCell}
+            title={`Run the cell at the cursor (${describe("Ctrl Enter")})`}
+          >
             Run cell
           </Key>
         )}
@@ -128,7 +134,7 @@ export function ScriptPanel({
           <div className="empty-state">
             <div className="welcome">
               <AppMark app="julix" size={72} idle label="" />
-              <p>Open a script, or make one. The examples open from Ctrl K: Open example.</p>
+              <p>Open a script, or make one. The examples open from {describe("Ctrl K")}: Open example.</p>
               {!readOnly && (
                 <span>
                   <Key kind="primary" icon="new-file" onClick={onNewScript}>
@@ -175,7 +181,7 @@ export function ScriptPanel({
           <Where cursor={cursor} cells={cells} />
           <span className="efoot-keys">
             <span>
-              <kbd className="kbd">Ctrl Enter</kbd> cell
+              <kbd className="kbd">{describe("Ctrl Enter")}</kbd> cell
             </span>
             <span>
               <kbd className="kbd">Shift Enter</kbd> line

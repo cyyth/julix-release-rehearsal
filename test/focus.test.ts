@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { skip, startApp } from "./browser.ts";
+import { CTRL, skip, startApp } from "./browser.ts";
 import { boardKey, onBoard, seedBoard, variable } from "./boardPage.ts";
 import { openFigurePane, seedFigures } from "./figurePage.ts";
 import { tempDir, settingsCli } from "./helpers.ts";
@@ -136,8 +136,8 @@ test("Ctrl Shift F: Files, Figure, Console and Workspace collapse, and come back
     await page.keyboard.press("ControlOrMeta+Comma");
     await page.getByRole("dialog").getByText("Shortcuts", { exact: true }).click();
     const keys = await page.getByRole("dialog").innerText();
-    assert.match(keys, /Focus mode\s*Ctrl Shift F\b/);
-    assert.match(keys, /Run a\.jl\s*F5, Ctrl Shift Enter\b/);
+    assert.match(keys, new RegExp(`Focus mode\\s*${CTRL} Shift F\\b`));
+    assert.match(keys, new RegExp(`Run a\\.jl\\s*F5, ${CTRL} Shift Enter\\b`));
   } finally {
     await app.close();
   }

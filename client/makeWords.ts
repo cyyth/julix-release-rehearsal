@@ -2,7 +2,7 @@
 // MakePackage (client/MakePackage.tsx) and its makeItem (App.tsx), whose flow and shared words are the same in every app.
 // Pure, and no kit value here: node runs its test as it is.
 
-/** The menu item's why, when nothing is chosen (the kit's makeItem). */
+/** The menu item's why, when nothing is chosen (the kit's makeItem); shown through the kit's describe (⌘ click on a Mac). */
 export const MAKE_WHY = "choose files in Files first: Shift or Ctrl click";
 /** Where this browser remembers the last folder made into. */
 export const MAKE_FOLDER = "julix.make.folder";

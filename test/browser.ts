@@ -63,3 +63,8 @@ export async function startApp(dir: string | null, o: ServerOptions): Promise<Ap
     },
   };
 }
+
+/** Ctrl as the page shows it: ⌘ on a Mac (paperboat-ui's describe, julix#142). */
+export const CTRL = process.platform === "darwin" ? "⌘" : "Ctrl";
+/** Alt as the page shows it: Option on a Mac. */
+export const ALT = process.platform === "darwin" ? "Option" : "Alt";

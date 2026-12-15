@@ -5,6 +5,7 @@
 // waits at; Pause while it runs on). Nothing sits on that edge to avoid.
 import {
   DEBUG_KEYS,
+  describe,
   Key,
   Notch,
   NotchChip,
@@ -171,7 +172,7 @@ export function RunNotch(p: RunNotchProps) {
           kind="quiet"
           icon="play"
           disabled={!p.script}
-          title="Run the selection, or the cell at the cursor (Ctrl Enter)"
+          title={`Run the selection, or the cell at the cursor (${describe("Ctrl Enter")})`}
           onClick={p.onCell}
         >
           <span className="rn-word">Run cell</span>

@@ -1,6 +1,6 @@
 // The Files panel: the workspace's tree (the kit's FileTree), the kit's Files head (New script and New folder, and ⋯ with
 // Collapse all, undo, redo and the trash), and where the files live at its foot.
-import { Icon, type MenuEntry, type usePanelFit } from "@paperboatlab/ui";
+import { describe, Icon, type MenuEntry, type usePanelFit } from "@paperboatlab/ui";
 import {
   FileTree,
   FilesPanel as Files,
@@ -99,7 +99,7 @@ export function FilesPanel({
         onSelect={(c) => onChosen(c.filter((e) => e.kind === "file").map((e) => e.path))}
         labels={{
           newFile: "New script",
-          empty: "No files yet: make a script (Ctrl N), or open an example (Ctrl K).",
+          empty: `No files yet: make a script (${describe("Ctrl N")}), or open an example (${describe("Ctrl K")}).`,
         }}
       />
       <div className="sfoot" title={ws.root}>

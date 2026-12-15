@@ -1,6 +1,6 @@
 // Files' steps: new, rename, move, duplicate and the trash, each one the window's step to undo (julix#118,
 // paperboat-ui#205); the tree's actions and menus, a tab's menu, Make a package, and a file another app opens.
-import { type Ask, type MenuEntry, type useToasts, webPageItem } from "@paperboatlab/ui";
+import { type Ask, describe, type MenuEntry, type useToasts, webPageItem } from "@paperboatlab/ui";
 import { type DocStates, orderTabs, tabMenu } from "@paperboatlab/ui/editor";
 import {
   editUndoLabels,
@@ -76,8 +76,7 @@ export type FilesOf = {
 /** The file menu's entries that change the folder: off in an example. */
 const WRITES = new Set(["new", "folder", "rename", "dup", "trash"]);
 const LOCKED = "an example: copy it to change it";
-const NEW_SCRIPT =
-  "# A Julia script. F5 runs it; Ctrl Enter runs the cell at the cursor (a cell starts at ##).\n\n## First cell\n";
+const NEW_SCRIPT = `# A Julia script. F5 runs it; ${describe("Ctrl Enter")} runs the cell at the cursor (a cell starts at ##).\n\n## First cell\n`;
 
 export function useFiles(o: FilesOf) {
   const {
@@ -355,7 +354,7 @@ export function useFiles(o: FilesOf) {
           setAsk({
             help: HELP["move-folder"],
             title: `Move ${src.name} to ${dst ? `${into(dst)}/` : "the top of the folder"}?`,
-            note: `It holds ${n} files. Undo or Ctrl Z in Files brings it back.`,
+            note: `It holds ${n} files. Undo or ${describe("Ctrl Z")} in Files brings it back.`,
             ok: "Move",
             run: () => moveFile(src.path, to),
           });
@@ -480,7 +479,7 @@ export function useFiles(o: FilesOf) {
       },
     );
   };
-  const makePackageItem = (paths: string[]) => makeItem(paths, () => setMaking(paths), MAKE_WHY);
+  const makePackageItem = (paths: string[]) => makeItem(paths, () => setMaking(paths), describe(MAKE_WHY));
   const runPath = (p: string) => {
     open(p);
     keep(p);

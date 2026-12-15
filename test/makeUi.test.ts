@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { skip, startApp } from "./browser.ts";
+import { CTRL, skip, startApp } from "./browser.ts";
 import { tempDir } from "./helpers.ts";
 
 test("Make a package from these…: two scripts chosen in Files, made in the hub and installed for you", {
@@ -56,7 +56,7 @@ else console.log("[]");
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Make a package from these");
     await page
-      .locator('.search-row[aria-disabled="true"][title="choose files in Files first: Shift or Ctrl click"]', {
+      .locator(`.search-row[aria-disabled="true"][title="choose files in Files first: Shift or ${CTRL} click"]`, {
         hasText: "Make a package from these…",
       })
       .first()
