@@ -2,7 +2,7 @@
 // useBarFit). At 720, 560 and 480 px, in a Paperboat window (its window keys), every key of the bar is inside it and the
 // bar never takes the page past the window; the menus are one Menu key that Alt opens, and an icon-only key names
 // itself in the kit's tooltip. At 1280 px the full bar. Needs the built page (npm run build) and a Chrome or Chromium:
-// set CHROME, or have one where Linux keeps it. Skipped without either. PB_SHOTS=<dir> saves the screenshots.
+// set CHROME, or have one where Linux or macOS keeps it. Skipped without either. PB_SHOTS=<dir> saves the screenshots.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

@@ -2,7 +2,7 @@
 // window through settings.json (paperboat-ui#124: an open one at once, through the server's push), a julix.toml of
 // before moves into it once, and in Vim the mode shows, `i` inserts, `:w` saves through Julix's Save and
 // Julix's own keys still go first. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or
-// have one where Linux keeps it. Skipped without either.
+// have one where Linux or macOS keeps it. Skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -49,7 +49,7 @@ test("Vim chosen in Settings: every window has it, i inserts, :w saves, Julix's 
     const one = await open(),
       other = await open();
     assert.equal(await one.locator(".cm-vim-panel").count(), 0);
-    await one.keyboard.press("Control+Comma");
+    await one.keyboard.press("ControlOrMeta+Comma");
     await one.getByRole("dialog").getByText("Editor", { exact: true }).click();
     // the kit's dropdown: a well with the choice and a chevron, opening a menu (a bare <select> read as a text field)
     const keys = one.getByRole("dialog").getByRole("button", { name: "Keys", exact: true });
@@ -91,10 +91,10 @@ test("Vim chosen in Settings: every window has it, i inserts, :w saves, Julix's 
       r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"not in this test"}' }),
     );
     const run = two.waitForRequest((r) => r.url().endsWith("/api/run") && r.method() === "POST");
-    await two.keyboard.press("Control+Enter");
+    await two.keyboard.press("ControlOrMeta+Enter");
     assert.equal(JSON.parse((await run).postData() ?? "{}").kind, "cell");
     const all = two.waitForRequest((r) => r.url().endsWith("/api/run") && r.method() === "POST");
-    await two.keyboard.press("Control+Shift+Enter"); // the whole script, every cell
+    await two.keyboard.press("ControlOrMeta+Shift+Enter"); // the whole script, every cell
     assert.equal(JSON.parse((await all).postData() ?? "{}").kind, "file");
     await two.keyboard.press("F1");
     await two.getByRole("dialog").waitFor();

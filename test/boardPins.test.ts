@@ -4,7 +4,7 @@
 // into one card per plot, in its place, the pin carried; the note's Undo puts the figure's card back. A card whose
 // variable or figure is gone stays, greyed, saying why, and fills again when it comes back. No Julia: the variables
 // and runs are the news and files a session leaves (test/figurePage.ts, test/boardPage.ts). Needs the built page (npm
-// run build) and a Chrome or Chromium: set CHROME, or have one where Linux keeps it. Skipped without either.
+// run build) and a Chrome or Chromium: set CHROME, or have one where Linux or macOS keeps it. Skipped without either.
 // PB_SHOTS=<dir> saves screenshots.
 import assert from "node:assert/strict";
 import fs from "node:fs";

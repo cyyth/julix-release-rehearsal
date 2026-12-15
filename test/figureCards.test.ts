@@ -6,7 +6,7 @@
 // Delete and Cancel, Cancel the default (Enter and Esc keep it); Delete takes it from the panel and from every Board,
 // Undo brings both back, and a pinned card's data with it. Clear figure (the pane's key, Alt Delete, View ›) empties the
 // pane and the tab and leaves every Board's cards. Needs the built page (npm run build) and a Chrome or Chromium: set
-// CHROME, or have one where Linux keeps it. Skipped without either.
+// CHROME, or have one where Linux or macOS keeps it. Skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

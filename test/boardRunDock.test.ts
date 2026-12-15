@@ -4,7 +4,7 @@
 // both views, and works on the Board: Run starts the open script, Interrupt stops it, Restart restarts the session, and
 // a run's figures show on the Board's figure cards as it ends. It holds in a narrow window too. No Julia: the run
 // routes are answered here and the runs are the news the server sends. Needs the built page (npm run build) and a
-// Chrome or Chromium: set CHROME, or have one where Linux keeps it. Skipped without either.
+// Chrome or Chromium: set CHROME, or have one where Linux or macOS keeps it. Skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

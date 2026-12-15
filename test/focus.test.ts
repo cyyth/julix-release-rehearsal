@@ -2,7 +2,7 @@
 // and Workspace (the rail and the bar stay), View › Focus mode is checked, and the key never reaches the script (no
 // newline, no run: Julix's own Ctrl Enter and Shift Enter run code); the same key opens the panels again exactly as
 // they were, every one at the same place and size. Needs the built page (npm run build) and a Chrome or Chromium: set
-// CHROME, or have one where Linux keeps it. Skipped without either.
+// CHROME, or have one where Linux or macOS keeps it. Skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -56,7 +56,7 @@ test("Ctrl Shift F: Files, Figure, Console and Workspace collapse, and come back
     await page.locator(".cm-content").waitFor();
     await openFigurePane(page);
     // a layout of the user's own: the Workspace hidden (Ctrl Alt B), the Figure narrower than its default (its gutter's keys)
-    await page.keyboard.press("Control+Alt+KeyB");
+    await page.keyboard.press("ControlOrMeta+Alt+KeyB");
     await page.getByRole("separator", { name: "Figure width" }).focus();
     await page.keyboard.press("Shift+ArrowRight");
     await page.locator(".cm-line").last().click();
@@ -67,7 +67,7 @@ test("Ctrl Shift F: Files, Figure, Console and Workspace collapse, and come back
     const text = await page.locator(".cm-content").innerText();
     sent.length = 0;
 
-    await page.keyboard.press("Control+Shift+KeyF");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyF");
     await page.waitForTimeout(900);
     const on = await boxes(page);
     for (const n of ["Files", "Figure", "Workspace"])
@@ -100,7 +100,7 @@ test("Ctrl Shift F: Files, Figure, Console and Workspace collapse, and come back
     await page.keyboard.press("Escape");
     assert.ok(/\bhidden\b/.test(at(await boxes(page), "Files").cls), "Esc doesn't leave");
 
-    await page.keyboard.press("Control+Shift+KeyF");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyF");
     await page.waitForTimeout(900);
     const after = await boxes(page);
     assert.deepEqual(
@@ -121,7 +121,7 @@ test("Ctrl Shift F: Files, Figure, Console and Workspace collapse, and come back
     // Ctrl Shift Enter is Run the script (every cell, as Malachite's Run all cells), not focus mode
     await page.locator(".cm-line").last().click();
     runs.length = 0;
-    await page.keyboard.press("Control+Shift+Enter");
+    await page.keyboard.press("ControlOrMeta+Shift+Enter");
     await waitFor(() => runs.length === 1);
     assert.equal(JSON.parse(runs[0]).kind, "file");
     assert.equal(await page.locator(".cm-content").innerText(), text, "no newline in the script");
@@ -133,7 +133,7 @@ test("Ctrl Shift F: Files, Figure, Console and Workspace collapse, and come back
     );
 
     // Settings › Shortcuts lists both
-    await page.keyboard.press("Control+Comma");
+    await page.keyboard.press("ControlOrMeta+Comma");
     await page.getByRole("dialog").getByText("Shortcuts", { exact: true }).click();
     const keys = await page.getByRole("dialog").innerText();
     assert.match(keys, /Focus mode\s*Ctrl Shift F\b/);
@@ -160,7 +160,7 @@ test("focus mode and the Board: the Board over the collapsed work and back, focu
     await page.locator(".cm-content").waitFor();
     await openFigurePane(page);
     await page.locator(".cm-line").last().click();
-    await page.keyboard.press("Control+Shift+KeyF");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyF");
     await page.waitForTimeout(900);
     const focused = await boxes(page);
     await page.keyboard.press("Alt+KeyB");
@@ -180,7 +180,7 @@ test("focus mode and the Board: the Board over the collapsed work and back, focu
     // focus mode's key on the Board: back to the work, whose panels open again
     await boardKey(page).click();
     await page.waitForTimeout(450);
-    await page.keyboard.press("Control+Shift+KeyF");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyF");
     await page.waitForTimeout(900);
     assert.equal(await onBoard(page), false, "focus mode's key leaves the Board");
     assert.ok(!/\bhidden\b/.test((await boxes(page)).find((b) => b.name === "Files")?.cls ?? ""), "the panels open");

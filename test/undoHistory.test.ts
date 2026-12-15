@@ -52,7 +52,7 @@ test("undo history: a script keeps its steps across files and renames; Files' st
     await row("a.jl").click();
     await waitFor(async () => (await text()) === "x = 1");
     await code.click();
-    await page.keyboard.press("Control+End");
+    await page.keyboard.press("ControlOrMeta+End");
     await page.keyboard.type("# one");
     await waitFor(() => read("a.jl").includes("# one")); // autosave
     await row("b.jl").click();
@@ -60,9 +60,9 @@ test("undo history: a script keeps its steps across files and renames; Files' st
     await row("a.jl").click();
     await waitFor(async () => (await text()).includes("# one"));
     await code.click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await waitFor(async () => (await text()) === "x = 1");
-    await page.keyboard.press("Control+Shift+z");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await waitFor(async () => (await text()).includes("# one"));
 
     // a change on disk while it shows: drawn, and one Ctrl Z takes it back
@@ -70,7 +70,7 @@ test("undo history: a script keeps its steps across files and renames; Files' st
     fs.writeFileSync(path.join(ws, "a.jl"), "x = 10\n# one\n");
     await waitFor(async () => (await text()).startsWith("x = 10"));
     await code.click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await waitFor(async () => {
       const t = await text();
       return t.startsWith("x = 1") && !t.startsWith("x = 10");
@@ -86,7 +86,7 @@ test("undo history: a script keeps its steps across files and renames; Files' st
     // the shown script renamed keeps its steps
     await row("a.jl").click();
     await code.click();
-    await page.keyboard.press("Control+End");
+    await page.keyboard.press("ControlOrMeta+End");
     await page.keyboard.type(" #two");
     await inTree("a.jl");
     await page.keyboard.press("F2");
@@ -95,7 +95,7 @@ test("undo history: a script keeps its steps across files and renames; Files' st
     await waitFor(() => there("d.jl") && !there("a.jl"));
     await waitFor(async () => (await page.locator(".editor-tab.on").innerText()).includes("d.jl"));
     await code.click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await waitFor(async () => !(await text()).includes("#two"));
     // Edit › Undo says what it would undo, following the focus: Files' step, else the editor's
     await row("b.jl").focus();
@@ -119,11 +119,11 @@ test("undo history: a script keeps its steps across files and renames; Files' st
     assert.equal(await page.getByRole("dialog").count(), 0, "no question before the trash");
     await toast("Moved b.jl to the trash");
     await row("c.jl").focus();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await waitFor(() => there("b.jl"));
     await toast("Restored b.jl");
     await row("c.jl").focus();
-    await page.keyboard.press("Control+Shift+z");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await waitFor(() => !there("b.jl"));
 
     // a rename the disk no longer allows to undo: something else took the old name; it says why, nothing changes
@@ -134,7 +134,7 @@ test("undo history: a script keeps its steps across files and renames; Files' st
     await waitFor(() => there("e.jl") && !there("d.jl"));
     fs.writeFileSync(path.join(ws, "d.jl"), "other\n");
     await row("e.jl").focus();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await toast("Couldn't undo the rename");
     await toast("d.jl is there now · nothing changed");
     assert.ok(there("e.jl") && read("d.jl") === "other\n", "nothing changed");

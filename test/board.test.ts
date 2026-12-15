@@ -6,7 +6,7 @@
 // on the kit's --glide (300 ms on its ease, opacity and transform only), 0 ms with reduced motion asked for, and a
 // 30-card Board switches both ways with no long task (a frame over 50 ms). No Julia: the variables and figures are the
 // news and files a session leaves (test/figurePage.ts, test/boardPage.ts). Needs the built page (npm run build) and a
-// Chrome or Chromium: set CHROME, or have one where Linux keeps it. Skipped without either. PB_SHOTS=<dir> saves
+// Chrome or Chromium: set CHROME, or have one where Linux or macOS keeps it. Skipped without either. PB_SHOTS=<dir> saves
 // screenshots.
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,7 +1,7 @@
 // End to end in a browser: the app's frame around the Board. The bar's keys (the Board key with its label, and the round
 // icon keys beside it) are one height on one middle line, and in Board view the page never scrolls: when the Board is
 // taller than the window only the Board's own pane scrolls, the bar and the Workspace rail stay where they are. Needs
-// the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux keeps it. Skipped
+// the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux or macOS keeps it. Skipped
 // without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,7 +1,7 @@
 // An example opened in place is read-only, and Vim's and Helix's keys still work in it (julix#234): motions, visual
 // mode and selections move about it, the keys that edit change nothing and say why not (the kit's hint). End to end
 // in a browser, through the page's own editor. Needs the built page (npm run build) and a Chrome or Chromium: set
-// CHROME, or have one where Linux keeps it. Skipped without either.
+// CHROME, or have one where Linux or macOS keeps it. Skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

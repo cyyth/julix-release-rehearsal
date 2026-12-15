@@ -1,7 +1,7 @@
 // End to end in a browser against the real paperboatd and Julia (#95): the run notch runs a script, interrupts a run
 // and steers a debug run (pause at a breakpoint, step, continue), and its key at rest says each. The bar has no Run
 // key and the editor no debug dock. Needs paperboatd (in a sandbox: scripts/sandbox.sh), the built page (npm run
-// build) and a Chrome or Chromium (set CHROME, or have one where Linux keeps it); skipped without them.
+// build) and a Chrome or Chromium (set CHROME, or have one where Linux or macOS keeps it); skipped without them.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

@@ -53,7 +53,7 @@ else console.log("[]");
     await row("fit.jl").waitFor();
 
     // nothing chosen: the command search's item says how to choose
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Make a package from these");
     await page
       .locator('.search-row[aria-disabled="true"][title="choose files in Files first: Shift or Ctrl click"]', {
@@ -65,11 +65,11 @@ else console.log("[]");
 
     // a click, then Ctrl click: both chosen; the command search makes from them
     await row("fit.jl").click();
-    await row("plot.jl").click({ modifiers: ["Control"] });
+    await row("plot.jl").click({ modifiers: ["ControlOrMeta"] });
     await page.waitForFunction(
       () => document.querySelectorAll('.files-tree [role="treeitem"][aria-selected="true"]').length === 2,
     );
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Make a package from these");
     await page.locator(".search-row", { hasText: "2 files" }).first().click();
     await page.getByRole("dialog", { name: "Make a package from 2 files" }).waitFor({ timeout: 5000 });

@@ -4,7 +4,7 @@
 // is deselected and closes it; its Hide key takes it away until the next run that plots. It slides on the kit's own
 // panel slide, and with reduced motion asked for there is none. The run is the news the server sends when one ends
 // (test/figurePage.ts): no Julia. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one
-// where Linux keeps it. Skipped without either.
+// where Linux or macOS keeps it. Skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

@@ -5,7 +5,7 @@
 // Board and editor several times, during a run and after one, leaves the full dock each time: it opens on hover, on
 // Ctrl . and on a click of its key, with the keys the state has (Interrupt while a run goes, Run when it is over), and the
 // run's time goes on counting in it. No Julia: the run routes are answered here and the runs are the news the server
-// sends. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux keeps it.
+// sends. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux or macOS keeps it.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

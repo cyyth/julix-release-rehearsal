@@ -3,7 +3,7 @@
 // a file; a results .pbr never opens as text, and one saved from a Board opens as a Board again; a read-only example's
 // Board says where it is kept; a greyed card's words are as readable as any muted text and never cut off, even small
 // at 420 px; and every key of the Board is at least 32 px across. No Julia: the variables are the news the server would
-// send. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux keeps it.
+// send. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux or macOS keeps it.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

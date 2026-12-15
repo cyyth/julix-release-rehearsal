@@ -1,7 +1,7 @@
 // A vector is an array, not a graph: the Workspace panel's open variable and a Board's card show a Vector (or a range, or
 // a matrix) as a table of its values by index with its size and element type; only a time series (JulixBase's Series,
 // ResultSeries, SystemRun) is drawn, over its times. Needs the built page (npm run build) and a Chrome or Chromium: set
-// CHROME, or have one where Linux keeps it. Skipped without either.
+// CHROME, or have one where Linux or macOS keeps it. Skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

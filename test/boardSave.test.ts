@@ -3,7 +3,7 @@
 // shows now, a live figure, a pinned variable and a live one, as a results .pbr; the file is read back with the kit's
 // readResults. No Julia: the variables and runs are the news and files a session leaves (test/figurePage.ts,
 // test/boardPage.ts). Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where
-// Linux keeps it. Skipped without either.
+// Linux or macOS keeps it. Skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

@@ -5,7 +5,7 @@
 // only on a drop. Letting go adds the card to the Board's file and goes back to the script, with a note to Show it (it
 // lands in its place, its outline fading) or Undo. Esc, or letting go over the strip, adds nothing and goes back. A
 // drag over a 30-card Board keeps every frame under 50 ms. No Julia: the variables and figures are the news and files a
-// session leaves. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux
+// session leaves. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux or macOS
 // keeps it. Skipped without either. PB_SHOTS=<dir> saves screenshots.
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -4,7 +4,7 @@
 // never takes its name; a Board that can't be written is said in a note, kept, written once it can be and said again;
 // two pages on one folder never undo each other's changes; and a drop leaves one compact note, never stacked, never
 // over the Workspace panel a drag starts from. No Julia: the variables are the news the server would send. Needs the
-// built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux keeps it.
+// built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux or macOS keeps it.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

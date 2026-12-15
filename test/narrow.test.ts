@@ -3,7 +3,7 @@
 // fold to their slim bars so the script keeps 320 px (or all the room left once every one is a slim bar), and no
 // panel covers another. A folded panel opened again (its slim bar, Ctrl Alt B) docks if it fits and otherwise lies
 // over the script without squeezing it; a click in the script folds it again. Wide again, the layout is the one the
-// user had. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux keeps
+// user had. Needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux or macOS keeps
 // it. Skipped without either. PB_SHOTS=<dir> saves the screenshots.
 import assert from "node:assert/strict";
 import fs from "node:fs";
