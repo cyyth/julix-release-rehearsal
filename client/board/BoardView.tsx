@@ -13,7 +13,7 @@
 // (one plot card each, in the figure's place, the pin carried; a note to Undo).
 //
 // The Board's ⋯ › Save board as… (stage 8) writes every card as it shows now to a results .pbr (saveBoard.ts).
-import { Icon, Key, MenuKey, type MenuEntry, type ToastNews } from "@paperboatlab/ui";
+import { commandKey, Icon, Key, MenuKey, type MenuEntry, type ToastNews } from "@paperboatlab/ui";
 import { ArrangeKey, Board, type BoardDrop, BoardTabs, type Removed } from "@paperboatlab/ui/board";
 import {
   type DragEvent,
@@ -154,7 +154,7 @@ export const BoardView = memo(function BoardView({
   const removed = ({ id, card }: Removed<Card>) => removeCard(card.card, card.name ?? id);
   /** Ctrl Z (Cmd Z) on the Board: the last card removed from it comes back. */
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key.toLowerCase() !== "z" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+    if (e.key.toLowerCase() !== "z" || !commandKey(e) || e.shiftKey || e.altKey) return;
     const t = e.target as HTMLElement;
     if (t.closest("input, textarea, select, [contenteditable='true'], [data-own-keys]")) return;
     const last = steps.current.get(file)?.at(-1);

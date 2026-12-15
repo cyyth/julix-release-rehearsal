@@ -1,5 +1,6 @@
 // Runs and the debugger: a file, a cell or a line run (saved first), the console's line, breakpoints and their gutter
 // menu, and the run and debug keys (F5, Ctrl F5, Shift F5, F6, F10, F11; F1 for help).
+import { commandKey } from "@paperboatlab/ui";
 import type { Ask, MenuEntry, NotchHandle, useToasts } from "@paperboatlab/ui";
 import { extOf } from "@paperboatlab/ui/files";
 import { baseName } from "@paperboatlab/ui/workspace";
@@ -178,7 +179,7 @@ export function useRunKeys(o: {
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
+      const mod = commandKey(e);
       if (e.key === "F5" && mod && !e.defaultPrevented) {
         e.preventDefault();
         run("file", undefined, 1, true);
