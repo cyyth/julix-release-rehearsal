@@ -6,9 +6,9 @@ Send code to the folder's Julia session.
 
 2. Press the key for what to run:
 
-   - `F5`, or `Ctrl Shift Enter`: the whole script, every cell.
-   - `Ctrl Enter`: the cell the cursor is in. **Run cell** above the script does the same.
-   - `Shift Enter`: the line, or the selection. The cursor moves on to the next line, as in a REPL.
+   - {kbd}`F5`, or {kbd}`Ctrl Shift Enter`: the whole script, every cell.
+   - {kbd}`Ctrl Enter`: the cell the cursor is in. **Run cell** above the script does the same.
+   - {kbd}`Shift Enter`: the line, or the selection. The cursor moves on to the next line, as in a REPL.
 
 The lines that run are outlined, with a spinner at the first. The **Console** shows what the run prints and its last value; each line that assigned a value shows it at its right end. When the run ends, the run controls at the bottom of the script say how long it took.
 
@@ -17,7 +17,7 @@ The lines that run are outlined, with a spinner at the first. The **Console** sh
 ## Variations
 
 - **From Files:** right-click a `.jl` and choose **Run**.
-- **From the menu:** **Kernel › Run the script**, **Kernel › Run cell**.
+- **From the menu:** {menu}`Kernel > Run the script`, {menu}`Kernel > Run cell`.
 - **While Julia starts:** the run waits; the **Console** says *waiting for Julia to start*.
 - **Several runs:** they queue and run one after the other.
 

@@ -1,11 +1,11 @@
 # Commands
 
-The commands of Julix's menus and of the command search, `Ctrl K`, and the `paperboat` commands for Julix.
+The commands of Julix's menus and of the command search, {kbd}`Ctrl K`, and the `paperboat` commands for Julix.
 
 ```reference commands
 ```
 
-**View** also has the screenshot commands, the same in every app: **Screenshot and annotate…** (`Alt S`), **Screenshot the window to the clipboard** and **Retake the last screenshot** (from 0.4.1). See [Take and annotate a screenshot](../guides/take-a-screenshot.md).
+**View** also has the screenshot commands, the same in every app: **Screenshot and annotate…** ({kbd}`Alt S`), **Screenshot the window to the clipboard** and **Retake the last screenshot** (from 0.4.1). See [Take and annotate a screenshot](../guides/take-a-screenshot.md).
 
 ## In the command search only
 

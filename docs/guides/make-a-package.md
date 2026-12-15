@@ -2,8 +2,8 @@
 
 Turn `.jl` files into a Julia package that anyone with Paperboat can load with `using`.
 
-1. Choose the files in **Files**: `Ctrl` click adds a file, `Shift` click takes every row from the last one pressed.
-2. Right-click one of them and choose **Make a package from these…**. `Ctrl K` has it too.
+1. Choose the files in **Files**: {kbd}`Ctrl` click adds a file, {kbd}`Shift` click takes every row from the last one pressed.
+2. Right-click one of them and choose **Make a package from these…**. {kbd}`Ctrl K` has it too.
 3. Check the dialog: each file and what takes it (`.jl`: *Julia package*), the package's **Name**, its **Licence**, and **Where** it goes. Leave **Install it for me now** on.
 4. Click **Make package**.
 
@@ -20,5 +20,5 @@ The dialog, its notifications and **Save as .pbpkg…** are the same in every Pa
 
 ## If it doesn't work
 
-- **Make a package from these…** is greyed in `Ctrl K` until files are chosen in **Files**.
+- **Make a package from these…** is greyed in {kbd}`Ctrl K` until files are chosen in **Files**.
 - *not installed*: the package was made, but the install refused it; the notification says why in Paperboat's words, and the package stays where it was made.

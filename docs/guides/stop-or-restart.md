@@ -4,16 +4,16 @@ Stop code that runs too long, or throw away everything the session holds.
 
 ## Stop a run
 
-1. Point at the run controls at the bottom of the script (or press `Ctrl .`).
+1. Point at the run controls at the bottom of the script (or press {kbd}`Ctrl .`).
 2. Click **Interrupt**.
 
 The run stops with an `InterruptException`, and the run controls say where it stopped. The variables stay. Julia that doesn't answer within 3 seconds is restarted.
 
-`Ctrl C` in the **Console**, and **Kernel › Interrupt**, do the same.
+{kbd}`Ctrl C` in the **Console**, and {menu}`Kernel > Interrupt`, do the same.
 
 ## Start afresh
 
-1. Click **Restart the Julia session** in the run controls, or choose **Kernel › Restart the Julia session**.
+1. Click **Restart the Julia session** in the run controls, or choose {menu}`Kernel > Restart the Julia session`.
 
 The session stops and a new one starts, with no variables. The runtimes key in the bar restarts it too.
 

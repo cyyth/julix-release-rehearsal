@@ -2,8 +2,8 @@
 
 Start a new `.jl` file in the folder you work in.
 
-1. Press `Ctrl N`, or click the **New script** key at the top of **Files**.
-2. Type a name in **New script**, such as `fit.jl`, and press `Enter`. `.jl` is added when you leave it out.
+1. Press {kbd}`Ctrl N`, or click the **New script** key at the top of **Files**.
+2. Type a name in **New script**, such as `fit.jl`, and press {kbd}`Enter`. `.jl` is added when you leave it out.
 
 The script opens in a tab, with a first line that names the run keys and a first cell, `## First cell`. It is saved as you pause typing.
 

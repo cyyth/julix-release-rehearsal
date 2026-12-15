@@ -8,10 +8,10 @@ For contributors: how Julix's docs stay right. The map of the code, with what ea
 
 - **The contents** come from the `toctree` blocks: `index.md` lists the chapters, and each folder's `index.md` lists its pages in reading order, one `[[link]]` a line. A new page goes into a toctree, or it is listed apart under Other pages, as this one is.
 - **Links** between pages are Markdown links to the note, with a heading's id after `#` (`[Console](../reference/interface.md#console)`); a heading's id is its words in lower case, each run of other characters one `-`. A link into another app's docs is a `pb:` link: `[Files](pb:paperboat/reference/interface#files)`.
-- **Keys** are inline code with spaces (`Ctrl K`), menu paths are bold with `›` (**File › Settings…**).
+- **Keys** are the `kbd` role (``{kbd}`Ctrl K` ``), and menu or Settings paths the `menu` role with `>` between levels (``{menu}`File > Settings…` ``).
 - **Julia code** is a `julia` fence.
 
-`.malachite/reader.toml` gives the reader's title and icon; set it in Malachite (Settings › Hub › Reader) or with `paperboat hub config`, not by hand.
+`.malachite/reader.toml` gives the reader's title and icon; set it in Malachite ({menu}`Settings > Hub > Reader`) or with `paperboat hub config`, not by hand.
 
 ## Help ids and the docs export
 
@@ -25,7 +25,7 @@ help: ["julix.panel.figure#figure", "julix.panel.console#console"]
 ---
 ```
 
-A message's section, drawn by `reference messages`, has its help id as its heading's id. F1 and a message's **Learn more** open `help/<id>.html`, which the export writes for each id and which goes on to the page and the heading.
+A message's section, drawn by `reference messages`, has its help id as its heading's id. {kbd}`F1` and a message's **Learn more** open `help/<id>.html`, which the export writes for each id and which goes on to the page and the heading.
 
 ## Checking the docs
 

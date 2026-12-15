@@ -1,6 +1,6 @@
 # Settings
 
-**File › Settings…** (`Ctrl ,`) opens one window: **General**, **Julix**, **Editor**, **Hub** (while Julix works in a hub) and **Shortcuts**. A change applies at once; there is no Save.
+{menu}`File > Settings…` ({kbd}`Ctrl ,`) opens one window: **General**, **Julix**, **Editor**, **Hub** (while Julix works in a hub) and **Shortcuts**. A change applies at once; there is no Save.
 
 ```reference settings
 ```
@@ -10,7 +10,7 @@
 The **Julix** page says what Julix runs on; nothing on it changes.
 
 - ****Runtime****: Paperboat's Julia runtime and its version, and where it runs (the backend). Paperboat starts a session for each folder.
-- ****Project****: The folder: it is the Julia project, its `Project.toml` and `Manifest.toml`. Packages are managed in the Paperboat Launcher's **Runtimes › julia**.
+- ****Project****: The folder: it is the Julia project, its `Project.toml` and `Manifest.toml`. Packages are managed in the Paperboat Launcher's {menu}`Runtimes > julia`.
 
 ## Hub
 

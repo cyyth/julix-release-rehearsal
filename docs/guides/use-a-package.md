@@ -2,7 +2,7 @@
 
 Add a package from Julia's General registry, or from a Paperboat package, and use it in your scripts.
 
-1. Open the Paperboat Launcher's **Packages** page, or **Runtimes › julia › Packages**, and add the package. In a terminal: `paperboat package add julia <name>`.
+1. Open the Paperboat Launcher's **Packages** page, or {menu}`Runtimes > julia > Packages`, and add the package. In a terminal: `paperboat package add julia <name>`.
 2. In a script, write `using <Name>` and run it.
 
 A notification in Julix says the package is ready, for example *ControlSystems 1.10.2 is ready · from control 0.3.1*. There is no restart: `using` finds it in the open session, and the editor's and the console's completions know it. A package installed for you is there in every folder.
@@ -21,7 +21,7 @@ A notification in Julix says the package is ready, for example *ControlSystems 1
   paperboat package add julia https://github.com/paperboatlab/JulixPlot.jl@v0.2.1
   ```
 
-- **A folder whose own** `Manifest.toml` **pins JulixPlot** keeps the version it pins, as a Manifest is meant to: one that pins 0.2.0 draws its saved figures in TeX Gyre Heros, not Schibsted Grotesk and IBM Plex Mono (from 0.4.2). To move it to 0.2.1, set these three lines of the `[[deps.JulixPlot]]` entry in its `Manifest.toml`, or copy the JulixPlot example's `Manifest.toml` into the folder, then restart the session (**Kernel › Restart**): Julix installs it before the session starts. A Julix session has no network, so `] add` in it can't fetch JulixPlot:
+- **A folder whose own** `Manifest.toml` **pins JulixPlot** keeps the version it pins, as a Manifest is meant to: one that pins 0.2.0 draws its saved figures in TeX Gyre Heros, not Schibsted Grotesk and IBM Plex Mono (from 0.4.2). To move it to 0.2.1, set these three lines of the `[[deps.JulixPlot]]` entry in its `Manifest.toml`, or copy the JulixPlot example's `Manifest.toml` into the folder, then restart the session ({menu}`Kernel > Restart`): Julix installs it before the session starts. A Julix session has no network, so `] add` in it can't fetch JulixPlot:
 
   ```
   git-tree-sha1 = "ef9d431a9ff2bd6d2cd9afec28d0a972b8fdf7c2"
@@ -29,7 +29,7 @@ A notification in Julix says the package is ready, for example *ControlSystems 1
   version = "0.2.1"
   ```
 
-Julix has no package manager of its own: **Kernel › Julia packages…** is greyed and says where packages are managed, and **Kernel › Manage runtimes…** opens the Launcher's **Runtimes** page.
+Julix has no package manager of its own: {menu}`Kernel > Julia packages…` is greyed and says where packages are managed, and {menu}`Kernel > Manage runtimes…` opens the Launcher's **Runtimes** page.
 
 ## If it doesn't work
 

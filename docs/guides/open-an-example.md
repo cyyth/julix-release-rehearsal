@@ -2,10 +2,10 @@
 
 Run one of Julix's examples, and copy it to change it.
 
-1. Press `Ctrl K` and type `example`.
+1. Press {kbd}`Ctrl K` and type `example`.
 2. Choose **Open example:** and the example's name, such as **Open example: 03 JulixPlot**.
 
-The example opens where it is, in a new window, with a line at the top: *This example is read-only. Copy it to make changes.* Run it as it is: `F5` runs the open script.
+The example opens where it is, in a new window, with a line at the top: *This example is read-only. Copy it to make changes.* Run it as it is: {kbd}`F5` runs the open script.
 
 3. To change it, click **Copy to** and the folder you opened the example from, or **Copy to a folder…** when none was open, and choose where. The copy opens in its own window, and is yours.
 
