@@ -40,7 +40,7 @@ else if (a === "package" && b === "make" && args.includes("--dry-run"))
   console.log(JSON.stringify({ name: args[2], folder: "x", there: false, files: files.map((f) => ({ file: f, kind: "julia-package", label: "Julia package", by: "runtime julia" })),
     addons: [{ kind: "julia-package", name: "Mytools", files }] }));
 else if (a === "package" && b === "make") console.log(JSON.stringify({ name: args[2], version: "0.2.0", folder: path.join(opt("--hub"), "packages", args[2]), files: files.length, hub: "Pump study" }));
-// the install skips its add-on, as paperboat 0.3.1 did (QA's B2): the toast says so, never the dry run's 1 add-on
+// the install skips its app package, as paperboat 0.3.1 did (QA's B2): the toast says so, never the dry run's 1 app package
 else if (a === "package" && b === "install") console.log(JSON.stringify({ name: "mytools", version: "0.2.0", installed: [], pending: [], skipped: [{ kind: "julia-package", name: "Mytools" }] }));
 else console.log("[]");
 `,
@@ -109,7 +109,9 @@ else console.log("[]");
 
     await page.getByText("mytools 0.2.0 made").first().waitFor({ timeout: 10_000 }); // the version make's answer says
     await page
-      .getByText("in Pump study/packages/mytools · installed, but no add-on went in · paperboat package status mytools")
+      .getByText(
+        "in Pump study/packages/mytools · installed, but no app package went in · paperboat package status mytools",
+      )
       .waitFor({ timeout: 10_000 });
     await page.getByRole("button", { name: "Show in Packages" }).first().waitFor();
     const lines = fs.readFileSync(said, "utf8");
