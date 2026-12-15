@@ -2,6 +2,16 @@
 
 What changed in each release of Julix, newest first. Every release on [GitHub](https://github.com/paperboatlab/julix/releases) has the full list.
 
+## 0.5.4
+
+Not released yet.
+
+- **First build for Macs with Apple silicon**: keys show and take ⌘ there.
+- **The run dock keeps its controls when you switch between the Board and the editor** (julix#277).
+- **Clear figure** (Alt Delete) empties the Figure pane, and the × and Delete keys delete figure cards (julix#266).
+- **The Files head shows fewer buttons**, with the rest in a ⋯ menu.
+- **The console and About say when Julia didn't start**, and New script › Create puts the cursor in the editor.
+
 ## 0.5.3
 
 Not released yet.

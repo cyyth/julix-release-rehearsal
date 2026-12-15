@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-messages/1",
   "app": "julix",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "messages": [
     {
       "id": "julix.msg.julia-starting",
