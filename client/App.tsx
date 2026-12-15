@@ -1200,6 +1200,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
           setEditor={setEditor}
           hub={hub}
           julia={julia}
+          failed={!!notStartedWhy}
           commands={commands}
           connect={connect}
           closeWorkspace={closeWorkspace}

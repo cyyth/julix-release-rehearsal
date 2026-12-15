@@ -14,10 +14,13 @@ const CREDITS: Credit[] = [
 export function AboutJulix({
   version,
   julia,
+  failed,
   onClose,
 }: {
   version: string;
   julia?: Run["runtime"];
+  /** The last start failed (the console's line too): Julia didn't start, it doesn't wait for the first run. */
+  failed?: boolean;
   onClose: () => void;
 }) {
   const [paperboat, setPaperboat] = useState<string | null>();
@@ -37,7 +40,7 @@ export function AboutJulix({
       credits={CREDITS}
       onClose={onClose}
       info={[
-        julia ? `Julia ${julia.version}` : "Julia (starts with the first run)",
+        julia ? `Julia ${julia.version}` : failed ? "Julia (didn't start)" : "Julia (starts with the first run)",
         julia?.backend,
         "paperboat-runtime/0",
       ]

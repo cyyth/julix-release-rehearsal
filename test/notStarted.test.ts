@@ -1,6 +1,6 @@
 // A session that didn't start as the folder opened (the Mac QA, 2026-12-15: no podman, no docker daemon, no julia):
-// its toast says why and offers Retry, and the console says Julia didn't start, never that it starts with the first
-// run; a page opened after the failure says the same. Needs the built page (npm run build) and a Chrome, as
+// its toast says why and offers Retry, and the console and Help › About Julix say Julia didn't start, never that it
+// starts with the first run; a page opened after the failure says the same. Needs the built page (npm run build) and a Chrome, as
 // previewTabs.test.ts.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { skip, startApp } from "./browser.ts";
 import { quietCli, tempDir } from "./helpers.ts";
 
-test("a session that didn't start as the folder opened: the console says so, live and after a reload", {
+test("a session that didn't start as the folder opened: the console and About say so, live and after a reload", {
   skip,
   timeout: 90_000,
 }, async () => {
@@ -31,6 +31,16 @@ test("a session that didn't start as the folder opened: the console says so, liv
       const said = await line.innerText();
       assert.match(said, /Retry or F5 tries again/, `${when}: what tries again`);
       assert.doesNotMatch(said, /starts with the first run/, `${when}: not "starts with the first run"`);
+      // Help › About Julix says the same
+      await page.getByRole("menubar").getByRole("menuitem", { name: "Help", exact: true }).click();
+      await page.getByRole("menuitem", { name: /About Julix/ }).click();
+      const about = page.getByRole("dialog", { name: "About" });
+      await about.waitFor({ timeout: 5000 });
+      const info = await about.innerText();
+      assert.match(info, /Julia \(didn't start\)/, `${when}: About says Julia didn't start`);
+      assert.doesNotMatch(info, /starts with the first run/, `${when}: About not "starts with the first run"`);
+      await page.keyboard.press("Escape");
+      await about.waitFor({ state: "detached", timeout: 5000 });
     }
   } finally {
     await a.close();

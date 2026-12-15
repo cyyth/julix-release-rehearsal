@@ -80,6 +80,7 @@ export function WindowDialogs({
   setEditor,
   hub,
   julia,
+  failed,
   commands,
   connect,
   closeWorkspace,
@@ -127,6 +128,8 @@ export function WindowDialogs({
   setEditor: Settings["setEditor"];
   hub: Settings["hub"];
   julia: Settings["julia"];
+  /** The last start failed: About says Julia didn't start. */
+  failed?: boolean;
   commands: Command[];
   connect: () => void;
   closeWorkspace: () => void;
@@ -260,7 +263,7 @@ export function WindowDialogs({
       )}
       {dialog === "about" && (
         <HelpScope id={HELP.about}>
-          <AboutJulix version={version} julia={julia} onClose={() => setDialog(null)} />
+          <AboutJulix version={version} julia={julia} failed={failed} onClose={() => setDialog(null)} />
         </HelpScope>
       )}
     </>
