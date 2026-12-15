@@ -51,6 +51,8 @@ export interface ServerOptions {
   /** serve's `share` and `known` (the examples), when a test needs its own. */
   share?: Share | null;
   known?: Examples;
+  /** serve's `eager`: the folder's session starts as it opens, as the julix command's. */
+  eager?: boolean;
 }
 
 export interface Started {
@@ -73,7 +75,7 @@ export async function startServer(dir: string | null, o: ServerOptions): Promise
   });
   const control =
     o.daemon === "real" ? new Control() : new Control(o.daemon ?? path.join(o.tmp, "control.sock"), false);
-  const { server, ready } = serve(dir, { port: 0, control, share: o.share, known: o.known });
+  const { server, ready } = serve(dir, { port: 0, control, share: o.share, known: o.known, eager: o.eager });
   await listening(server);
   await ready;
   const url = `http://127.0.0.1:${portOf(server)}/`;

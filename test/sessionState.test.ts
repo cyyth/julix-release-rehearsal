@@ -85,6 +85,26 @@ test("the session's state: a step while it starts keeps the runtimes key as it i
   assert.deepEqual([s.state, s.detail, s.peekVersion], ["running", undefined, 1]);
 });
 
+test("a start that failed is kept while the session stays stopped, from an event or as the page opens", () => {
+  const failed = apply(
+    { type: "session", state: "starting" },
+    { type: "session", state: "stopped", error: "no backend" },
+  );
+  assert.equal(failed.error, "no backend");
+  assert.equal(
+    sessionReducer(failed, { type: "session", state: "starting" }).error,
+    undefined,
+    "Retry: starting again",
+  );
+  assert.equal(
+    sessionReducer(failed, { type: "session", state: "stopped" }).error,
+    undefined,
+    "stopped for another reason",
+  );
+  assert.equal(apply({ type: "opened", state: "stopped", error: "no backend" }).error, "no backend");
+  assert.equal(apply({ type: "opened", state: "running", error: "old" }).error, undefined);
+});
+
 test("the runs as the page opens, the variables, and a debug run's stop", () => {
   const s = apply(
     { type: "runs", runs: [run("r1", { state: "done" }), run("r2", { state: "failed", line: 2 })] },

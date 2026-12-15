@@ -93,6 +93,7 @@ export function Console({
   runs,
   running,
   state,
+  failed,
   hidden,
   onHidden,
   onFigure,
@@ -101,6 +102,8 @@ export function Console({
   runs: Run[];
   running: boolean;
   state: "stopped" | "starting" | "running";
+  /** The last start failed (its toast says why and offers Retry). */
+  failed?: boolean;
   hidden: boolean;
   onHidden: (h: boolean) => void;
   onFigure: (run: string, n: number) => void;
@@ -183,7 +186,9 @@ export function Console({
                 ? "Julia is starting: F5 runs the open script, or type below; runs wait for it."
                 : state === "running"
                   ? "Julia is ready: F5 runs the open script, or type below."
-                  : "Julia starts with the first run: F5 runs the open script, or type below."}
+                  : failed
+                    ? "Julia didn't start: Retry or F5 tries again (F5 runs the open script), or type below."
+                    : "Julia starts with the first run: F5 runs the open script, or type below."}
             </div>
           )}
           {runs.map((r) => (

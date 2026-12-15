@@ -52,7 +52,7 @@ export function useFirstLoad(o: {
     api.workspace().then((v) => {
       setDocsVersion(v.docs);
       setInfo(v);
-      dispatch({ type: "opened", state: v.session });
+      dispatch({ type: "opened", state: v.session, error: v.error });
       // the server starts the folder's session as it opens (#43): this page may come while it starts, or after it failed
       if (v.session === "starting")
         starting.current ??= show({ ...toast("julix.msg.julia-starting"), state: "working" });
