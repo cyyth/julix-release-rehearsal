@@ -1,7 +1,8 @@
 // The script shown, as a document: read from disk (and again as it changes there), saved over the text it was read
 // with (a change from elsewhere asks first: useDraft.ts's useTheirs), saved after a pause in typing and before another
 // script shows; closing it with unsaved typing asks first, as leaving the page does. What a save didn't write is kept
-// for its script till one does, whatever shows meanwhile (julix#320).
+// for its script till one does, whatever shows meanwhile (julix#320). The saves of one file go one after the other
+// (julix#324).
 import type { useToasts } from "@paperboatlab/ui";
 import { DocStates, reloadText } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
@@ -73,6 +74,21 @@ export function useDocument(o: DocumentOf) {
   const unsaved = useRef(new Map<string, number>()); // a file that failed to save: its toast, till a save goes through
   // the window's kept editor states (paperboat-ui#205): a script's undo, cursor and scroll while another shows
   const [docStates] = useState(() => new DocStates());
+  // a file's writes on their way: the next one waits for them, so a request held back can't land over newer text
+  const writes = useRef(new Map<string, Promise<unknown>>());
+  const inTurn = useCallback(<T>(p: string, write: (waited: boolean) => Promise<T>) => {
+    const before = writes.current.get(p);
+    const turn = before
+      ? before.then(
+          () => write(true),
+          () => write(true),
+        )
+      : write(false);
+    writes.current.set(p, turn);
+    const done = () => void (writes.current.get(p) === turn && writes.current.delete(p));
+    turn.then(done, done);
+    return turn;
+  }, []);
   // typing of the scripts not shown that isn't on disk, with the text it was typed over: a save on its way, or failed
   const left = useRef(new Map<string, { text: string; base: Doc }>());
   const [leftNow, redraw] = useReducer((n: number) => n + 1, 0);
@@ -159,8 +175,8 @@ export function useDocument(o: DocumentOf) {
   );
   /** `over`: Keep mine, written whatever is on disk; else only over the text it was typed over (the server checks). */
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
-  const save = useCallback(
-    async (p: string, text: string, over = false) => {
+  const write = useCallback(
+    async (p: string, text: string, over: boolean) => {
       if (readOnly) {
         show(toast("julix.msg.example-no-save", { name: baseName(p) }));
         return false;
@@ -178,7 +194,9 @@ export function useDocument(o: DocumentOf) {
               // the file holds something else than it was read with: one of our own saves got there first, or a change from elsewhere
               const d = await api.file(p);
               if (!ours(d.text)) {
-                if (currentRef.current === p) setTheirs(d);
+                // nothing to ask when the editor already shows that text (a held save, after Load from disk)
+                const shown = draftRef.current === null && docRef.current?.text === d.text;
+                if (currentRef.current === p && !shown) setTheirs(d);
                 return null;
               }
               return put(d.hash);
@@ -189,6 +207,8 @@ export function useDocument(o: DocumentOf) {
         const k = left.current.get(p);
         if (k) keepLeft(p, k.text === text ? null : { text: k.text, base: { path: p, text, hash } });
         if (p === currentRef.current && draftRef.current === text) putDraft(null);
+        // at once, not only when drawn: a save that waited for this one starts before that, typed over this text
+        if (docRef.current?.path === p) docRef.current = { ...docRef.current, text, hash };
         setDoc((d) => (d && d.path === p ? { ...d, text, hash } : d));
         if (id !== undefined) {
           unsaved.current.delete(p);
@@ -217,6 +237,20 @@ export function useDocument(o: DocumentOf) {
     },
     [show, readOnly, putDraft, setTheirs, asking, keepLeft],
   );
+  /** Saves `text`, after the saves of this file already on their way. One that had to wait writes what is unsaved
+   *  when its turn comes, and nothing when none is: written by then, let go, or replaced by the disk's text. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (refs) is read when it runs
+  const save = useCallback(
+    (p: string, text: string, over = false) =>
+      inTurn(p, (waited) => {
+        if (!waited) return write(p, text, over);
+        const now = (draftOf.current === p ? draftRef.current : null) ?? left.current.get(p)?.text;
+        return now === undefined ? Promise.resolve(true) : write(p, now, over);
+      }),
+    [inTurn, write],
+  );
+  /** Save as onto another file of the folder: written whatever is there, in that file's turn. */
+  const saveOnto = (p: string, text: string) => inTurn(p, () => api.save(p, text));
   // save what is typed after a pause (700 ms after the last key); the file is the record
   const autosave = useRef<ReturnType<typeof setTimeout>>(undefined);
   // another script shown before the one left was saved: its typing is kept apart before the next one loads, and saved
@@ -326,6 +360,7 @@ export function useDocument(o: DocumentOf) {
     fromDisk,
     reread,
     save,
+    saveOnto,
     guard,
     closeTabs,
     close,

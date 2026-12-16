@@ -1,5 +1,6 @@
 // End to end in a browser: what a save didn't write (a read-only folder, a full disk) stays with its script, dot and
-// all, whatever shows meanwhile, till a save does (julix#320); closing, moving and leaving it ask or wait.
+// all, whatever shows meanwhile, till a save does (julix#320); closing, moving and leaving it ask or wait. Saves of
+// one file go one after the other (julix#324).
 // Needs the built page (npm run build) and a Chrome or Chromium: set CHROME. Skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -156,6 +157,82 @@ test("after a failing write, closing, renaming and leaving the unshown script as
     await tab("a.jl").waitFor({ state: "detached" });
     assert.ok(!(await asksToLeave()));
     assert.equal(fs.readFileSync(a, "utf8"), "x = 1 # mine\n");
+  } finally {
+    await app.close();
+  }
+});
+
+/** Holds the page's first save back till `release`; `sent`, the texts of the saves that left the page. */
+const holdFirstSave = async (page: Page) => {
+  const sent: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/file?*", async (r) => {
+    if (r.request().method() !== "PUT") return r.continue();
+    if (sent.push((r.request().postDataJSON() as { text: string }).text) === 1) await held;
+    await r.continue();
+  });
+  return { sent, release };
+};
+
+test("a save held back doesn't land over a newer one: they go one after the other (#324)", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const { tmp, ws } = folder();
+  const a = path.join(ws, "a.jl");
+  const app = await startApp(ws, { tmp });
+  try {
+    const page = await app.page();
+    const { shows, dot, type, open, asksToLeave } = pageOf(page);
+    await open("a.jl");
+    await shows("x = 1");
+    const { sent, release } = await holdFirstSave(page);
+    await type(" # one");
+    await waitFor(() => sent.length === 1, "the first save leaves");
+    await type(" two");
+    await new Promise((r) => setTimeout(r, 1500)); // past autosave's pause: the second save is due
+    assert.equal(sent.length, 1, "it waits for the first");
+    release();
+    await waitFor(() => fs.readFileSync(a, "utf8") === "x = 1 # one two\n", "the newest text is on disk");
+    await dot("a.jl").waitFor({ state: "detached" });
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(fs.readFileSync(a, "utf8"), "x = 1 # one two\n");
+    assert.deepEqual(sent, ["x = 1 # one\n", "x = 1 # one two\n"]);
+    assert.equal(await page.getByRole("dialog").count(), 0, "our own save is no change from elsewhere");
+    assert.ok(!(await asksToLeave()));
+  } finally {
+    await app.close();
+  }
+});
+
+test("a save still waiting writes nothing once the disk's text is taken (#324)", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const { tmp, ws } = folder();
+  const a = path.join(ws, "a.jl");
+  const app = await startApp(ws, { tmp });
+  try {
+    const page = await app.page();
+    const { shows, dot, type, open } = pageOf(page);
+    await open("a.jl");
+    await shows("x = 1");
+    const { sent, release } = await holdFirstSave(page);
+    await type(" # one");
+    await waitFor(() => sent.length === 1, "the first save leaves");
+    await type(" two");
+    await new Promise((r) => setTimeout(r, 1500));
+    fs.writeFileSync(a, "theirs = 1\n");
+    const changed = page.getByRole("dialog", { name: /a\.jl changed on disk/ });
+    await changed.getByRole("button", { name: "Load from disk" }).click();
+    await shows("theirs = 1");
+    release();
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(fs.readFileSync(a, "utf8"), "theirs = 1\n");
+    await shows("theirs = 1");
+    assert.equal(await dot("a.jl").count(), 0);
+    assert.equal(await page.getByRole("dialog").count(), 0);
   } finally {
     await app.close();
   }

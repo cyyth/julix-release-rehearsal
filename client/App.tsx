@@ -565,6 +565,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     fromDisk,
     reread,
     save,
+    saveOnto,
     guard,
     closeTabs,
     close,
@@ -685,7 +686,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
         else if (rel === current)
           save(current, body); // onto itself: a save, which asks over a change on disk
         else if (rel)
-          api.save(rel, body).then(() => {
+          saveOnto(rel, body).then(() => {
             reload();
             open(rel);
           }, fail);
@@ -1264,7 +1265,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
           onSave={(p) => {
             if (p === current) save(current, textNow());
             else
-              api.save(p, textNow()).then(() => {
+              saveOnto(p, textNow()).then(() => {
                 reload();
                 open(p);
               }, fail);
