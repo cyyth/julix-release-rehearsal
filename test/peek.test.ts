@@ -90,3 +90,14 @@ test("only the backends that run its sessions count: a container that doesn't ru
   assert.equal(s.why, undefined);
   assert.equal((await juliaState(control({ runtimes: [] }, []))).julia, null);
 });
+
+test("no engine and no Julia on the computer: paperboatd gives no reason, and the page still says it can't run", async () => {
+  // native is `available` (processes can run on this host) and yet not usable for Julia: there is no julia to run
+  const s = await juliaState(
+    control(julia({ podman: { usable: false, sessions: true }, native: { usable: false, sessions: true } }), [
+      row("podman", false, false, ""),
+      row("native", true, true, ""),
+    ]),
+  );
+  assert.equal(s.why, "there is no podman or julia here that runs it");
+});

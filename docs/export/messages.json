@@ -80,7 +80,7 @@
       "params": {
         "why": "why no container engine or Julia is up, in paperboatd's words"
       },
-      "meaning": "Paperboat has a Julia runtime, but no engine that could run it is usable: on a Mac, Podman's virtual machine isn't made yet or didn't start, or Docker Desktop isn't open; elsewhere, a container engine that isn't running. A machine that is only stopped is no reason: Paperboat starts it itself when you run something. The reason is paperboatd's own.",
+      "meaning": "Paperboat has a Julia runtime, but no engine that could run it is usable: on a Mac, Podman's virtual machine isn't made yet or didn't start, or Docker Desktop isn't open; elsewhere, a container engine that isn't running. A machine that is only stopped is no reason: Paperboat starts it itself when you run something. The reason is paperboatd's own; with no engine and no Julia installed it has none, and Julix says that there is nothing here that runs it.",
       "fix": "On a Mac with no machine, choose Make the machine on the toast Julix shows when you run something (a 936 MB download, once); if the machine didn't start, start it as the reason says (podman machine start); then run again."
     },
     {

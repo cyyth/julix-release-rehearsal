@@ -16,7 +16,7 @@ type Listed = {
 type Backend = { name: string; available: boolean; installed?: boolean; reason?: string };
 
 /** The Julia runtime with a session mode (or null), and `why` Julia can't run now when no backend that runs its sessions
- *  is usable: the reasons of the installed engines that aren't. */
+ *  is usable: the reasons of the installed engines that aren't, or that nothing here runs it. */
 export async function juliaState(control: Control): Promise<{
   julia: { name: string; version: string; modes: string[] } | null;
   why?: string;
@@ -30,5 +30,13 @@ export async function juliaState(control: Control): Promise<{
   const names = runs.map(([name]) => name);
   const rows = backends.filter((b) => names.includes(b.name) && b.installed !== false && !b.available);
   const why = [...new Set(rows.map((b) => b.reason).filter((r): r is string => !!r))].join("; ");
-  return { julia, ...(why ? { why } : {}) };
+  return { julia, why: why || nothingRuns(names) };
+}
+
+/** With no engine installed and no Julia, no row has a reason: natively `backends` only says that processes can run here.
+ *  The sentence is paperboatd's own way of saying it, with what would run Julia: an engine, or `julia` itself. */
+function nothingRuns(names: string[]): string {
+  const what = names.map((n) => (n === "native" ? "julia" : n));
+  const last = what.pop();
+  return `there is no ${what.length ? `${what.join(", ")} or ` : ""}${last} here that runs it`;
 }
