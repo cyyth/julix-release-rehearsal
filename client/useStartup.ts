@@ -2,7 +2,7 @@
 // belong to it), the tree, the figures, the runs so far; and a deep link (?open=) that opens a file.
 import { type Example, readStored, type useToasts, writeStored } from "@paperboatlab/ui";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
-import { api, type Paused } from "./api.ts";
+import { api, listen, type Paused } from "./api.ts";
 import { brief } from "../shared/messages.ts";
 import { setDocsVersion, toast } from "./help.ts";
 import { usePage } from "./state/page.tsx";
@@ -49,18 +49,25 @@ export function useFirstLoad(o: {
     readHubs();
     readRecent();
     api.examples().then(setExamples, () => {});
+    // the answer and the events come on two connections: a session event heard while it was on its way is the newer,
+    // and useServerEvents has shown it, so what the answer says of the session is left out
+    let heard = false;
+    const stopHearing = listen((e) => {
+      if (e.type === "session") heard = true;
+    });
     api.workspace().then((v) => {
+      stopHearing();
       setDocsVersion(v.docs);
       setInfo(v);
-      dispatch({ type: "opened", state: v.session, detail: v.detail, error: v.error, log: v.log });
+      if (!heard) dispatch({ type: "opened", state: v.session, detail: v.detail, error: v.error, log: v.log });
       // the server starts the folder's session as it opens (#43): this page may come while it starts, or after it failed
       // (a page that comes in the middle says the step it is on)
-      if (v.session === "starting") {
+      if (!heard && v.session === "starting") {
         const said = v.detail
           ? toast(v.once ? "julix.msg.julia-installing" : "julix.msg.julia-preparing", { step: v.detail })
           : toast("julix.msg.julia-starting");
         starting.current ??= show({ ...said, state: "working" });
-      } else if (v.error) notStarted(v.error, null);
+      } else if (!heard && v.error) notStarted(v.error, null);
       document.title = v.workspace ? `${v.workspace.name} · Julix` : "Julix";
       if (!v.workspace) return;
       // the tabs this browser kept belong to the workspace they were opened in

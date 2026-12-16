@@ -296,3 +296,32 @@ test("a package install that fails: the toast has the reason, the console all of
     d.close();
   }
 });
+
+test("a /api/workspace answer that comes after the start has failed doesn't take the failure back", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { d, ws, options } = await setup({ indexed: false })();
+  const a = await startApp(ws, options);
+  try {
+    const page = await a.page({ go: false, viewport: { width: 1400, height: 860 } });
+    // answered while Julia is starting, and held until the page has heard that the start failed
+    await page.route("**/api/workspace", async (route) => {
+      const response = await route.fetch();
+      assert.equal((await response.json()).session, "starting");
+      d.stopped("ERROR: could not download the package");
+      await page.getByRole("button", { name: "Retry" }).waitFor({ timeout: 30_000 });
+      await route.fulfill({ response });
+    });
+    const answered = page.waitForResponse("**/api/workspace", { timeout: 60_000 });
+    await page.goto(a.url);
+    await answered;
+    await page.waitForTimeout(500);
+    assert.match(await page.locator(".cons .clines").innerText(), /Julia didn't start/);
+    assert.match(await page.locator(".cons pre.er").innerText(), /could not download the package/);
+    assert.equal(await page.locator(".toast", { hasText: "Starting Julia" }).count(), 0);
+  } finally {
+    await a.close();
+    d.close();
+  }
+});
