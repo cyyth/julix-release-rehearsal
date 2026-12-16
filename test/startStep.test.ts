@@ -173,6 +173,7 @@ test("subscribed before any paperboat command that can start the machine; a late
     assert.ok(ours.length >= 4, ours.join());
     for (const call of ours) assert.match(call, /^subscribed /, call);
     assert.deepEqual(await late(app.url), ["Installing JulixPlot"]);
+    assert.equal((await app.call("GET", "/api/workspace")).json.once, true);
     assert.equal((await app.call("GET", "/api/workspace")).json.detail, "Installing JulixPlot");
     cli.install();
     await until("Precompiling", () => there.heard.includes("Precompiling"));
@@ -193,8 +194,10 @@ test("Adding JulixPlot, and Pkg's lines, are told to a page that connects then",
   const app = await startServer(ws, options);
   try {
     await until("Adding JulixPlot", async () => (await late(app.url))[0] === "Adding JulixPlot");
+    assert.equal((await app.call("GET", "/api/workspace")).json.once, undefined, "a folder's own: not once");
     d.prints("Installed Cairo ─ v1.1.1");
     await until("Pkg's line", async () => (await late(app.url))[0] === "Installed Cairo ─ v1.1.1");
+    assert.equal((await app.call("GET", "/api/workspace")).json.once, undefined, "Pkg's lines neither");
     d.added();
     await until("Precompiling", async () => (await late(app.url))[0] === "Precompiling");
     d.warmed();
@@ -235,6 +238,11 @@ test("a page that opens in the middle of the first start says the step it is on"
     const page = await app.page({ viewport: { width: 1400, height: 860 } });
     const toast = (text: string) => page.locator(".toast", { hasText: text });
     await toast("Installing JulixPlot").waitFor();
+    const once = "Once on this computer. It can take a couple of minutes.";
+    await toast(once).waitFor();
+    // its own line, under the step, inside the toast
+    const lines = await toast(once).locator("small").innerText();
+    assert.equal(lines, `Installing JulixPlot\n${once}`);
     // the pictures (PB_SHOTS=<folder>), each step in both themes, the toasts and the theme done moving
     const shot = async (name: string) => {
       if (!process.env.PB_SHOTS) return;
@@ -251,6 +259,7 @@ test("a page that opens in the middle of the first start says the step it is on"
     await shot("start-2-installing");
     cli.install();
     await toast("Precompiling").waitFor();
+    assert.equal(await toast(once).count(), 0, "only while JulixPlot is installed");
     await shot("start-3-precompiling");
     d.warmed();
     await toast("Julia is ready").waitFor();

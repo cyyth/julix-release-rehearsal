@@ -24,7 +24,7 @@ export const workspaceRoutes: Routes<Ctx> = {
       version: VERSION,
       docs: DOCS_VERSION,
       session: s?.state ?? "stopped",
-      ...(s?.step ? { detail: s.step } : {}),
+      ...(s?.step ? { detail: s.step, once: s.once } : {}),
       ...(s?.error ? { error: s.error } : {}),
     };
   },

@@ -31,6 +31,17 @@ export const MESSAGES = msg([
     fix: "Nothing to do; this can take a few minutes the first time a folder opens.",
   },
   {
+    id: "julix.msg.julia-installing",
+    level: "info",
+    from: "page",
+    title: "Starting Julia",
+    detail: "{step}\nOnce on this computer. It can take a couple of minutes.",
+    params: { step: "the step: Installing JulixPlot" },
+    meaning:
+      "JulixPlot, which draws Julix's figures, is being installed for you, for every folder, before Julia starts: once on this computer.",
+    fix: "Nothing to do. The next start doesn't install it again.",
+  },
+  {
     id: "julix.msg.julia-ready",
     level: "done",
     from: "page",

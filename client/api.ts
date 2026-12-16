@@ -87,6 +87,8 @@ export const api = {
       session: SessionState;
       /** The step the start is on, while the session is starting. */
       detail?: string;
+      /** That step is JulixPlot's install, done once. */
+      once?: true;
       error?: string;
     }>("GET", "/api/workspace"),
   /** Work in a folder (a whole path) or a hub (its id); null: Close, back to Start. */

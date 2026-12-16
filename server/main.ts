@@ -261,7 +261,8 @@ export function serve(
         const missed = engineNow().missed(Number(req.headers["last-event-id"]) || undefined);
         if (missed) res.write(sse({ type: "runtime", event: missed.event }, missed.id));
         // and the step a start is on (the first start on a computer takes minutes)
-        if (session?.step) res.write(sse({ type: "session", state: "starting", detail: session.step }));
+        if (session?.step)
+          res.write(sse({ type: "session", state: "starting", detail: session.step, once: session.once }));
         clients.add(res);
         req.on("close", () => clients.delete(res));
         return;

@@ -1097,3 +1097,8 @@ button.drow.on {
   -webkit-user-drag: element;
   user-select: none;
 }
+
+/* a toast's second line (julix.msg.julia-installing): the kit's detail is one block of text */
+.toast small {
+  white-space: pre-line;
+}

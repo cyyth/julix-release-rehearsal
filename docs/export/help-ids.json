@@ -169,6 +169,11 @@
       "title": "Starting Julia"
     },
     {
+      "id": "julix.msg.julia-installing",
+      "kind": "message",
+      "title": "Starting Julia"
+    },
+    {
       "id": "julix.msg.julia-ready",
       "kind": "message",
       "title": "Julia is ready"

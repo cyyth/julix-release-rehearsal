@@ -298,12 +298,14 @@ export class JuliaSession {
 
   /** The step the start is on, while it is starting: a page that connects now is told it. */
   step?: string;
+  /** Whether that step is JulixPlot's install, done once: the toast says so. */
+  once?: true;
   /** Counts the starts and drops: a start that was dropped says no more steps. */
   private starts = 0;
 
   private set(state: JuliaSession["state"]) {
     this.state = state;
-    this.step = undefined;
+    this.step = this.once = undefined;
     this.emit({ type: "session", state, ...(this.error ? { error: this.error } : {}) });
   }
 
@@ -323,14 +325,17 @@ export class JuliaSession {
       // itself only on a paperboat or indexes without that package (or one that wouldn't bring JulixPlot: nothing is
       // attempted then, julix#151's QA), or with a JulixPlot checkout to develop (JULIXPLOT=<path>)
       const root = this.folder.root,
-        step = (detail: string) => {
-          if (mine === this.starts) this.step = detail;
-          this.emit({ type: "session", state: "starting", detail });
+        step = (detail: string, once?: true) => {
+          if (mine === this.starts) {
+            this.step = detail;
+            this.once = once;
+          }
+          this.emit({ type: "session", state: "starting", detail, ...(once ? { once } : {}) });
         };
       const needs = !this.folder.readOnly && !hasJulixPlot(root);
       let packaged = needs && !process.env.JULIXPLOT && (await userHasJulixPlot());
       if (needs && !process.env.JULIXPLOT && !packaged) {
-        step("Installing JulixPlot");
+        step("Installing JulixPlot", true);
         packaged = await installJulixPlotPackage();
       }
       // whether the depots were taken as holding the Manifest's packages (nothing installed): a warm-up whose

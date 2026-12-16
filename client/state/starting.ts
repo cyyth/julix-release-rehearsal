@@ -21,7 +21,7 @@ export type StartingStep =
 export function startingStep(e: Extract<ServerEvent, { type: "session" }>, open: boolean): StartingStep | null {
   if (e.state === "starting") {
     const said: StartingSaid = e.detail
-      ? { id: "julix.msg.julia-preparing", vars: { step: e.detail } }
+      ? { id: e.once ? "julix.msg.julia-installing" : "julix.msg.julia-preparing", vars: { step: e.detail } }
       : { id: "julix.msg.julia-starting" };
     if (!open) return { step: "open", said };
     return e.detail ? { step: "update", said } : null;

@@ -57,7 +57,7 @@ export function useFirstLoad(o: {
       // (a page that comes in the middle says the step it is on)
       if (v.session === "starting") {
         const said = v.detail
-          ? toast("julix.msg.julia-preparing", { step: v.detail })
+          ? toast(v.once ? "julix.msg.julia-installing" : "julix.msg.julia-preparing", { step: v.detail })
           : toast("julix.msg.julia-starting");
         starting.current ??= show({ ...said, state: "working" });
       } else if (v.error) notStarted(v.error, null);
