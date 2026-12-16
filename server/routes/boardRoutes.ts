@@ -8,7 +8,7 @@ import type { BoardConflict, BoardFile, BoardList, Pinned } from "../../shared/b
 import { writeWhole } from "@paperboatlab/ui/write-server";
 import { say } from "../../shared/messages.ts";
 import { exampleLocked, FolderError } from "../folder.ts";
-import { absolute } from "../paths.ts";
+import { absolute, throughLink } from "../paths.ts";
 import { BoardChanged, revOf } from "../boards.ts";
 import { type FolderCtx, Reply, type Routes } from "./context.ts";
 
@@ -64,7 +64,7 @@ export const boardRoutes: Routes<FolderCtx> = {
   },
   // { path, pbr, replace }: a Board saved as a results file (its zip, base64), written by Julix to a whole path; a 409
   // when a file is there and `replace` isn't true
-  "POST /api/boards/save": async ({ body, str, known }) => {
+  "POST /api/boards/save": async ({ body, str, known, folder }) => {
     const abs = absolute(str("path"));
     if (path.extname(abs).toLowerCase() !== ".pbr") throw new FolderError(say("julix.msg.board-pbr-ending"));
     await known.ready;
@@ -73,7 +73,7 @@ export const boardRoutes: Routes<FolderCtx> = {
     if (!isPbr(bytes)) throw new FolderError(say("julix.msg.bad-request", { why: "not a results file" }));
     if (body.replace !== true && fs.existsSync(abs))
       throw new FolderError(say("julix.msg.board-pbr-exists", { name: path.basename(abs) }), 409);
-    writeWhole(abs, bytes);
+    writeWhole(abs, bytes, throughLink(folder.root, abs));
     return { path: abs };
   },
 };

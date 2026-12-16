@@ -32,6 +32,7 @@ import { say } from "../shared/messages.ts";
 import { parseToml, TomlError, writeBoard } from "./boardToml.ts";
 import type { Figures } from "./figures.ts";
 import { type Folder, FolderError } from "./folder.ts";
+import { within } from "./paths.ts";
 
 /** How long a write waits for the rest of a burst of changes. */
 export const GATHER_MS = 150;
@@ -82,17 +83,20 @@ export class Boards {
   private tries = 0;
   private readonly retry: number;
   private readonly scratch: boolean;
+  private readonly within: string | undefined;
   /** Told when a Board's write fails (`error`: why; it is kept and tried again) and when it is written after that
    *  (`error` null). */
   onWrite: ((file: string, name: string, error: string | null) => void) | undefined;
 
   /** `dir`: the folder's `.julix/boards`. `gather`: how long a write waits; `retry`: how long a failed one waits first
-   *  (a test shortens them). `scratch`: the Boards are kept in a scratch folder (a read-only example's). */
-  constructor(dir: string, gather = GATHER_MS, o: { retry?: number; scratch?: boolean } = {}) {
+   *  (a test shortens them). `scratch`: the Boards are kept in a scratch folder (a read-only example's). `within`: the
+   *  folder a linked Board's file must be in. */
+  constructor(dir: string, gather = GATHER_MS, o: { retry?: number; scratch?: boolean; within?: string } = {}) {
     this.dir = dir;
     this.gather = gather;
     this.retry = o.retry ?? RETRY_MS;
     this.scratch = !!o.scratch;
+    this.within = o.within;
   }
 
   /** The Board the server holds for `file` now: what waits to be written, else its file's (null: none). A 409 when the
@@ -136,7 +140,11 @@ export class Boards {
     try {
       names = fs
         .readdirSync(this.dir, { withFileTypes: true })
-        .flatMap((d) => (d.isFile() && d.name.endsWith(EXT) ? [d.name.slice(0, -EXT.length)] : []));
+        .flatMap((d) =>
+          (d.isFile() || (d.isSymbolicLink() && this.linksToFile(d.name))) && d.name.endsWith(EXT)
+            ? [d.name.slice(0, -EXT.length)]
+            : [],
+        );
     } catch {
       // no boards folder yet
     }
@@ -152,6 +160,16 @@ export class Boards {
     }
     if (this.failing.size) out.failing = [...this.failing].map(([file, error]) => ({ file, error }));
     return out;
+  }
+
+  /** Whether the link `name` in the Boards folder points to a file where it may be saved. */
+  private linksToFile(name: string): boolean {
+    try {
+      const to = fs.realpathSync(path.join(this.dir, name));
+      return (!this.within || within(fs.realpathSync(this.within), to)) && fs.statSync(to).isFile();
+    } catch {
+      return false; // to nothing
+    }
   }
 
   /** One Board, as the server holds it (what is waiting to be written goes first). */
@@ -212,7 +230,12 @@ export class Boards {
 
   /** A file written whole: a reader never sees half of it, and a read-only one is refused. */
   private write(file: string, board: Board) {
-    writeWhole(this.path(file), writeBoard(board));
+    this.save(this.path(file), writeBoard(board));
+  }
+
+  /** A link stays a link: its file is saved. */
+  private save(p: string, text: string) {
+    writeWhole(p, text, { followLink: true, within: this.within });
   }
 
   /** The Board renamed: its file takes the name the new one makes (`-2`, `-3`… when that is taken), its pinned data
@@ -230,7 +253,10 @@ export class Boards {
     const base = boardFile(renamed.name);
     let next = base;
     for (let n = 2; next !== file && fs.existsSync(this.path(next)); n++) next = `${base}-${n}`;
-    this.write(next, renamed);
+    // a linked Board is written through its link, which then takes the new name
+    const link = next !== file && fs.lstatSync(this.path(file), { throwIfNoEntry: false })?.isSymbolicLink();
+    this.write(link ? file : next, renamed);
+    if (link) fs.renameSync(this.path(file), this.path(next));
     this.pending.delete(file);
     if (this.failing.delete(file)) this.onWrite?.(file, renamed.name, null);
     if (next !== file) {
@@ -239,7 +265,7 @@ export class Boards {
       const pinned = this.path(file, ""),
         there = this.path(next, "");
       if (isDir(pinned) && !fs.existsSync(there)) fs.renameSync(pinned, there);
-      fs.rmSync(this.path(file), { force: true });
+      if (!link) fs.rmSync(this.path(file), { force: true });
     }
     return { file: next, board: renamed, rev: revOf(renamed) };
   }
@@ -323,7 +349,7 @@ export class Boards {
   keepPinned(file: string, id: string, data: unknown) {
     const p = this.pin(file, id);
     if (data === undefined) return fs.rmSync(p, { force: true });
-    writeWhole(p, JSON.stringify(data));
+    this.save(p, JSON.stringify(data));
   }
 
   /** Calls `changed` with the file names of the Boards whose file changed on disk (written, edited, removed, by anyone,
@@ -389,4 +415,5 @@ export class Boards {
 export const boardsOf = (folder: Folder, gather?: number) =>
   new Boards(path.join(folder.data, "boards"), gather, {
     scratch: path.relative(folder.root, folder.data).startsWith(".."),
+    within: folder.readOnly ? folder.data : folder.root,
   });

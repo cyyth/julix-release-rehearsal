@@ -9,7 +9,7 @@ import { paperboatVersion } from "../control.ts";
 import { exampleLocked, FolderError } from "../folder.ts";
 import { cliFailed, installedApps, paperboat } from "../hubs.ts";
 import { juliaState } from "../peek.ts";
-import { absolute, documents } from "../paths.ts";
+import { absolute, documents, throughLink } from "../paths.ts";
 import { forget, readConfigFile, recent, remember, settings } from "../store.ts";
 import { DOCS_VERSION, VERSION } from "../version.ts";
 import type { Ctx, Routes } from "./context.ts";
@@ -42,13 +42,13 @@ export const workspaceRoutes: Routes<Ctx> = {
   // a file by its whole path (the shell's, or typed)
   "POST /api/open": async ({ str, openFile }) => await openFile(str("path")),
   // { path, text, new? }: a file written by its whole path, then opened (new: never over one)
-  "POST /api/saveas": async ({ body, str, known, openFile }) => {
+  "POST /api/saveas": async ({ body, str, known, folder, openFile }) => {
     const abs = absolute(str("path"));
     await known.ready;
     if (known.locked(abs)) throw exampleLocked(str("path"));
     if (body.new === true && fs.existsSync(abs))
       throw new FolderError(say("julix.msg.exists", { path: str("path") }), 409);
-    writeWhole(abs, str("text"));
+    writeWhole(abs, str("text"), throughLink(folder()?.root, abs));
     return await openFile(abs);
   },
   "GET /api/recent": async ({ known }) => {

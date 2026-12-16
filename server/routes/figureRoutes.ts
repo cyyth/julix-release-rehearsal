@@ -5,7 +5,7 @@ import path from "node:path";
 import { writeWhole } from "@paperboatlab/ui/write-server";
 import { say } from "../../shared/messages.ts";
 import { exampleLocked, FolderError } from "../folder.ts";
-import { absolute } from "../paths.ts";
+import { absolute, throughLink } from "../paths.ts";
 import { TYPES } from "../responses.ts";
 import { ANSWERED, type FolderCtx, type Routes } from "./context.ts";
 
@@ -25,7 +25,7 @@ export const figureRoutes: Routes<FolderCtx> = {
   },
   "GET /api/figure/formats": async ({ q, session }) => session.figures.formats(q("run"), Number(q("n"))),
   // { run, n, path, png? }: a figure written by Julix (never by Julia), so an example's saves too
-  "POST /api/figure/save": async ({ body, str, known, session }) => {
+  "POST /api/figure/save": async ({ body, str, known, folder, session }) => {
     const abs = absolute(str("path")),
       format = path.extname(abs).slice(1).toLowerCase();
     if (format !== "svg" && format !== "png") throw new FolderError(say("julix.msg.figure-ending"));
@@ -48,7 +48,7 @@ export const figureRoutes: Routes<FolderCtx> = {
       const f = session.figures.formats(run, n);
       throw new FolderError(f.why && f.whyId ? { id: f.whyId, title: f.why } : say("julix.msg.figure-not-drawn"), 409);
     }
-    writeWhole(abs, bytes);
+    writeWhole(abs, bytes, throughLink(folder.root, abs));
     return { path: abs };
   },
   "POST /api/figure/thumb": async ({ body, str, emit, session }) => {

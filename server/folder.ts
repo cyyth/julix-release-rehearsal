@@ -153,7 +153,8 @@ export class Folder {
     return fs.readFileSync(abs);
   }
 
-  /** Writes a file whole (the kit's `writeWhole`: a reader never sees half of it, a read-only file is refused).
+  /** Writes a file whole (the kit's `writeWhole`: a reader never sees half of it, a read-only file is refused). A link
+   *  stays a link and its file is saved, as long as that file is in the folder.
    *  `base`: the hash of the text the change was made to; refused (409) when the file now holds something else (changed
    *  elsewhere since it was read). */
   write(rel: string, text: string, base?: string) {
@@ -164,7 +165,7 @@ export class Folder {
       if (base !== undefined && fs.existsSync(abs) && hashOf(fs.readFileSync(abs, "utf8")) !== base)
         throw new FolderError(say("julix.msg.changed-on-disk", { path: rel }), 409);
     };
-    writeWhole(abs, text, { check });
+    writeWhole(abs, text, { check, followLink: true, within: this.root });
   }
 
   /** A new file; a free name (`-2`, `-3`…) if this one is taken. Returns its path. */

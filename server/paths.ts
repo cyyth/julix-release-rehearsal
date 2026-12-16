@@ -17,6 +17,13 @@ export const real = (p: string) => {
   }
 };
 
+/** How a save to a whole path writes (the kit's `writeWhole`): a link stays a link and its file is saved; a link in the
+ *  opened folder (`root`, its real path) may not lead out of it. */
+export const throughLink = (root: string | undefined, abs: string) => ({
+  followLink: true,
+  within: root !== undefined && (within(root, abs) || within(root, real(path.dirname(abs)))) ? root : undefined,
+});
+
 /** The user's documents folder (XDG's, else ~/Documents): where an example's figure is saved by default. */
 export const documents = () => process.env.XDG_DOCUMENTS_DIR || path.join(os.homedir(), "Documents");
 
