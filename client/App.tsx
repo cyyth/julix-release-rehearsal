@@ -276,10 +276,13 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files, Figure, Console and Workspace collapse, the
   // script stays; the same key opens them again as they were (their sizes are kept while collapsed)
   const [onBoard, setOnBoard] = useState(false);
+  // focus mode's key left the Board: the focus goes to the script, the main view it shows (below)
+  const leftByFocus = useRef(false);
   const focusMode = useFocusMode({
     hidden,
     // focus mode hears its key itself (ahead of the registry): either way it shows the work, so it leaves the Board
     onHidden: (h) => {
+      leftByFocus.current = onBoard;
       setOnBoard(false);
       setHidden(h as Record<PanelId, boolean>);
     },
@@ -451,7 +454,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
       onOpenChange={on ? setDockOpen : undefined}
     />
   );
-  // the focus moves to the Board, and back to where it was in the work (the script, a panel) when the work shows again
+  // the focus moves to the Board, and back to where it was in the work (the script, a panel) when the work shows again;
+  // focus mode's key takes it to the script, as what had it may be in a panel that key collapses
   const focusWas = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const seen = (e: FocusEvent) => {
@@ -464,7 +468,12 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   }, []);
   useEffect(() => {
     if (onBoard) document.querySelector<HTMLElement>(".board-layer-board .board-view")?.focus({ preventScroll: true });
-    else {
+    else if (leftByFocus.current) {
+      leftByFocus.current = false;
+      const v = editorView();
+      if (v?.dom.isConnected) v.focus();
+      else document.querySelector<HTMLElement>(".panel.ed")?.focus({ preventScroll: true });
+    } else {
       const now = document.activeElement;
       const lost = !now || now === document.body || !!now.closest(".board-layer-board, .win > .bar");
       if (lost && focusWas.current?.isConnected) focusWas.current.focus({ preventScroll: true });

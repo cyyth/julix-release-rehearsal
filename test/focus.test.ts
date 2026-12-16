@@ -223,3 +223,54 @@ test("Ctrl Shift F with the focus on the Console's Hide key: it goes to the scri
     await app.close();
   }
 });
+
+test("Ctrl Shift F on the Board leaves it for the script, which takes the focus, wherever it was before", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("julix-focus-leave-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  fs.writeFileSync(path.join(ws, "a.jl"), "x = 1\n");
+  seedBoard(ws, "b", { name: "B", columns: 6, cards: [variable("v", "x")] });
+  const app = await startApp(ws, { tmp, bin: settingsCli(tmp) });
+  try {
+    const page = await app.page({ viewport: { width: 1400, height: 860 } });
+    const focusIn = (css: string) => page.evaluate((c) => !!document.activeElement?.closest(c), css);
+    const key = async (name: string) => {
+      await page.keyboard.press(name);
+      await page.waitForTimeout(900); // the switch's glide and the panels' slide
+    };
+    // no script open: the Script panel takes it
+    await page.getByRole("treeitem", { name: /a\.jl/ }).first().focus();
+    await key("Alt+KeyB");
+    await key("ControlOrMeta+Shift+KeyF");
+    assert.equal(await onBoard(page), false);
+    assert.ok(await focusIn(".panel.ed"), "on the Script panel");
+    await key("ControlOrMeta+Shift+KeyF");
+
+    // opened from the Files tree, whose row keeps the focus and collapses with its panel
+    await page.getByRole("treeitem", { name: /a\.jl/ }).first().dblclick();
+    await page.locator(".cm-content").waitFor();
+    await page.getByRole("treeitem", { name: /a\.jl/ }).first().focus();
+    const before = await boxes(page);
+    await key("Alt+KeyB");
+    await key("ControlOrMeta+Shift+KeyF");
+    assert.equal(await onBoard(page), false, "focus mode's key leaves the Board");
+    assert.ok(await focusIn(".cm-content"), "the script has the focus");
+    await page.keyboard.type("y");
+    assert.match(await page.locator(".cm-content").innerText(), /y/, "and takes the keys");
+
+    // again from the Board: the panels as they were, the focus still the script's
+    await key("Alt+KeyB");
+    await key("ControlOrMeta+Shift+KeyF");
+    assert.equal(await onBoard(page), false);
+    assert.ok(await focusIn(".cm-content"), "the script has the focus");
+    assert.deepEqual(
+      (await boxes(page)).map((b) => [b.name, b.cls]),
+      before.map((b) => [b.name, b.cls]),
+    );
+  } finally {
+    await app.close();
+  }
+});

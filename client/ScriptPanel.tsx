@@ -88,7 +88,7 @@ export function ScriptPanel({
   const busy = busyLines(page.session);
   const [bpAt, setBpAt] = useState<{ path: string; line: number; x: number; y: number } | null>(null); // the breakpoint gutter's right-click menu
   return (
-    <section className="panel ed" aria-label="Script" data-help={HELP.script} data-focus>
+    <section className="panel ed" aria-label="Script" data-help={HELP.script} data-focus tabIndex={-1}>
       <EditorTabs
         label="Open scripts"
         current={current}
