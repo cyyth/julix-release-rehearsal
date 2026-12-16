@@ -51,7 +51,7 @@ import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, listen, settingsIO, type Breakpoint, type Entry, type Workspace } from "./api.ts";
+import { api, listenEngine, settingsIO, type Breakpoint, type Entry, type Workspace } from "./api.ts";
 import { cells } from "./cells.ts";
 import { DocumentDialogs } from "./DocumentDialogs.tsx";
 import { WindowDialogs } from "./WindowDialogs.tsx";
@@ -210,7 +210,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const notes = useToasts();
   const { toasts, show, dismiss, fail, copy } = notes;
   // Podman starting, failing or lacking its machine, a lease that runs natively on a Mac, a failed download: the kit says them
-  useEngineNotices(listen, { show, dismiss, app: "julix", makeMachine: api.makeMachine });
+  useEngineNotices(listenEngine, { show, dismiss, app: "julix", makeMachine: api.makeMachine });
   const starting = useRef<number | null>(null); // the "Starting Julia" toast, till the session is up or gave up
   const notStarted = useNotStarted(show, fail);
   const switching = useRef(false); // this page moves the server to another folder: it reloads itself

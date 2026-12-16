@@ -240,6 +240,25 @@ export const fileOps: FileOps = { move: api.move, trash: api.trash, restore: api
 export const events = eventStream("/events");
 export const listen: (on: (e: ServerEvent) => void) => () => void = events;
 
+// The engine's events heard before the engine's toasts listen. The settings open the stream before the app draws
+// (main.tsx), and a page that connects while Podman's machine starts is told so at once (julix#308): without this,
+// "Starting Podman" came before useEngineNotices was there, and that page never said it.
+let early: ServerEvent[] | undefined = [];
+const stopEarly = events((e) => {
+  if (e.type === "runtime") early?.push(e);
+});
+/** The server's events for the engine's toasts (useEngineNotices): what the page heard before, then each as it comes. */
+export const listenEngine: typeof listen = (on) => {
+  const stop = events(on); // first: the stream stays open as the early listener goes
+  if (early) {
+    const heard = early;
+    early = undefined;
+    stopEarly();
+    for (const e of heard) on(e);
+  }
+  return stop;
+};
+
 /** settings.json (every app's settings, the kit's schema), live: the server pushes it as it changes anywhere. */
 export const settingsIO = httpSettingsIO({
   listen: events,

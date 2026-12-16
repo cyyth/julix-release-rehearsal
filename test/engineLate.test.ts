@@ -7,6 +7,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { test } from "node:test";
+import { skip, startApp } from "./browser.ts";
 import { quietCli, tempDir } from "./helpers.ts";
 import { startServer } from "./server.ts";
 
@@ -188,3 +189,33 @@ test("paperboatd gone: what it said of the engine is no longer told", () =>
     await after.hears();
     after.close();
   }));
+
+// The page itself, not only its stream: the settings open the stream before the app draws, so what the server tells a page
+// as it connects came before the engine's toasts listened (the Mac QA of julix#308: a second page during the start said
+// nothing). Needs the built page (npm run build) and a Chrome.
+test("a page that opens while the machine starts says Starting Podman until it started", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const tmp = tempDir("julix-engine-page-");
+  const sock = path.join(tmp, "d.sock"),
+    cli = path.join(tmp, "paperboat"),
+    ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  quietCli(cli);
+  const d = await daemon(sock);
+  const a = await startApp(ws, { tmp, bin: cli, daemon: sock, eager: true });
+  try {
+    await d.acquiring;
+    d.say("engine.starting");
+    await settle();
+    const page = await a.page({ viewport: { width: 1400, height: 860 } });
+    const starting = page.locator(".toast", { hasText: "Starting Podman" });
+    await starting.waitFor({ timeout: 30_000 });
+    d.say("engine.started");
+    await starting.waitFor({ state: "hidden", timeout: 10_000 });
+  } finally {
+    await a.close();
+    d.close();
+  }
+});
