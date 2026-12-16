@@ -143,10 +143,14 @@ export class Folder {
   }
 
   read(rel: string): string {
+    return this.bytes(rel).toString("utf8");
+  }
+
+  private bytes(rel: string): Buffer {
     const abs = this.resolve(rel);
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile())
       throw new FolderError(say("julix.msg.file-not-found", { path: rel }), 404);
-    return fs.readFileSync(abs, "utf8");
+    return fs.readFileSync(abs);
   }
 
   /** Writes a file whole (the kit's `writeWhole`: a reader never sees half of it, a read-only file is refused).
@@ -164,12 +168,12 @@ export class Folder {
   }
 
   /** A new file; a free name (`-2`, `-3`…) if this one is taken. Returns its path. */
-  create(rel: string, text = ""): string {
+  create(rel: string, data: string | Uint8Array = ""): string {
     const ext = path.posix.extname(rel),
       base = rel.slice(0, rel.length - ext.length);
     let p = rel;
     for (let n = 2; fs.existsSync(this.writable(p)); n++) p = `${base}-${n}${ext}`;
-    writeNew(this.writable(p), text);
+    writeNew(this.writable(p), data);
     return p;
   }
 
@@ -187,10 +191,10 @@ export class Folder {
     return asFolder(() => this.bin.move(from, to, expect));
   }
 
-  /** Copies a file to a new one in the folder (Duplicate); returns the new path. */
+  /** Copies a file's bytes to a new one in the folder (Duplicate); returns the new path. */
   copyIn(from: string, to: string): string {
     this.writable(to);
-    return this.create(to, this.read(from));
+    return this.create(to, this.bytes(from));
   }
 
   /** Move to trash, so it can come back (`trashed()`, `restore`). `expect`: the stamp an undo step left (what
