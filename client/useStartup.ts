@@ -137,8 +137,14 @@ export function useDeepLink(o: {
 }
 
 /** A session that didn't start: its toast, why, and Retry. `cleared` takes it away as the next start begins (Retry, F5,
- *  a run): there is one such toast, never one for each try. */
-export function useNotStarted(show: Toasts["show"], fail: Toasts["fail"], dismiss: Toasts["dismiss"]) {
+ *  a run): there is one such toast, never one for each try. None when the kit's engine notices have `said` the failure
+ *  already (a download that failed): theirs goes once Julia runs. */
+export function useNotStarted(
+  show: Toasts["show"],
+  fail: Toasts["fail"],
+  dismiss: Toasts["dismiss"],
+  said: (error: string) => boolean,
+) {
   const up = useRef<number | null>(null);
   const cleared = useCallback(() => {
     if (up.current !== null) dismiss(up.current);
@@ -147,6 +153,10 @@ export function useNotStarted(show: Toasts["show"], fail: Toasts["fail"], dismis
   // a session that didn't start: why, and Retry (one try each time it is pressed, never on a loop)
   const notStarted = useCallback(
     (error: string, id: number | null) => {
+      if (said(error)) {
+        if (id !== null) dismiss(id);
+        return;
+      }
       if (up.current !== null && up.current !== id) dismiss(up.current);
       up.current = show({
         ...(id !== null ? { id } : {}),
@@ -162,7 +172,7 @@ export function useNotStarted(show: Toasts["show"], fail: Toasts["fail"], dismis
         ],
       });
     },
-    [show, fail, dismiss],
+    [show, fail, dismiss, said],
   );
   return { notStarted, cleared };
 }
