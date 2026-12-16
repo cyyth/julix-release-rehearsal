@@ -14,6 +14,7 @@ import { Examples, scratchFor } from "./examples.ts";
 import { Folder, FolderError, watchTree } from "./folder.ts";
 import { say } from "../shared/messages.ts";
 import { PAGE_ROUTE, serverHello, servePage } from "@paperboatlab/ui/app-server";
+import { WriteError } from "@paperboatlab/ui/write-server";
 import { examples, hubAbove, hubAt, hubs } from "./hubs.ts";
 import { remember, settings, watchSettings } from "./store.ts";
 import { PackageError } from "./packages.ts";
@@ -313,6 +314,12 @@ export function serve(
       return send(res, 404, refusal(say("julix.msg.bad-request", { why: `no ${route}` })));
     } catch (e) {
       if (e instanceof FolderError) return send(res, e.status, { error: e.message, id: e.id });
+      // a save the kit refused or the disk didn't take, in the kit's words: a read-only file, a full disk
+      if (e instanceof WriteError)
+        return send(res, e.status, {
+          error: e.message,
+          id: say("julix.msg.file-not-written", { error: e.message }).id,
+        });
       if (e instanceof ControlError) return send(res, 503, { error: e.message, id: e.id });
       if (e instanceof PackageError) return send(res, 422, { error: e.message, id: e.id });
       console.error(e);

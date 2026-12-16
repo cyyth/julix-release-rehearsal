@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { BoardConflict, BoardFile, BoardList, Pinned } from "../../shared/boards.ts";
+import { writeWhole } from "@paperboatlab/ui/write-server";
 import { say } from "../../shared/messages.ts";
 import { exampleLocked, FolderError } from "../folder.ts";
 import { absolute } from "../paths.ts";
@@ -72,10 +73,7 @@ export const boardRoutes: Routes<FolderCtx> = {
     if (!isPbr(bytes)) throw new FolderError(say("julix.msg.bad-request", { why: "not a results file" }));
     if (body.replace !== true && fs.existsSync(abs))
       throw new FolderError(say("julix.msg.board-pbr-exists", { name: path.basename(abs) }), 409);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = `${abs}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, bytes);
-    fs.renameSync(tmp, abs);
+    writeWhole(abs, bytes);
     return { path: abs };
   },
 };

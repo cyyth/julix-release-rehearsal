@@ -2,6 +2,7 @@
 // as, its Save, its thumbnail, and taking a figure or a run's figures away (and bringing them back).
 import fs from "node:fs";
 import path from "node:path";
+import { writeWhole } from "@paperboatlab/ui/write-server";
 import { say } from "../../shared/messages.ts";
 import { exampleLocked, FolderError } from "../folder.ts";
 import { absolute } from "../paths.ts";
@@ -47,10 +48,7 @@ export const figureRoutes: Routes<FolderCtx> = {
       const f = session.figures.formats(run, n);
       throw new FolderError(f.why && f.whyId ? { id: f.whyId, title: f.why } : say("julix.msg.figure-not-drawn"), 409);
     }
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = `${abs}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, bytes);
-    fs.renameSync(tmp, abs);
+    writeWhole(abs, bytes);
     return { path: abs };
   },
   "POST /api/figure/thumb": async ({ body, str, emit, session }) => {

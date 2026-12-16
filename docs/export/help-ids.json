@@ -379,6 +379,11 @@
       "title": "{error}"
     },
     {
+      "id": "julix.msg.file-not-written",
+      "kind": "message",
+      "title": "{error}"
+    },
+    {
       "id": "julix.msg.file-gone",
       "kind": "message",
       "title": "{error}"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # usage: scripts/pack.sh <out dir> : packs the built app (npm run build first) as <out dir>/julix-<version>.tar.gz,
 # the asset `paperboat app install julix` unpacks (one top folder: bin/, server/, dist/, ...), and prints its path.
-# The server imports node: builtins and the kit's node-only trash-server (FolderTrash, julix#121) app-server (serverHello, reveal) and messages-server (the catalogue's say): the tarball
+# The server imports node: builtins and the kit's node-only trash-server (FolderTrash, julix#121) app-server (serverHello, reveal), write-server (writeWhole) and messages-server (the catalogue's say): the tarball
 # ships those kit modules, and a server import of a package it lacks fails here (Malachite 0.2.0's server didn't
 # start: malachite#257).
 set -euo pipefail
@@ -19,7 +19,7 @@ cp node_modules/@paperboatlab/ui/src/marks/julix/icon.png "$top/icon.png"  # the
 kit=$top/node_modules/@paperboatlab/ui
 mkdir -p "$kit/src"
 cp node_modules/@paperboatlab/ui/{package.json,LICENSE} "$kit/"
-cp node_modules/@paperboatlab/ui/src/{trash-server,app-server,messages-server}.{js,d.ts} "$kit/src/"
+cp node_modules/@paperboatlab/ui/src/{trash-server,write-server,app-server,messages-server}.{js,d.ts} "$kit/src/"
 mkdir -p "$kit/src/annotate"
 cp node_modules/@paperboatlab/ui/src/annotate/shotRule.{js,d.ts} "$kit/src/annotate/"  # app-server's screenshot rule (writeShots)
 for m in $(grep -hE '^(import|export|\}).* from "[^"]+";?$|import\("[^"]+"\)' server/*.ts server/routes/*.ts | grep -oE '"[^"]+"' | tr -d '"' | grep -v -e '^node:' -e '^\.' | sort -u); do

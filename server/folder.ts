@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { FolderTrash, TrashError, stampOf, type Stamp, type TrashEntry } from "@paperboatlab/ui/trash-server";
+import { writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
 import type { Entry } from "../shared/types.ts";
 
@@ -148,20 +149,18 @@ export class Folder {
     return fs.readFileSync(abs, "utf8");
   }
 
-  /** Writes a file whole (atomic: a reader never sees half of it). `base`: the hash of the text the change was made
-   *  to; refused (409) when the file now holds something else (changed elsewhere since it was read). */
+  /** Writes a file whole (the kit's `writeWhole`: a reader never sees half of it, a read-only file is refused).
+   *  `base`: the hash of the text the change was made to; refused (409) when the file now holds something else (changed
+   *  elsewhere since it was read). */
   write(rel: string, text: string, base?: string) {
     const abs = this.writable(rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = `${abs}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, text);
-    // checked last, right before the rename: a write from elsewhere can still land between the two (no lock across
-    // editors), but only in that instant, not while the text was being written
-    if (base !== undefined && fs.existsSync(abs) && hashOf(fs.readFileSync(abs, "utf8")) !== base) {
-      fs.rmSync(tmp, { force: true });
-      throw new FolderError(say("julix.msg.changed-on-disk", { path: rel }), 409);
-    }
-    fs.renameSync(tmp, abs);
+    // checked last, right before the new text takes the file's place: a write from elsewhere can still land between
+    // the two (no lock across editors), but only in that instant, not while the text was being written
+    const check = () => {
+      if (base !== undefined && fs.existsSync(abs) && hashOf(fs.readFileSync(abs, "utf8")) !== base)
+        throw new FolderError(say("julix.msg.changed-on-disk", { path: rel }), 409);
+    };
+    writeWhole(abs, text, { check });
   }
 
   /** A new file; a free name (`-2`, `-3`…) if this one is taken. Returns its path. */
@@ -170,9 +169,7 @@ export class Folder {
       base = rel.slice(0, rel.length - ext.length);
     let p = rel;
     for (let n = 2; fs.existsSync(this.writable(p)); n++) p = `${base}-${n}${ext}`;
-    const abs = this.writable(p);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, text, { flag: "wx" });
+    writeNew(this.writable(p), text);
     return p;
   }
 

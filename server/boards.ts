@@ -27,6 +27,7 @@ import {
   readBoard,
   readPinned,
 } from "../shared/boards.ts";
+import { checkWritable, writeWhole } from "@paperboatlab/ui/write-server";
 import { say } from "../shared/messages.ts";
 import { parseToml, TomlError, writeBoard } from "./boardToml.ts";
 import type { Figures } from "./figures.ts";
@@ -209,13 +210,9 @@ export class Boards {
     }
   }
 
-  /** A file written whole: a reader never sees half of it. */
+  /** A file written whole: a reader never sees half of it, and a read-only one is refused. */
   private write(file: string, board: Board) {
-    const target = this.path(file);
-    fs.mkdirSync(this.dir, { recursive: true });
-    const tmp = `${target}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, writeBoard(board));
-    fs.renameSync(tmp, target);
+    writeWhole(this.path(file), writeBoard(board));
   }
 
   /** The Board renamed: its file takes the name the new one makes (`-2`, `-3`… when that is taken), its pinned data
@@ -229,6 +226,7 @@ export class Boards {
     } catch (e) {
       throw new FolderError(say("julix.msg.board-invalid", { why: why(e) }));
     }
+    checkWritable(this.path(file)); // a read-only Board isn't written under another name, its file removed
     const base = boardFile(renamed.name);
     let next = base;
     for (let n = 2; next !== file && fs.existsSync(this.path(next)); n++) next = `${base}-${n}`;
@@ -325,10 +323,7 @@ export class Boards {
   keepPinned(file: string, id: string, data: unknown) {
     const p = this.pin(file, id);
     if (data === undefined) return fs.rmSync(p, { force: true });
-    fs.mkdirSync(path.dirname(p), { recursive: true });
-    const tmp = `${p}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data));
-    fs.renameSync(tmp, p);
+    writeWhole(p, JSON.stringify(data));
   }
 
   /** Calls `changed` with the file names of the Boards whose file changed on disk (written, edited, removed, by anyone,

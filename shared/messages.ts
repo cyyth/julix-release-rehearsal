@@ -434,6 +434,16 @@ export const MESSAGES = msg([
     fix: "Read the reason and choose another place.",
   },
   {
+    id: "julix.msg.file-not-written",
+    level: "error",
+    from: "server",
+    title: "{error}",
+    params: { error: "which file couldn't be saved, and why" },
+    meaning:
+      "A save wasn't made: the file is read-only, the system allows no write there, or the disk is full. The file is as it was, with nothing left beside it.",
+    fix: "Make the file and its folder writable, or free some room, then save again, or save under another name.",
+  },
+  {
     id: "julix.msg.file-gone",
     level: "error",
     from: "server",
@@ -799,7 +809,7 @@ export const MESSAGES = msg([
     detail: "Julix keeps the change and tries again until it is written",
     params: { board: "the Board's name", why: "why its file couldn't be written" },
     meaning:
-      "The Board's file in .julix/boards/ couldn't be written (the folder is read-only, or the disk is full). Julix keeps the Board as it shows and tries again every few seconds while it is open; a note says when it is saved.",
+      "The Board's file in .julix/boards/ couldn't be written (the file or its folder is read-only, or the disk is full). Julix keeps the Board as it shows and tries again every few seconds while it is open; a note says when it is saved.",
     fix: "Make the folder writable again, or free some room. Closing Julix before then loses the change.",
   },
   {

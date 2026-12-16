@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { writeWhole } from "@paperboatlab/ui/write-server";
 import { say } from "../../shared/messages.ts";
 import { paperboatVersion } from "../control.ts";
 import { exampleLocked, FolderError } from "../folder.ts";
@@ -47,10 +48,7 @@ export const workspaceRoutes: Routes<Ctx> = {
     if (known.locked(abs)) throw exampleLocked(str("path"));
     if (body.new === true && fs.existsSync(abs))
       throw new FolderError(say("julix.msg.exists", { path: str("path") }), 409);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = `${abs}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, str("text"));
-    fs.renameSync(tmp, abs);
+    writeWhole(abs, str("text"));
     return await openFile(abs);
   },
   "GET /api/recent": async ({ known }) => {
