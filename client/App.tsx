@@ -212,7 +212,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   // Podman starting, failing or lacking its machine, a lease that runs natively on a Mac, a failed download: the kit says them
   useEngineNotices(listenEngine, { show, dismiss, app: "julix", makeMachine: api.makeMachine });
   const starting = useRef<number | null>(null); // the "Starting Julia" toast, till the session is up or gave up
-  const notStarted = useNotStarted(show, fail);
+  const { notStarted, cleared } = useNotStarted(show, fail, dismiss);
   const switching = useRef(false); // this page moves the server to another folder: it reloads itself
   const opener = useOpening(); // a folder or hub on its way: Start, the well and Connect to a hub say so
 
@@ -589,6 +589,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     },
     stopped,
     notStarted,
+    cleared,
     moved: () => {
       leaveExample();
       location.reload();

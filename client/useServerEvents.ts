@@ -30,12 +30,14 @@ export function useServerEvents(on: {
   stopped: (p: Paused | null) => void;
   /** The session didn't start: why, in the toast `id` if one is up. */
   notStarted: (error: string, id: number | null) => void;
+  /** A start began, or one succeeded: the last one's failure toast goes. */
+  cleared: () => void;
   /** Another page moved the server to another workspace. */
   moved: () => void;
   show: Toasts["show"];
   fail: Toasts["fail"];
 }) {
-  const { dispatch, reload, reloadFigures, reread, show, notStarted } = on;
+  const { dispatch, reload, reloadFigures, reread, show, notStarted, cleared } = on;
   // biome-ignore lint/correctness/useExhaustiveDependencies: listens again when these change, as App did
   useEffect(
     () =>
@@ -77,6 +79,7 @@ export function useServerEvents(on: {
         else if (e.type === "folder" && !on.switching.current) on.moved();
         else if (e.type === "session") {
           dispatch(e);
+          if (e.state !== "stopped") cleared();
           const id = on.starting.current;
           const s = startingStep(e, id !== null);
           if (s?.step === "open") on.starting.current = show({ ...toast(s.said.id, s.said.vars), state: "working" });
@@ -93,6 +96,6 @@ export function useServerEvents(on: {
           }
         }
       }),
-    [reload, reloadFigures, reread, show, notStarted, dispatch],
+    [reload, reloadFigures, reread, show, notStarted, cleared, dispatch],
   );
 }

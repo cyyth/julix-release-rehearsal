@@ -1,7 +1,7 @@
 // The page as it opens: what the server says of the workspace and its session, the tabs this browser kept (when they
 // belong to it), the tree, the figures, the runs so far; and a deep link (?open=) that opens a file.
 import { type Example, readStored, type useToasts, writeStored } from "@paperboatlab/ui";
-import { type RefObject, useCallback, useEffect } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { api, type Paused } from "./api.ts";
 import { brief } from "../shared/messages.ts";
 import { setDocsVersion, toast } from "./help.ts";
@@ -136,12 +136,19 @@ export function useDeepLink(o: {
   }, [open, fail]);
 }
 
-/** A session that didn't start: its toast, why, and Retry. */
-export function useNotStarted(show: Toasts["show"], fail: Toasts["fail"]) {
+/** A session that didn't start: its toast, why, and Retry. `cleared` takes it away as the next start begins (Retry, F5,
+ *  a run): there is one such toast, never one for each try. */
+export function useNotStarted(show: Toasts["show"], fail: Toasts["fail"], dismiss: Toasts["dismiss"]) {
+  const up = useRef<number | null>(null);
+  const cleared = useCallback(() => {
+    if (up.current !== null) dismiss(up.current);
+    up.current = null;
+  }, [dismiss]);
   // a session that didn't start: why, and Retry (one try each time it is pressed, never on a loop)
-  return useCallback(
-    (error: string, id: number | null) =>
-      show({
+  const notStarted = useCallback(
+    (error: string, id: number | null) => {
+      if (up.current !== null && up.current !== id) dismiss(up.current);
+      up.current = show({
         ...(id !== null ? { id } : {}),
         ...toast("julix.msg.julia-not-started", { error: brief(error) }),
         actions: [
@@ -153,7 +160,9 @@ export function useNotStarted(show: Toasts["show"], fail: Toasts["fail"]) {
             },
           },
         ],
-      }),
-    [show, fail],
+      });
+    },
+    [show, fail, dismiss],
   );
+  return { notStarted, cleared };
 }
