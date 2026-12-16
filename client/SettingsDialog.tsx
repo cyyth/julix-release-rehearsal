@@ -13,6 +13,7 @@ import { EditorSettingsPane, type EditorSettings } from "@paperboatlab/ui/editor
 import { tilde } from "@paperboatlab/ui/workspace";
 import { useEffect, useState, type ComponentProps } from "react";
 import { api, type HubInfo, type Run, type Workspace } from "./api.ts";
+import { say } from "../shared/messages.ts";
 import { EDITOR_KEYS, MENUS, PACKAGES } from "./commands.ts";
 
 type General = ComponentProps<typeof GeneralSettings>;
@@ -129,10 +130,10 @@ export function SettingsDialog({
 /** Settings › Julix: the Julia it runs on and the project it uses. Julix has no Julia settings of its own yet: paperboatd
  *  picks the runtime, and the folder is the project. */
 function JuliaSettings({ ws, home, julia }: { ws: Workspace | null; home?: string; julia?: Run["runtime"] }) {
-  const [peek, setPeek] = useState<{ version?: string; error?: string }>();
+  const [peek, setPeek] = useState<{ version?: string; error?: string; why?: string }>();
   useEffect(() => {
     api.runtimes().then(
-      (p) => setPeek({ version: p.julia?.version }),
+      (p) => setPeek({ version: p.julia?.version, why: p.why }),
       (e) => setPeek({ error: e.message }),
     );
   }, []);
@@ -144,7 +145,9 @@ function JuliaSettings({ ws, home, julia }: { ws: Workspace | null; home?: strin
         hint={
           peek?.error
             ? `paperboatd: ${peek.error}`
-            : "Paperboat's Julia runtime: paperboatd starts a session for each folder"
+            : peek?.why
+              ? say("julix.msg.julia-cant-run", { why: peek.why }).title
+              : "Paperboat's Julia runtime: paperboatd starts a session for each folder"
         }
       >
         <span className="well">

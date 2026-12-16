@@ -48,6 +48,8 @@ export type DebugCommand = "continue" | "over" | "into" | "out" | "pause" | "sto
 export type Peek = {
   sessions: (RuntimeSession & { running: { source: string; kind: Kind; line: number; since?: string } | null })[];
   julia: { name: string; version: string } | null;
+  /** Why Julia can't run now (paperboatd's words: Podman's machine isn't running or isn't made yet), when it can't. */
+  why?: string;
 };
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -224,6 +226,8 @@ export const api = {
   saveBoard: (path: string, pbr: string, replace = false) =>
     call<{ path: string }>("POST", "/api/boards/save", { path, pbr, replace }),
   runtimes: () => call<Peek>("GET", "/api/runtimes"),
+  /** Makes Podman's virtual machine (a Mac's; paperboatd's machine.init), on the user's key in the engine's toast. */
+  makeMachine: () => call("POST", "/api/machine"),
   figure: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}`,
   thumb: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}&thumb`,
 };

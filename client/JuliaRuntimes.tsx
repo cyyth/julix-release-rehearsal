@@ -47,7 +47,14 @@ export function JuliaRuntimes({
       runtimes={rows}
       count={peek?.sessions.length}
       live={running || starting}
-      error={error || (peek && !peek.julia && !s ? say("julix.msg.no-julia-runtime").title : undefined)}
+      error={
+        error ||
+        (peek && !peek.julia && !s
+          ? say("julix.msg.no-julia-runtime").title
+          : peek?.why && !s
+            ? say("julix.msg.julia-cant-run", { why: peek.why }).title
+            : undefined)
+      }
       onOpenChange={onOpenChange}
       footer={() => <span>This folder is the Julia project. {PACKAGES}.</span>}
     />

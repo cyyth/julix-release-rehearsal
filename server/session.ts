@@ -10,6 +10,7 @@ import type { Control, Lease } from "./control.ts";
 import { Figures, KEEP } from "./figures.ts";
 import type { Folder } from "./folder.ts";
 import { julia } from "./julia.ts";
+import { juliaState } from "./peek.ts";
 import { Runtime, RuntimeError } from "./runtime.ts";
 import {
   addJulixPlot,
@@ -727,10 +728,7 @@ export class JuliaSession {
           : null,
       })),
     );
-    const list = await this.control.call<{ runtimes: { name: string; version: string; modes: string[] }[] }>(
-      "runtimes.list",
-    );
-    return { sessions, julia: list.runtimes.find((r) => r.name === "julia" && r.modes.includes("session")) ?? null };
+    return { sessions, ...(await juliaState(this.control)) };
   }
 }
 

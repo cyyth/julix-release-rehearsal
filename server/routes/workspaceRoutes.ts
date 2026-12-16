@@ -7,6 +7,7 @@ import { say } from "../../shared/messages.ts";
 import { paperboatVersion } from "../control.ts";
 import { exampleLocked, FolderError } from "../folder.ts";
 import { cliFailed, installedApps, paperboat } from "../hubs.ts";
+import { juliaState } from "../peek.ts";
 import { absolute, documents } from "../paths.ts";
 import { forget, readConfigFile, recent, remember, settings } from "../store.ts";
 import { DOCS_VERSION, VERSION } from "../version.ts";
@@ -96,17 +97,13 @@ export const workspaceRoutes: Routes<Ctx> = {
       url: `${s.url.replace(/\/?$/, "/")}?open=${encodeURIComponent(path.relative(f.root, abs).split(path.sep).join("/"))}`,
     };
   },
+  // Podman's virtual machine, made on the user's key: paperboatd's machine.init (its progress comes as runtime events)
+  "POST /api/machine": async ({ control }) => await control.call("machine.init"),
   "GET /api/paperboat": async () => ({ version: await paperboatVersion() }),
   // the runtimes key: this workspace's session, or only whether Julia is there
   "GET /api/runtimes": async ({ session, control }) => {
     const s = session();
     if (s) return await s.peek();
-    const list = await control.call<{ runtimes: { name: string; version: string; modes: string[] }[] }>(
-      "runtimes.list",
-    );
-    return {
-      sessions: [],
-      julia: list.runtimes.find((r) => r.name === "julia" && r.modes.includes("session")) ?? null,
-    };
+    return { sessions: [], ...(await juliaState(control)) };
   },
 };

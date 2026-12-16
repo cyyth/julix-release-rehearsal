@@ -189,6 +189,11 @@
       "title": "paperboatd has no Julia runtime with a session mode."
     },
     {
+      "id": "julix.msg.julia-cant-run",
+      "kind": "message",
+      "title": "Julia can't run now: {why}"
+    },
+    {
       "id": "julix.msg.julia-stopped-starting",
       "kind": "message",
       "title": "Julia stopped while starting{why}"
