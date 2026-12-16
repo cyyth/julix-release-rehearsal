@@ -64,13 +64,13 @@ jobs:
         with: { name: release-darwin-arm64, path: "${{ env.TARBALL }}", if-no-files-found: error }
 
   # the release as a user installs it, with the newest paperboat and apps: nothing is published until its journeys
-  # pass (paperboat-examples journeys/), so a failure stops the release here. Linux's archive only: they run on Linux
+  # pass (paperboat journeys/), so a failure stops the release here. Linux's archive only: they run on Linux
   journeys:
     needs: tarball
     if: github.event_name != 'pull_request'
     permissions: { contents: read }
-    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@550172750f1cc620e364a1ebe8436d86efc7ddf8
-    with: { app: julix, artifacts: release, ref: 550172750f1cc620e364a1ebe8436d86efc7ddf8 } # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@4bf406979d187aa393404972a1ada1f6f70e3507
+    with: { app: julix, artifacts: release, ref: 4bf406979d187aa393404972a1ada1f6f70e3507 } # the same pin: the specs that go with the workflow
 
   publish:
     needs: [journeys, macos-arm]
