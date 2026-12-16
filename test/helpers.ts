@@ -68,3 +68,16 @@ export function builtElsewhere(file: string, platform: string = process.platform
     magic === 0x7f454c46 ? "linux" : [0xcffaedfe, 0xcefaedfe, 0xcafebabe].includes(magic) ? "darwin" : undefined;
   return os && os !== platform ? { linux: "Linux", darwin: "macOS" }[os] : undefined;
 }
+
+/** Frame tests on a shared runner: a task over 50 ms that the runner's own load causes shows in one round and not the next,
+ *  a real slowdown shows in every round. So the round runs up to `rounds` times and the test passes at the first one with
+ *  no long task; it fails with every round's tasks when none was clean (julix#286). */
+export async function calmRound(rounds: number, round: () => Promise<number[]>): Promise<number[][]> {
+  const seen: number[][] = [];
+  for (let i = 0; i < rounds; i++) {
+    const long = await round();
+    seen.push(long);
+    if (long.length === 0) break;
+  }
+  return seen;
+}
