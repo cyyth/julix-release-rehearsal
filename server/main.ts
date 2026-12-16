@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Boards, boardsOf } from "./boards.ts";
 import { Control, ControlError } from "./control.ts";
+import { EngineState } from "./engineState.ts";
 import { Examples, scratchFor } from "./examples.ts";
 import { Folder, FolderError, watchTree } from "./folder.ts";
 import { say } from "../shared/messages.ts";
@@ -87,8 +88,19 @@ export function serve(
   const clients = new Set<http.ServerResponse>();
   // who this server is, first on each /events connection (the kit's ServerHello; ServerGone in the page, QA N1)
   const hello = serverHello();
+  // what paperboatd said of the engine that still holds, for a page that connects later (engineState.ts)
+  const engine = new EngineState();
+  let closes = control.closes;
+  const engineNow = () => {
+    if (closes !== control.closes) {
+      closes = control.closes;
+      engine.clear();
+    }
+    return engine;
+  };
+  const sse = (e: ServerEvent, id?: number) => `${id ? `id: ${id}\n` : ""}data: ${JSON.stringify(e)}\n\n`;
   const emit = (e: ServerEvent) => {
-    const s = `data: ${JSON.stringify(e)}\n\n`;
+    const s = sse(e, e.type === "runtime" ? engineNow().note(e.event) : undefined);
     for (const c of clients) c.write(s);
     // the variables changed (a run ended, a session started or ended): the stations take them as they are now
     if (e.type === "variables") share?.changed(() => (session ? session.shared() : Promise.resolve([])));
@@ -246,6 +258,8 @@ export function serve(
         });
         res.write(": julix\n\n");
         res.write(hello);
+        const missed = engineNow().missed(Number(req.headers["last-event-id"]) || undefined);
+        if (missed) res.write(sse({ type: "runtime", event: missed.event }, missed.id));
         clients.add(res);
         req.on("close", () => clients.delete(res));
         return;
@@ -307,6 +321,7 @@ export function serve(
   const unwatch = watchSettings(() => emit({ type: "settings", settings: settings() }));
   server.listen(port, "127.0.0.1");
   server.on("close", () => {
+    clients.clear(); // their connections are gone: the news of the session closing goes to nobody
     unwatch();
     share?.close();
     watcher?.close();

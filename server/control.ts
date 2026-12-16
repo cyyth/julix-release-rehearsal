@@ -94,6 +94,8 @@ export class Control {
   private opening?: Promise<void>;
   onEvent: (e: Record<string, unknown>) => void = () => {};
   onClose: () => void = () => {};
+  /** How many times the connection to paperboatd has closed: what it said before the last close may no longer hold. */
+  closes = 0;
 
   private path: string;
   private autostart: boolean;
@@ -147,6 +149,7 @@ export class Control {
     s.setEncoding("utf8");
     s.on("data", (d: string) => this.data(d));
     s.on("close", () => {
+      this.closes++;
       this.sock = undefined;
       for (const w of this.wait.values()) w.reject(new ControlError(say("julix.msg.paperboatd-went-away")));
       this.wait.clear();
