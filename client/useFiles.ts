@@ -11,6 +11,7 @@ import {
   type FileEntry,
   type FileStep,
   type FileTreeHandle,
+  type Moved,
   type TrashItem,
 } from "@paperboatlab/ui/files";
 import { folderOf } from "@paperboatlab/ui/hub";
@@ -238,18 +239,38 @@ export function useFiles(o: FilesOf) {
           step({ kind: "create", items: [{ path: r.path, expect: r.expect }] });
         }, fail),
     });
-  /** A move: the tabs follow (the kept editor states too: `fileSteps`' `moved`), and it is a step. */
-  const moveFile = (from: string, to: string) => {
-    if (to === from) return;
-    const go = () =>
-      api.move(from, to).then((r) => {
-        reload();
+  /** A move of one entry or several, as one step: the tabs follow (the kept editor states too: `fileSteps`' `moved`).
+   *  All of them move, or none: what had moved before a refusal goes back. */
+  const moveAll = async (moves: { from: string; to: string }[]) => {
+    for (const m of moves) if (!(await settle(m.from))) return;
+    const done: Moved[] = [];
+    try {
+      for (const { from, to } of moves) {
+        const r = await api.move(from, to);
+        done.push({ from, to, expect: r.expect });
         movedTo(from, to);
-        step({ kind: "move", items: [{ from, to, expect: r.expect }] });
-      }, fail);
-    void settle(from).then((ok) => {
-      if (ok) void go();
-    });
+      }
+    } catch (e) {
+      // back the last first; what won't go back stays moved, a step for Undo
+      for (const m of [...done].reverse())
+        try {
+          await api.move(m.to, m.from, m.expect);
+          movedTo(m.to, m.from);
+          done.splice(done.indexOf(m), 1);
+        } catch {
+          /* said below */
+        }
+      if (moves.length === 1) fail(e);
+      else {
+        const after = done.length ? "some stay moved" : "nothing was moved";
+        show(toast("julix.msg.move-failed", { count: moves.length, error: (e as Error).message, after }));
+      }
+    }
+    reload();
+    if (done.length) step({ kind: "move", items: done });
+  };
+  const moveFile = (from: string, to: string) => {
+    if (to !== from) void moveAll([{ from, to }]);
   };
   /** How many files a folder holds, by the tree the server sent. */
   const filesIn = (p: string): number => {
@@ -286,6 +307,27 @@ export function useFiles(o: FilesOf) {
     });
   };
   const into = (e?: FileEntry) => (!e ? "" : e.kind === "folder" ? e.path : folderOf(e.path));
+  // the tree calls onMove once for each row dragged, all in one go: gathered, then moved together
+  const dropped = useRef<FileEntry[]>([]);
+  /** What a drag dropped on `dst` (none: the top of the folder). A folder of over 100 files asks first (the owner,
+   *  2026-12-06: a drag is easy to make by mistake), once for all the rows. */
+  const moveDropped = (dst?: FileEntry) => {
+    const rows = dropped.current.splice(0);
+    const dir = dst ? `${into(dst)}/` : "";
+    const moves = rows.map((e) => ({ from: e.path, to: `${dir}${e.name}` }));
+    const held = rows.map((e) => (e.kind === "folder" ? filesIn(e.path) : 0));
+    if (held.every((n) => n <= 100)) return void moveAll(moves);
+    const files = rows.reduce((n, e, i) => n + (e.kind === "folder" ? held[i] : 1), 0);
+    const what = rows.length === 1 ? rows[0].name : `${rows.length} items`;
+    const [they, them] = rows.length === 1 ? ["It holds", "it"] : ["They hold", "them"];
+    setAsk({
+      help: HELP["move-folder"],
+      title: `Move ${what} to ${dir || "the top of the folder"}?`,
+      note: `${they} ${files} files. Undo or ${describe("Ctrl Z")} in Files brings ${them} back.`,
+      ok: "Move",
+      run: () => void moveAll(moves),
+    });
+  };
   // a file another app opens (apps.toml opens, paperboat-ui#116): in that app, by a morph of this window or in a new
   // one (Settings › General), once what is typed here is saved; a save that fails keeps the window here (its toast
   // says why). Julix's own and unclaimed types open here
@@ -344,17 +386,7 @@ export function useFiles(o: FilesOf) {
           copy(e.path, "Path");
         },
         onMove: (src, dst) => {
-          const to = `${dst ? `${into(dst)}/` : ""}${src.name}`;
-          // a folder of over 100 files asks first (the owner, 2026-12-06): a drag is easy to make by mistake
-          const n = src.kind === "folder" ? filesIn(src.path) : 0;
-          if (n <= 100 || to === src.path) return moveFile(src.path, to);
-          setAsk({
-            help: HELP["move-folder"],
-            title: `Move ${src.name} to ${dst ? `${into(dst)}/` : "the top of the folder"}?`,
-            note: `It holds ${n} files. Undo or ${describe("Ctrl Z")} in Files brings it back.`,
-            ok: "Move",
-            run: () => moveFile(src.path, to),
-          });
+          if (dropped.current.push(src) === 1) queueMicrotask(() => moveDropped(dst));
         },
         onUndo: () => {
           void fileSteps.undo();

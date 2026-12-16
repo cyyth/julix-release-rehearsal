@@ -289,6 +289,11 @@
       "title": "No new script in {folder}"
     },
     {
+      "id": "julix.msg.move-failed",
+      "kind": "message",
+      "title": "Couldn't move {count} items"
+    },
+    {
       "id": "julix.msg.save-as-into-example",
       "kind": "message",
       "title": "Not into {folder}"

@@ -1,7 +1,7 @@
 // Undo history (julix#118, paperboat-ui#205), in a browser: a script keeps its undo while another shows, a change on
 // disk comes in as one step Ctrl Z takes back; in Files a rename, a move, a new script and Move to trash (no question
 // now) are steps that Ctrl Z and Ctrl Shift Z in the tree take back and do again, as does the toast's key; a step the
-// disk no longer allows says why and changes nothing; Files › ⋯ › Trash (n)… is the kit's list. Needs the built page
+// disk no longer allows says why and changes nothing; Files › ⋯ › Trash (n)… is the kit's list; a drag of a big folder asks first, once for all the rows dragged. Needs the built page
 // and a Chrome, as keys.test.ts. PB_SHOTS=<dir> keeps screenshots.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -204,6 +204,71 @@ test("a drag of a folder holding over 100 files asks first: Cancel moves nothing
     await folder("big").dragTo(folder("dest"));
     await page.getByRole("dialog").getByRole("button", { name: "Move", exact: true }).click();
     await waitFor(() => there("dest/big/f100.jl") && !there("big"));
+  } finally {
+    await app.close();
+  }
+});
+
+test("rows dragged together: one question for all, all move or none, and one Undo brings them back", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("julix-many-"),
+    ws = path.join(tmp, "ws");
+  for (const d of ["big", "more", "dest"]) fs.mkdirSync(path.join(ws, d), { recursive: true });
+  for (let i = 0; i <= 100; i++) {
+    const n = `f${String(i).padStart(3, "0")}.jl`;
+    fs.writeFileSync(path.join(ws, "big", n), `x = ${i}\n`);
+    fs.writeFileSync(path.join(ws, "more", n), `y = ${i}\n`);
+  }
+  fs.writeFileSync(path.join(ws, "a.jl"), "a = 1\n");
+  fs.writeFileSync(path.join(ws, "b.jl"), "b = 2\n");
+  fs.writeFileSync(path.join(ws, "dest", "keep.jl"), "k = 1\n");
+  fs.writeFileSync(path.join(ws, "dest", "b.jl"), "taken\n"); // there from the start: the tree doesn't redraw mid-drag
+  const app = await startApp(ws, { tmp });
+  const there = (p: string) => fs.existsSync(path.join(ws, p));
+  const home = () => ["a.jl", "big/f100.jl", "more/f100.jl"].every(there);
+  const away = () => ["dest/a.jl", "dest/big/f100.jl", "dest/more/f100.jl"].every(there);
+  try {
+    const page: Page = await app.page({ viewport: { width: 1400, height: 900 } });
+    const row = (name: string) => page.locator(`.file-row[data-path="${name}"]`);
+    await row("big").waitFor();
+    // folded: the tree doesn't scroll under the drag
+    for (const d of ["big", "more", "dest"])
+      if ((await row(d).getAttribute("aria-expanded")) === "true") await row(d).click();
+    const choose = async (first: string, ...rest: string[]) => {
+      await row(first).click();
+      for (const name of rest) await row(name).click({ modifiers: ["ControlOrMeta"] });
+    };
+    const question = page.getByRole("dialog", { name: "Move 3 items to dest/?" });
+
+    await choose("a.jl", "big", "more");
+    await row("a.jl").dragTo(row("dest"));
+    await question.getByText(/They hold 203 files/).waitFor({ timeout: 4000 });
+    await page.keyboard.press("Escape");
+    await new Promise((r) => setTimeout(r, 500));
+    assert.ok(home() && !there("dest/a.jl") && !there("dest/big") && !there("dest/more"), "nothing moved");
+
+    await choose("a.jl", "big", "more");
+    await row("a.jl").dragTo(row("dest"));
+    await question.getByRole("button", { name: "Move", exact: true }).click();
+    await waitFor(() => away() && !there("big") && !there("more") && !there("a.jl"));
+
+    // one step: the toast's one Undo brings all three back
+    await page.locator(".toast", { hasText: "3 files" }).getByRole("button", { name: "Undo" }).click();
+    await waitFor(() => home() && !there("dest/big") && !there("dest/more") && !there("dest/a.jl"));
+
+    // a name taken for the second: the first goes back, nothing moved
+    for (const name of ["big", "more", "a.jl"]) await row(name).waitFor(); // the tree drawn with them back
+    await choose("a.jl", "b.jl");
+    await row("a.jl").dragTo(row("dest"));
+    await page
+      .locator(".toast", { hasText: "Couldn't move 2 items" })
+      .filter({ hasText: "nothing was moved" })
+      .waitFor();
+    await waitFor(() => there("a.jl") && !there("dest/a.jl"));
+    assert.equal(fs.readFileSync(path.join(ws, "dest", "b.jl"), "utf8"), "taken\n");
+    assert.equal(fs.readFileSync(path.join(ws, "b.jl"), "utf8"), "b = 2\n");
   } finally {
     await app.close();
   }

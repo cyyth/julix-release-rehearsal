@@ -296,6 +296,20 @@
       "fix": "Copy the example (the banner's Copy), or open a folder of your own."
     },
     {
+      "id": "julix.msg.move-failed",
+      "level": "error",
+      "from": "page",
+      "title": "Couldn't move {count} items",
+      "detail": "{error} · {after}",
+      "params": {
+        "count": "how many were dragged",
+        "error": "why",
+        "after": "nothing was moved"
+      },
+      "meaning": "One of the files or folders dragged together couldn't move, so Julix put back the ones that had.",
+      "fix": "Read the reason, for example that a name is taken there, then drag again."
+    },
+    {
       "id": "julix.msg.save-as-into-example",
       "level": "error",
       "from": "page",
