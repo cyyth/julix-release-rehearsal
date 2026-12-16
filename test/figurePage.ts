@@ -60,3 +60,18 @@ export async function openFigurePane(page: Page, n = 1) {
   await card(page, n).click();
   await page.locator(".panel.figp:not(.away)").waitFor();
 }
+
+/** Waits until `selector`'s box has stopped moving (a panel's slide, a layout settling): the same for 6 frames in a row. A
+ *  test that moves focus or presses Tab while a panel still slides fails at random on a busy runner (julix#113). */
+export const layoutStill = (page: Page, selector: string) =>
+  page.waitForFunction(
+    (sel) => {
+      const w = window as unknown as { __still?: { box: string; n: number } };
+      const r = document.querySelector(sel)?.getBoundingClientRect();
+      const box = r ? [r.x, r.y, r.width, r.height].map(Math.round).join() : "none";
+      w.__still = w.__still?.box === box ? { box, n: w.__still.n + 1 } : { box, n: 0 };
+      return box !== "none" && w.__still.n >= 6;
+    },
+    selector,
+    { polling: "raf", timeout: 10_000 },
+  );

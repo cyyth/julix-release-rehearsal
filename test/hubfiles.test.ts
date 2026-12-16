@@ -8,6 +8,7 @@ import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { skip, startApp } from "./browser.ts";
+import { layoutStill } from "./figurePage.ts";
 import { tempDir } from "./helpers.ts";
 
 test("the Files key shows and focuses the tree; Alt A switches to the running app; Alt Left goes back through a morph", {
@@ -48,6 +49,7 @@ esac
     await page.getByRole("tree", { name: "Files" }).waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Files", exact: true }).click();
     await page.getByRole("tree", { name: "Files" }).waitFor();
+    await layoutStill(page, '[role="tree"][aria-label="Files"]'); // the slide done, then the focus is looked for
     await page.waitForFunction(() => document.activeElement?.classList.contains("file-row"));
 
     // Alt A: the app running on this workspace (Julix itself left out), and choosing it morphs there
