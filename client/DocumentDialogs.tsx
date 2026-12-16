@@ -8,20 +8,17 @@ import type { Doc } from "./useDraft.ts";
 import type { Closing } from "./useDocument.ts";
 
 export function DocumentDialogs({
-  current,
   closing,
   onClosing,
   theirs,
   setTheirs,
   held,
-  save,
+  keepMine,
   saveOf,
   discard,
   putDraft,
   fromDisk,
-  draftRef,
 }: {
-  current: string | null;
   /** What closes, and what then, while the question is open. */
   closing: Closing | null;
   /** The question answered or put away. */
@@ -30,13 +27,13 @@ export function DocumentDialogs({
   theirs: Doc | null;
   setTheirs: (d: Doc | null) => void;
   held: RefObject<Doc | null>;
-  save: (path: string, text: string, over?: boolean) => Promise<boolean>;
+  /** Keep mine: the typing saved over the disk's text shown. */
+  keepMine: (theirs: Doc) => void;
   /** The closing script's typing saved (false, and it shows, when it couldn't be), or let go. */
   saveOf: (path: string) => Promise<boolean>;
   discard: (path: string) => void;
   putDraft: (text: string | null) => void;
   fromDisk: (d: Doc) => void;
-  draftRef: RefObject<string | null>;
 }) {
   return (
     <>
@@ -82,9 +79,8 @@ export function DocumentDialogs({
               </Key>
               <Key
                 onClick={() => {
-                  const t = draftRef.current;
                   setTheirs(null);
-                  if (current && t !== null) save(current, t, true);
+                  keepMine(theirs);
                 }}
               >
                 Keep mine

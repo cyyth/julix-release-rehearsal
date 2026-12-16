@@ -47,11 +47,16 @@ export function useTheirs() {
   const [theirs, setTheirsHere] = useState<Doc | null>(null);
   const theirsRef = useRef(theirs),
     held = useRef<Doc | null>(null),
-    askedAt = useRef(0);
+    askedAt = useRef(0),
+    // per file: how many times it has been asked about, and the text the last question showed
+    asked = useRef(new Map<string, { times: number; hash: string }>());
   const setTheirs = useCallback((t: Doc | null) => {
     theirsRef.current = t;
     held.current = null;
-    if (t) askedAt.current = Date.now();
+    if (t) {
+      askedAt.current = Date.now();
+      asked.current.set(t.path, { times: (asked.current.get(t.path)?.times ?? 0) + 1, hash: t.hash });
+    }
     setTheirsHere(t);
   }, []);
   /** Whether a change on disk waits for an answer (asked again if Esc put it off). */
@@ -59,5 +64,5 @@ export function useTheirs() {
     if (held.current) setTheirs(held.current);
     return !!theirsRef.current;
   }, [setTheirs]);
-  return { theirs, theirsRef, setTheirs, asking, held, askedAt };
+  return { theirs, theirsRef, setTheirs, asking, held, askedAt, asked };
 }

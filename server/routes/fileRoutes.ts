@@ -14,7 +14,7 @@ export const fileRoutes: Routes<FolderCtx> = {
     const text = folder.read(q("path"));
     return { path: q("path"), text, hash: hashOf(text) };
   },
-  // `base`: the hash the page's text started from; none (Keep mine, Save as): write it whatever is there
+  // `base`: the hash of the text on disk it is written over; none (Save as): write it whatever is there
   "PUT /api/file": async ({ body, q, str, folder }) => {
     const text = str("text"),
       base = typeof body.base === "string" ? body.base : undefined;

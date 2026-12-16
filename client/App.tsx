@@ -149,7 +149,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const { tabs, current, preview, pinned } = page.tabs;
   const currentRef = useRef(current);
   currentRef.current = current;
-  const { theirs, setTheirs, asking, held, askedAt } = useTheirs();
+  const { theirs, setTheirs, asking, held, askedAt, asked } = useTheirs();
   const { draft, draftRef, putDraft, edited, typedAt, draftOf } = useDraft(
     currentRef,
     () => dispatch({ type: "tabs/edited" }), // the first edit keeps a preview
@@ -574,6 +574,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     fromDisk,
     reread,
     save,
+    keepMine,
     saveOnto,
     guard,
     closeTabs,
@@ -599,6 +600,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     setTheirs,
     asking,
     askedAt,
+    asked,
     closing,
     setClosing,
     show,
@@ -683,6 +685,26 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const saveNow = () => {
     if (current && draftRef.current !== null) save(current, draftRef.current);
   };
+  // Save as onto another file of the folder. What is unsaved there goes with it, which no picker's own Replace knows:
+  // asked here, first (julix#340)
+  const saveOver = (p: string, body: string) => {
+    const go = () =>
+      saveOnto(p, body).then(() => {
+        reload();
+        open(p);
+      }, fail);
+    if (!unsavedAt(p)) go();
+    else
+      setAsk({
+        help: HELP.unsaved,
+        title: `Replace ${baseName(p)}?`,
+        note: `${baseName(p)} has unsaved text here. Replacing the file drops that text too.`,
+        ok: "Replace",
+        danger: true,
+        wait: true,
+        run: go,
+      });
+  };
   // Save as…: in a hub, our picker over it; in a Paperboat window, the system's dialog; in a browser, a download
   const saveAs = () => {
     if (!current) return;
@@ -694,11 +716,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
         if (rel && ws && readOnly) show(toast("julix.msg.save-as-into-example", { folder: ws.name }));
         else if (rel === current)
           save(current, body); // onto itself: a save, which asks over a change on disk
-        else if (rel)
-          saveOnto(rel, body).then(() => {
-            reload();
-            open(rel);
-          }, fail);
+        else if (rel) saveOver(rel, body);
         else if (p) switchTo(null, () => api.saveAs(p, body), false); // the old file keeps what it had on disk
       }, fail);
       return;
@@ -1273,29 +1291,23 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
           onOpen={(p) => open(p)}
           onSave={(p) => {
             if (p === current) save(current, textNow());
-            else
-              saveOnto(p, textNow()).then(() => {
-                reload();
-                open(p);
-              }, fail);
+            else saveOver(p, textNow());
           }}
           onFolder={(p) => switchTo({ name: baseName(p), path: p }, () => api.workIn({ kind: "folder", path: p }))}
           onCopy={copyTo}
           onFile={openAbs}
         />
         <DocumentDialogs
-          current={current}
           closing={closing}
           onClosing={() => setClosing(null)}
           theirs={theirs}
           setTheirs={setTheirs}
           held={held}
-          save={save}
+          keepMine={keepMine}
           saveOf={saveOf}
           discard={discard}
           putDraft={putDraft}
           fromDisk={fromDisk}
-          draftRef={draftRef}
         />
         {shot.element}
         <Toasts toasts={toasts} onDismiss={dismiss} />

@@ -2,7 +2,7 @@
 // with (a change from elsewhere asks first: useDraft.ts's useTheirs), saved after a pause in typing and before another
 // script shows; closing it with unsaved typing asks first, as leaving the page does. What a save didn't write is kept
 // for its script till one does, whatever shows meanwhile (julix#320). The saves of one file go one after the other
-// (julix#324).
+// (julix#324), and one made before a question about the file doesn't answer it or ask it again (julix#339).
 import type { useToasts } from "@paperboatlab/ui";
 import { DocStates, reloadText } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
@@ -32,7 +32,7 @@ export const editorView = () => {
 /** What the document needs of the window: the script's typing (useDraft), a change on disk waiting (useTheirs),
  *  the Unsaved question, the toasts. */
 export type DocumentOf = Pick<Draft, "draft" | "draftRef" | "putDraft" | "typedAt" | "draftOf"> &
-  Pick<Theirs, "theirs" | "setTheirs" | "asking" | "askedAt"> & {
+  Pick<Theirs, "theirs" | "setTheirs" | "asking" | "askedAt" | "asked"> & {
     ws: Workspace | null;
     readOnly: boolean;
     currentRef: RefObject<string | null>;
@@ -56,6 +56,7 @@ export function useDocument(o: DocumentOf) {
     setTheirs,
     asking,
     askedAt,
+    asked,
     closing,
     setClosing,
     show,
@@ -67,10 +68,14 @@ export function useDocument(o: DocumentOf) {
   const docRef = useRef(doc);
   docRef.current = doc;
   // our own text on disk, not a change from elsewhere: a save's still on its way (its change may come back, or two
-  // saves cross, autosave and :w), or the last one through (an outside write of that text loses nothing of theirs)
-  const sending = useRef<string[]>([]),
-    saved = useRef<string | null>(null);
-  const ours = (t: string) => t === saved.current || sending.current.includes(t);
+  // saves cross, autosave and :w), or the last one through (an outside write of that text loses nothing of theirs).
+  // Each file's own: what was saved into one says nothing about another (julix#340)
+  const sending = useRef<{ p: string; text: string }[]>([]),
+    saved = useRef(new Map<string, string>());
+  const ours = (p: string, t: string) =>
+    t === saved.current.get(p) || sending.current.some((s) => s.p === p && s.text === t);
+  /** How many times `p` has been asked about: a save made before a later question is out of date. */
+  const questions = (p: string) => asked.current.get(p)?.times ?? 0;
   const unsaved = useRef(new Map<string, number>()); // a file that failed to save: its toast, till a save goes through
   // the window's kept editor states (paperboat-ui#205): a script's undo, cursor and scroll while another shows
   const [docStates] = useState(() => new DocStates());
@@ -136,7 +141,7 @@ export function useDocument(o: DocumentOf) {
           if (d.text === draftRef.current) {
             putDraft(null);
             setDoc((o) => (o && o.path === p ? { ...o, text: d.text, hash: d.hash } : o));
-          } else if (d.text !== docRef.current?.text && !ours(d.text)) setTheirs(d); // not our own save coming back
+          } else if (d.text !== docRef.current?.text && !ours(p, d.text)) setTheirs(d); // not our own save coming back
         },
         () => {},
       );
@@ -173,37 +178,45 @@ export function useDocument(o: DocumentOf) {
     },
     [fail, fromDisk, reread, keepLeft, putDraft],
   );
-  /** `over`: Keep mine, written whatever is on disk; else only over the text it was typed over (the server checks). */
+  /** Writes `text` over the text it was typed over (the server checks). `since`: `questions(p)` when it was made. */
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const write = useCallback(
-    async (p: string, text: string, over: boolean) => {
+    async (p: string, text: string, since: number) => {
       if (readOnly) {
         show(toast("julix.msg.example-no-save", { name: baseName(p) }));
         return false;
       }
-      if (!over && p === currentRef.current && asking()) return false; // the page asks which stays first
+      if (p === currentRef.current && asking()) return false; // the page asks which stays first
       const id = unsaved.current.get(p);
+      // asked since this save was made: the same text on disk is not asked about again, whatever the answer was
+      const ask = (d: Doc) => {
+        const again = questions(p) !== since && asked.current.get(p)?.hash === d.hash;
+        if (currentRef.current === p && !again) setTheirs(d);
+      };
+      const sent = { p, text };
       try {
-        sending.current.push(text);
+        sending.current.push(sent);
         const d0 = docRef.current,
           put = (base?: string) => api.save(p, text, base);
         const { hash } =
-          (await put(over ? undefined : d0?.path === p ? d0.hash : left.current.get(p)?.base.hash)
+          (await put(d0?.path === p ? d0.hash : left.current.get(p)?.base.hash)
             .catch(async (e) => {
               if ((e as { status?: number }).status !== 409) throw e;
               // the file holds something else than it was read with: one of our own saves got there first, or a change from elsewhere
               const d = await api.file(p);
-              if (!ours(d.text)) {
-                // nothing to ask when the editor already shows that text (a held save, after Load from disk)
+              if (!ours(p, d.text)) {
+                // nothing to ask when the editor already shows that text (a reload that got there first)
                 const shown = draftRef.current === null && docRef.current?.text === d.text;
-                if (currentRef.current === p && !shown) setTheirs(d);
+                if (!shown) ask(d);
                 return null;
               }
               return put(d.hash);
             })
-            .finally(() => sending.current.splice(sending.current.indexOf(text), 1))) ?? {};
+            .finally(() => sending.current.splice(sending.current.indexOf(sent), 1))) ?? {};
         if (hash === undefined) return false;
-        saved.current = text;
+        saved.current.set(p, text);
+        // asked about since: something else came over this text on disk, so it isn't saved, and the answer decides
+        if (questions(p) !== since) return false;
         const k = left.current.get(p);
         if (k) keepLeft(p, k.text === text ? null : { text: k.text, base: { path: p, text, hash } });
         if (p === currentRef.current && draftRef.current === text) putDraft(null);
@@ -218,10 +231,7 @@ export function useDocument(o: DocumentOf) {
       } catch (e) {
         // changed again, from elsewhere, while it retried: ask which stays
         if ((e as { status?: number }).status === 409) {
-          api.file(p).then(
-            (d) => currentRef.current === p && setTheirs(d),
-            () => {},
-          );
+          api.file(p).then(ask, () => {});
           return false;
         }
         // autosave retries on the next pause; one toast per file, not one per try
@@ -238,19 +248,43 @@ export function useDocument(o: DocumentOf) {
     [show, readOnly, putDraft, setTheirs, asking, keepLeft],
   );
   /** Saves `text`, after the saves of this file already on their way. One that had to wait writes what is unsaved
-   *  when its turn comes, and nothing when none is: written by then, let go, or replaced by the disk's text. */
+   *  when its turn comes, and nothing when none is (written by then, let go, or replaced by the disk's text), nor when
+   *  the file has been asked about since: the answer saves or doesn't. */
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (refs) is read when it runs
   const save = useCallback(
-    (p: string, text: string, over = false) =>
-      inTurn(p, (waited) => {
-        if (!waited) return write(p, text, over);
+    (p: string, text: string) => {
+      const since = questions(p);
+      return inTurn(p, (waited) => {
+        if (!waited) return write(p, text, since);
         const now = (draftOf.current === p ? draftRef.current : null) ?? left.current.get(p)?.text;
-        return now === undefined ? Promise.resolve(true) : write(p, now, over);
-      }),
+        if (now === undefined) return Promise.resolve(true);
+        return questions(p) === since ? write(p, now, since) : Promise.resolve(false);
+      });
+    },
     [inTurn, write],
   );
-  /** Save as onto another file of the folder: written whatever is there, in that file's turn. */
-  const saveOnto = (p: string, text: string) => inTurn(p, () => api.save(p, text));
+  /** Keep mine: what is typed was weighed against `theirs`, so it saves over that text and no other (changed once
+   *  more meanwhile, it asks again). */
+  const keepMine = (theirs: Doc) => {
+    const text = draftRef.current;
+    if (theirs.path !== currentRef.current || text === null) return;
+    docRef.current = theirs;
+    setDoc(theirs); // the editor shows the typing as before: only what it saves over changes
+    void save(theirs.path, text);
+  };
+  /** Save as onto another file of the folder: written whatever is there, in that file's turn, and what was unsaved
+   *  there goes with it (asked first, App.tsx). Not written, nothing of it goes. */
+  const saveOnto = (p: string, text: string) =>
+    inTurn(p, async () => {
+      await api.save(p, text);
+      saved.current.set(p, text);
+      keepLeft(p, null);
+      const id = unsaved.current.get(p);
+      if (id !== undefined) {
+        unsaved.current.delete(p);
+        show({ id, ...toast("julix.msg.saved", { name: baseName(p) }) });
+      }
+    });
   // save what is typed after a pause (700 ms after the last key); the file is the record
   const autosave = useRef<ReturnType<typeof setTimeout>>(undefined);
   // another script shown before the one left was saved: its typing is kept apart before the next one loads, and saved
@@ -360,6 +394,7 @@ export function useDocument(o: DocumentOf) {
     fromDisk,
     reread,
     save,
+    keepMine,
     saveOnto,
     guard,
     closeTabs,
