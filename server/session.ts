@@ -296,15 +296,25 @@ export class JuliaSession {
     control.onClose = () => this.drop();
   }
 
+  /** The step the start is on, while it is starting: a page that connects now is told it. */
+  step?: string;
+  /** Counts the starts and drops: a start that was dropped says no more steps. */
+  private starts = 0;
+
   private set(state: JuliaSession["state"]) {
     this.state = state;
+    this.step = undefined;
     this.emit({ type: "session", state, ...(this.error ? { error: this.error } : {}) });
   }
 
   private open(): Promise<Session> {
     this.session ??= (async () => {
       this.error = undefined;
+      const mine = ++this.starts;
       this.set("starting");
+      // subscribed before anything that can start a Mac's Podman machine (`paperboat package install`): paperboatd says
+      // engine.starting once, to who listens. If it can't be reached, the start goes on, and fails where it did
+      await this.control.connect().catch(() => {});
       // the folder's packages before the first session (server/packages.ts): JulixPlot added when the project
       // doesn't list it (never to an example's: it runs as it is, with the packages it lists), else what the
       // Manifest records and the deps volume lacks instantiated (an example's too: into the deps volume, the
@@ -313,7 +323,10 @@ export class JuliaSession {
       // itself only on a paperboat or indexes without that package (or one that wouldn't bring JulixPlot: nothing is
       // attempted then, julix#151's QA), or with a JulixPlot checkout to develop (JULIXPLOT=<path>)
       const root = this.folder.root,
-        step = (detail: string) => this.emit({ type: "session", state: "starting", detail });
+        step = (detail: string) => {
+          if (mine === this.starts) this.step = detail;
+          this.emit({ type: "session", state: "starting", detail });
+        };
       const needs = !this.folder.readOnly && !hasJulixPlot(root);
       let packaged = needs && !process.env.JULIXPLOT && (await userHasJulixPlot());
       if (needs && !process.env.JULIXPLOT && !packaged) {
@@ -407,6 +420,7 @@ export class JuliaSession {
   private drop() {
     const p = this.session;
     this.session = undefined;
+    this.starts++;
     this.figures.forget();
     this.variables = [];
     this.runs = [];

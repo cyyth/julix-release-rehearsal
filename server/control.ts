@@ -185,15 +185,18 @@ export class Control {
     }
   }
 
+  /** Connects and subscribes now, so paperboatd's events are heard from here on; starts it as a call would. */
+  async connect(): Promise<void> {
+    if (this.sock && !this.opening) return;
+    this.opening ??= this.open().finally(() => {
+      this.opening = undefined;
+    });
+    await this.opening;
+  }
+
   // biome-ignore lint/suspicious/noExplicitAny: the default for a caller that reads a reply it doesn't name
   async call<T = any>(op: string, args: Record<string, unknown> = {}): Promise<T> {
-    if (!this.sock && op !== "subscribe") {
-      if (!this.opening)
-        this.opening = this.open().finally(() => {
-          this.opening = undefined;
-        });
-      await this.opening;
-    }
+    if (!this.sock && op !== "subscribe") await this.connect();
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
       const sock = this.sock;

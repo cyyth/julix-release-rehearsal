@@ -35,7 +35,7 @@ export const SESSION: SessionView = {
 export type SessionAction =
   | Extract<ServerEvent, { type: "run" | "clc" | "output" | "variables" | "session" }>
   /** The page opened: the session's state as the server says it (no event came yet). */
-  | { type: "opened"; state: SessionState; error?: string }
+  | { type: "opened"; state: SessionState; detail?: string; error?: string }
   /** The session's runs as the page opened (the console after a reload). */
   | { type: "runs"; runs: Run[] }
   /** A debug run stopped (or went on: null). */
@@ -86,7 +86,7 @@ export function sessionReducer(s: SessionView, a: SessionAction): SessionView {
         peekVersion: a.detail ? s.peekVersion : s.peekVersion + 1,
       };
     case "opened":
-      return { ...s, state: a.state, error: a.state === "stopped" ? a.error : undefined };
+      return { ...s, state: a.state, detail: a.detail ?? s.detail, error: a.state === "stopped" ? a.error : undefined };
     case "runs":
       return { ...s, runs: a.runs, results: a.runs.reduce(applyRun, {}) };
     case "paused":

@@ -85,6 +85,8 @@ export const api = {
       version: string;
       docs?: string;
       session: SessionState;
+      /** The step the start is on, while the session is starting. */
+      detail?: string;
       error?: string;
     }>("GET", "/api/workspace"),
   /** Work in a folder (a whole path) or a hub (its id); null: Close, back to Start. */

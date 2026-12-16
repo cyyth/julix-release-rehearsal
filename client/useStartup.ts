@@ -52,11 +52,15 @@ export function useFirstLoad(o: {
     api.workspace().then((v) => {
       setDocsVersion(v.docs);
       setInfo(v);
-      dispatch({ type: "opened", state: v.session, error: v.error });
+      dispatch({ type: "opened", state: v.session, detail: v.detail, error: v.error });
       // the server starts the folder's session as it opens (#43): this page may come while it starts, or after it failed
-      if (v.session === "starting")
-        starting.current ??= show({ ...toast("julix.msg.julia-starting"), state: "working" });
-      else if (v.error) notStarted(v.error, null);
+      // (a page that comes in the middle says the step it is on)
+      if (v.session === "starting") {
+        const said = v.detail
+          ? toast("julix.msg.julia-preparing", { step: v.detail })
+          : toast("julix.msg.julia-starting");
+        starting.current ??= show({ ...said, state: "working" });
+      } else if (v.error) notStarted(v.error, null);
       document.title = v.workspace ? `${v.workspace.name} · Julix` : "Julix";
       if (!v.workspace) return;
       // the tabs this browser kept belong to the workspace they were opened in
