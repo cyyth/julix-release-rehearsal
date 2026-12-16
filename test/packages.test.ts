@@ -31,8 +31,8 @@ test("JulixPlot is added when the folder's project doesn't list it", () => {
 test("JulixPlot comes from its repository, or a local checkout; the log says what's there", () => {
   assert.match(
     recipe(),
-    /PackageSpec\(url="https:\/\/github.com\/paperboatlab\/JulixPlot.jl", rev="13f23afbc3e237643dd965eb14e9b5875d7e39fc"\)/,
-  ); // v0.2.1, as the julixplot package pins
+    /PackageSpec\(url="https:\/\/github.com\/paperboatlab\/JulixPlot.jl", rev="a22fcae8e7b80c55b43f6ed95dc492278ac3243a"\)/,
+  ); // v0.2.2, as the julixplot package pins
   assert.match(recipe(true), /Pkg.develop\(path=joinpath\(ENV\["PAPERBOAT_PROJECT"\], ".julix", "JulixPlot.jl"\)\)/);
   assert.deepEqual(parse("noise\nPKG Plots 1.40.0\nPKG JulixPlot 0.2.0\nJULIX-DONE\n"), {
     packages: [

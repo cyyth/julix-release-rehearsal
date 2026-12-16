@@ -25,11 +25,11 @@ export class PackageError extends Error {
   }
 }
 
-// The release the julixplot package pins (JulixPlot.jl v0.2.1, paperboat#260); a project gets it from here only on a
+// The release the julixplot package pins (JulixPlot.jl v0.2.2, paperboat#260); a project gets it from here only on a
 // paperboat or indexes without that package
 const JULIXPLOT = {
   url: "https://github.com/paperboatlab/JulixPlot.jl",
-  rev: "13f23afbc3e237643dd965eb14e9b5875d7e39fc",
+  rev: "a22fcae8e7b80c55b43f6ed95dc492278ac3243a",
 };
 
 /** Whether the user has JulixPlot from the julixplot package: its julia-package add-on is recorded, owned by the
