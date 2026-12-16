@@ -193,3 +193,33 @@ async function waitFor(ok: () => boolean, ms = 5000) {
   for (const end = Date.now() + ms; !ok(); await new Promise((r) => setTimeout(r, 50)))
     if (Date.now() > end) throw new Error("timed out");
 }
+
+test("Ctrl Shift F with the focus on the Console's Hide key: it goes to the script, and comes back (#323)", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("julix-focuskey-");
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  fs.writeFileSync(path.join(ws, "a.jl"), "x = 1\n");
+  const app = await startApp(ws, { tmp, bin: settingsCli(tmp) });
+  try {
+    const page = await app.page({ viewport: { width: 1400, height: 860 } });
+    await page.getByRole("treeitem", { name: /a\.jl/ }).dblclick();
+    await page.locator(".cm-content").waitFor();
+    await page.getByRole("button", { name: "Hide Console" }).focus();
+    const focused = () =>
+      page.evaluate(() => {
+        const e = document.activeElement;
+        return e?.closest(".cm-content") ? "the script" : (e?.getAttribute("aria-label") ?? e?.tagName);
+      });
+    await page.keyboard.press("ControlOrMeta+Shift+KeyF");
+    await page.waitForTimeout(900); // the panels' slide
+    assert.equal(await focused(), "the script");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyF");
+    await page.waitForTimeout(900);
+    assert.equal(await focused(), "Hide Console");
+  } finally {
+    await app.close();
+  }
+});
