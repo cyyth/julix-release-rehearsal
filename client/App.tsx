@@ -5,11 +5,13 @@
 import {
   useBarFit,
   DocsScope,
+  AskDialog,
   HelpScope,
   Panel,
   SLIM_WIDTH,
   Split,
   Toasts,
+  usePanelWidth,
   ExampleBanner,
   examplePackage,
   type OfferedAddon,
@@ -65,7 +67,6 @@ import { OpenDialogs, TYPES } from "./OpenDialogs.tsx";
 import { files } from "./entries.ts";
 import { FILES_W, ROW_FIXED, SCRIPT_MIN, WORKSPACE_W, isHidden } from "./panelLayout.ts";
 import { FigurePanel } from "./FigurePanel.tsx";
-import { DeleteFigures } from "./figure/DeleteFigures.tsx";
 import { useFigureRemoval } from "./figure/useFigureRemoval.ts";
 import type { FigureRef } from "./state/figures.ts";
 import { HELP, docsAt, toast } from "./help.ts";
@@ -165,10 +166,14 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     () => readStored("julix.breakpoints", (v): v is Record<string, Breakpoint[]> => !!v && typeof v === "object") ?? {},
   );
   useEffect(() => writeStored("julix.breakpoints", breakpointsByFile), [breakpointsByFile]);
+  // Files and Workspace are sized by dragging their inner edge (the kit's Panel `onWidth`): the widths are kept in the
+  // browser, held to the window, and the panel fit counts them
+  const [filesW, setFilesW] = usePanelWidth("julix.files", FILES_W, { mainMin: SCRIPT_MIN });
+  const [workspaceW, setWorkspaceW] = usePanelWidth("julix.workspace", WORKSPACE_W, { mainMin: SCRIPT_MIN });
   // the figure pane's default: 45% of what Files and Workspace leave the editor and it (less the four 14 px
   // --gutter around and between), never so much the editor drops under its 320; the gutter to the editor sizes it
   const figWidth = () => {
-    const both = innerWidth - 4 * 14 - (hidden.l ? SLIM_WIDTH : FILES_W) - (hidden.r ? SLIM_WIDTH : WORKSPACE_W) - 14;
+    const both = innerWidth - 4 * 14 - (hidden.l ? SLIM_WIDTH : filesW) - (hidden.r ? SLIM_WIDTH : workspaceW) - 14;
     return Math.round(Math.max(320, Math.min(900, both * 0.45, both - 320)));
   };
   const [figW, setFigW] = useState(
@@ -184,7 +189,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const fit = usePanelFit({
     hidden,
     onHidden: (h) => setHidden(h as Record<PanelId, boolean>),
-    panels: figureOpen ? { r: WORKSPACE_W, l: FILES_W, f: figW } : { r: WORKSPACE_W, l: FILES_W },
+    panels: figureOpen ? { r: workspaceW, l: filesW, f: figW } : { r: workspaceW, l: filesW },
     main: SCRIPT_MIN,
     fixed: ROW_FIXED,
   });
@@ -1017,6 +1022,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
             <main className="ws">
               <FilesPanel
                 {...fit.panel("l")}
+                width={filesW}
+                onWidth={setFilesW}
                 files={tree.files}
                 readOnly={readOnly}
                 onNewScript={() => newScript("")}
@@ -1127,7 +1134,10 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                 side="right"
                 {...fit.panel("r")}
                 icon="a-variables"
-                width={WORKSPACE_W}
+                width={workspaceW}
+                onWidth={setWorkspaceW}
+                mainMin={SCRIPT_MIN}
+                defaultWidth={WORKSPACE_W}
               >
                 <WorkspacePanel
                   tab={workspaceTab}
@@ -1163,7 +1173,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
             </main>
           </BoardSwitch>
         )}
-        {removal.asking && <DeleteFigures ask={removal.asking} onClose={removal.closeAsk} />}
+        {removal.asking && <AskDialog ask={removal.asking} onClose={removal.closeAsk} />}
 
         <WindowDialogs
           dialog={dialog}

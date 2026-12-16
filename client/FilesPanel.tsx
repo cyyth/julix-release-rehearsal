@@ -15,7 +15,7 @@ import { tilde } from "@paperboatlab/ui/workspace";
 import type { Entry, Workspace } from "./api.ts";
 import { files as filesOf, rows } from "./entries.ts";
 import { HELP } from "./help.ts";
-import { FILES_W } from "./panelLayout.ts";
+import { FILES_W, SCRIPT_MIN } from "./panelLayout.ts";
 import { usePage } from "./state/page.tsx";
 
 /** A folder's icon, in the file tree's folder colour. */
@@ -41,8 +41,13 @@ export function FilesPanel({
   home,
   reveal,
   treeView,
+  width,
+  onWidth,
   ...panel
 }: ReturnType<ReturnType<typeof usePanelFit>["panel"]> & {
+  /** Its width, and the drag of its inner edge that changes it (the kit's Panel). */
+  width: number;
+  onWidth: (width: number) => void;
   /** The server's tree. */
   files: Entry[];
   readOnly: boolean;
@@ -72,7 +77,10 @@ export function FilesPanel({
       side="left"
       {...panel}
       icon="folder"
-      width={FILES_W}
+      width={width}
+      onWidth={onWidth}
+      mainMin={SCRIPT_MIN}
+      defaultWidth={FILES_W}
       className="filesp"
       fill
       collapseAll={() => ref.current?.collapseAll()}

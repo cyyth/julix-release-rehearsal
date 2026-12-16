@@ -5,14 +5,13 @@
 // at once. Either way a note offers Undo: the figure's files come back, and the cards it was taken off are put back
 // where they stood. Clear figure never asks and never touches a Board: the figure is gone from the pane and the tab, and
 // its cards stay (a live one says its figure is cleared, until the script runs again).
-import type { ToastNews } from "@paperboatlab/ui";
+import type { Ask, ToastNews } from "@paperboatlab/ui";
 import { useRef, useState } from "react";
 import { api } from "../api.ts";
-import { toast } from "../help.ts";
+import { HELP, toast } from "../help.ts";
 import type { BoardCard } from "../../shared/boards.ts";
 import type { Figure } from "../../shared/types.ts";
 import type { Boards } from "../board/useBoards.ts";
-import type { Deleting } from "./DeleteFigures.tsx";
 import { figuresName, holders, listOf, question, withCardsBack, withoutCards } from "./removal.ts";
 
 type Taken = {
@@ -37,7 +36,7 @@ export function useFigureRemoval({
   /** Figures taken away: the Figure pane closes when it showed one of them. */
   gone: (taken: readonly Figure[]) => void;
 }) {
-  const [asking, setAsking] = useState<Deleting | null>(null);
+  const [asking, setAsking] = useState<Ask | null>(null);
   const live = useRef({ figures, boards });
   live.current = { figures, boards };
 
@@ -116,7 +115,15 @@ export function useFigureRemoval({
           : toast("julix.msg.figure-deleted", { figure: name }),
       );
     if (!on.length) return void go();
-    setAsking({ title: `Delete ${name}?`, note: question(taken, on), run: () => void go() });
+    // the kit's confirm: a danger key, and the focus starts on Cancel, so Enter and Space keep the figure
+    setAsking({
+      help: HELP.figure,
+      title: `Delete ${name}?`,
+      note: question(taken, on),
+      ok: "Delete",
+      danger: true,
+      run: () => void go(),
+    });
   };
 
   /** The Figure pane's figure cleared: no question, no Board touched. */
