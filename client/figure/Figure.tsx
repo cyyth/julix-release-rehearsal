@@ -3,7 +3,7 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Figure as FigureRef } from "../api.ts";
 import { FigureView } from "./FigureView.tsx";
-import { stagePng } from "./save.ts";
+import { stagePng, whenDrawn } from "./save.ts";
 import { unpackScene, type FigureScene } from "./scene.ts";
 
 import { FIGURE } from "../../shared/types.ts";
@@ -21,7 +21,7 @@ export function readFigure(json: { scene?: Record<string, unknown>; buffers?: st
 /** The figure as drawn, small: its canvases composed where they sit, on the figure's own paper. */
 function preview(stage: HTMLElement): string | null {
   const w = stage.getBoundingClientRect().width;
-  return w ? stagePng(stage, Math.min(1, 216 / w)) : null;
+  return w ? stagePng(stage, Math.min(1, 216 / w), true) : null;
 }
 
 /** A figure that throws while drawn (a 3D axis with no WebGL context) fails here, alone: the page stays. */
@@ -64,11 +64,21 @@ export function Figure({ f, label, resetSeq }: { f: FigureRef; label: string; re
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the figure's identity (its run and number), not on the object that carries it
   useEffect(() => {
     if (!scene || f.thumb) return;
-    const t = setTimeout(() => {
-      const png = stage.current && preview(stage.current);
-      if (png) api.saveThumb(f.run, f.n, png).catch(() => {});
+    // 1.2 s after the scene arrives, and every second after while nothing is drawn yet (a 3D figure's first WebGL frame
+    // can come late on a busy machine): a blank picture kept would stay (julix#154)
+    let live = true;
+    const t = setTimeout(async () => {
+      const png = await whenDrawn(
+        () => (stage.current && preview(stage.current)) || null,
+        { tries: 15, every: 1000 },
+        () => live,
+      );
+      if (png && live) api.saveThumb(f.run, f.n, png).catch(() => {});
     }, 1200);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [scene, key, f.thumb]);
   // the hooks above run on every render: an image figure and a JulixPlot one share this pane
   if (f.mime !== FIGURE)
