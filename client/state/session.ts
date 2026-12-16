@@ -14,6 +14,8 @@ export type SessionView = {
   /** Why the last start failed, while the session stays stopped: the console says Julia didn't start, not that it
    *  starts with the first run (the Mac QA, 2026-12-15). */
   error?: string;
+  /** What Julia's package manager printed, when it is why: the console shows all of it. */
+  log?: string;
   variables: Variable[];
   /** Where a debug run waits, while it does. */
   paused: Paused | null;
@@ -35,7 +37,7 @@ export const SESSION: SessionView = {
 export type SessionAction =
   | Extract<ServerEvent, { type: "run" | "clc" | "output" | "variables" | "session" }>
   /** The page opened: the session's state as the server says it (no event came yet). */
-  | { type: "opened"; state: SessionState; detail?: string; error?: string }
+  | { type: "opened"; state: SessionState; detail?: string; error?: string; log?: string }
   /** The session's runs as the page opened (the console after a reload). */
   | { type: "runs"; runs: Run[] }
   /** A debug run stopped (or went on: null). */
@@ -83,10 +85,17 @@ export function sessionReducer(s: SessionView, a: SessionAction): SessionView {
         state: a.state,
         detail: a.detail,
         error: a.state === "stopped" ? a.error : undefined,
+        log: a.state === "stopped" ? a.log : undefined,
         peekVersion: a.detail ? s.peekVersion : s.peekVersion + 1,
       };
     case "opened":
-      return { ...s, state: a.state, detail: a.detail ?? s.detail, error: a.state === "stopped" ? a.error : undefined };
+      return {
+        ...s,
+        state: a.state,
+        detail: a.detail ?? s.detail,
+        error: a.state === "stopped" ? a.error : undefined,
+        log: a.state === "stopped" ? a.log : undefined,
+      };
     case "runs":
       return { ...s, runs: a.runs, results: a.runs.reduce(applyRun, {}) };
     case "paused":

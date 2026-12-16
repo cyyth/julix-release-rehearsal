@@ -52,7 +52,7 @@ export function useFirstLoad(o: {
     api.workspace().then((v) => {
       setDocsVersion(v.docs);
       setInfo(v);
-      dispatch({ type: "opened", state: v.session, detail: v.detail, error: v.error });
+      dispatch({ type: "opened", state: v.session, detail: v.detail, error: v.error, log: v.log });
       // the server starts the folder's session as it opens (#43): this page may come while it starts, or after it failed
       // (a page that comes in the middle says the step it is on)
       if (v.session === "starting") {

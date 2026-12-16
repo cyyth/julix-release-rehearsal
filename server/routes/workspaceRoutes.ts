@@ -26,6 +26,7 @@ export const workspaceRoutes: Routes<Ctx> = {
       session: s?.state ?? "stopped",
       ...(s?.step ? { detail: s.step, once: s.once } : {}),
       ...(s?.error ? { error: s.error } : {}),
+      ...(s?.log ? { log: s.log } : {}),
     };
   },
   // { kind: "folder", path } | { kind: "hub", id } | { kind: null }: Close

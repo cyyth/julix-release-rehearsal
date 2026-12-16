@@ -161,7 +161,7 @@ export const MESSAGES = msg([
     level: "error",
     from: "server",
     title: "Julia's package manager stopped:\n{output}",
-    params: { output: "the end of what Pkg printed" },
+    params: { output: "why Pkg stopped, without Julia's stack trace; the console has all it printed" },
     meaning: "Getting the folder's packages ready (Project.toml, Manifest.toml) failed, so Julia can't start.",
     fix: "Read Pkg's output: a package that doesn't resolve, or no network. Fix Project.toml, or add the package in Paperboat Launcher › Runtimes › julia › Packages, then Retry.",
   },

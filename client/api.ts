@@ -90,6 +90,8 @@ export const api = {
       /** That step is JulixPlot's install, done once. */
       once?: true;
       error?: string;
+      /** What Julia's package manager printed, when it stopped the last start. */
+      log?: string;
     }>("GET", "/api/workspace"),
   /** Work in a folder (a whole path) or a hub (its id); null: Close, back to Start. */
   workIn: (to: { kind: "folder"; path: string } | { kind: "hub"; id: string } | { kind: null }) =>

@@ -167,7 +167,7 @@ export type ServerEvent =
   | { type: "debug"; run: string; paused: Paused | null; ended?: true }
   /** The session's state; `detail`: the step it is on while starting (`once`: the step is JulixPlot's install, done
    *  once); `error`: why it didn't start. */
-  | { type: "session"; state: SessionState; detail?: string; once?: true; error?: string }
+  | { type: "session"; state: SessionState; detail?: string; once?: true; error?: string; log?: string }
   /** paperboatd's own event, as it came (the page doesn't use it). */
   | { type: "runtime"; event: Record<string, unknown> }
   /** Packages came or went: the toast that says so, and whether a restart is needed to use them. */

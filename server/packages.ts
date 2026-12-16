@@ -16,9 +16,12 @@ export type Package = { name: string; version: string };
 /** The folder's packages couldn't be made ready, as a catalogue message (shared/messages.ts). */
 export class PackageError extends Error {
   readonly id: MessageId;
-  constructor(said: Said) {
+  /** Everything the package manager printed, for the console; the message has its reason only. */
+  readonly log?: string;
+  constructor(said: Said, log?: string) {
     super(said.title);
     this.id = said.id;
+    this.log = log;
   }
 }
 
@@ -287,23 +290,31 @@ async function exec(
     }
     const { text } = await control.call<{ text: string }>("logs", { lease: lease.id, tail: 4000 });
     const out = parse(text);
-    if (!out.done) throw new PackageError(say("julix.msg.package-manager-stopped", { output: tail(text) }));
+    if (!out.done)
+      throw new PackageError(say("julix.msg.package-manager-stopped", { output: tail(text) }), plain(text).join("\n"));
     return out.packages;
   } finally {
     control.call("release", { lease: lease.id }).catch(() => {});
   }
 }
 
-/** What Pkg said last, for a message: from its last `ERROR:` line on (its stack after it left out past `lines`), else
- *  its last lines; whole lines, at most `chars`. */
-export function tail(log: string, lines = 8, chars = 1500): string {
-  const all = log
-    .replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, "g"), "") // the colour codes
+/** The log's lines as text: no colour codes, no empty lines. */
+function plain(log: string): string[] {
+  return log
+    .replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, "g"), "")
     .replace(/\r/g, "")
     .split("\n")
     .filter((l) => l.trim());
+}
+
+/** Why Pkg stopped, for a message: from its last `ERROR:` line on, without Julia's stack trace after it, else its last
+ *  lines; whole lines, at most `lines` and `chars`. */
+export function tail(log: string, lines = 8, chars = 1500): string {
+  const all = plain(log);
   const at = all.findLastIndex((l) => /^\s*ERROR:/.test(l));
   let out = at >= 0 ? all.slice(at, at + lines) : all.slice(-lines);
+  const stack = out.findIndex((l) => /^\s*Stacktrace:/.test(l));
+  if (stack > 0) out = out.slice(0, stack);
   while (out.length > 1 && out.join("\n").length > chars) out = at >= 0 ? out.slice(0, -1) : out.slice(1);
   const text = out.join("\n");
   return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;

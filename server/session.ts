@@ -20,6 +20,7 @@ import {
   instantiate,
   missing,
   userHasJulixPlot,
+  PackageError,
 } from "./packages.ts";
 import { newsNote, packageNews, usedKinds } from "./changes.ts";
 import { say } from "../shared/messages.ts";
@@ -255,6 +256,8 @@ export class JuliaSession {
   state: SessionState = "stopped";
   /** Why the last session didn't start (the page offers Retry); cleared when one starts. */
   error?: string;
+  /** Everything Julia's package manager printed, when it is what stopped the last start: the console shows it. */
+  log?: string;
 
   private folder: Folder;
   private control: Control;
@@ -306,12 +309,17 @@ export class JuliaSession {
   private set(state: JuliaSession["state"]) {
     this.state = state;
     this.step = this.once = undefined;
-    this.emit({ type: "session", state, ...(this.error ? { error: this.error } : {}) });
+    this.emit({
+      type: "session",
+      state,
+      ...(this.error ? { error: this.error } : {}),
+      ...(this.log ? { log: this.log } : {}),
+    });
   }
 
   private open(): Promise<Session> {
     this.session ??= (async () => {
-      this.error = undefined;
+      this.error = this.log = undefined;
       const mine = ++this.starts;
       this.set("starting");
       // subscribed before anything that can start a Mac's Podman machine (`paperboat package install`): paperboatd says
@@ -410,6 +418,7 @@ export class JuliaSession {
     this.session.catch((e) => {
       this.session = undefined;
       this.error = String((e as Error)?.message ?? e);
+      this.log = e instanceof PackageError ? e.log : undefined;
       this.set("stopped");
     });
     return this.session;
@@ -430,7 +439,7 @@ export class JuliaSession {
     this.variables = [];
     this.runs = [];
     this.paused = undefined;
-    this.error = undefined;
+    this.error = this.log = undefined;
     p?.then(
       (s) => {
         s.rt.close();

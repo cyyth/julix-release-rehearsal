@@ -253,7 +253,7 @@ test("a Pkg failure in a message: from its last ERROR line, whole lines, its sta
   const log = `\x1b[32m  Activating\x1b[39m project\nERROR: LoadError: TOML Parser error:\n/work/project/Manifest.toml:96:1 invalid key\n<<<<<<< HEAD\nStacktrace:\n${stack}\n`;
   const t = tail(log);
   assert.match(t, /^ERROR: LoadError: TOML Parser error:\n\/work\/project\/Manifest.toml:96:1 invalid key/);
-  assert.equal(t.split("\n").length, 8);
+  assert.equal(t.split("\n").length, 3, "the reason, not the stack (#312)");
   assert.ok(!t.includes("\x1b"));
   assert.equal(tail("a\nb\nc"), "a\nb\nc"); // no ERROR: its last lines
   const long = tail(`ERROR: ${"x".repeat(3000)}`);

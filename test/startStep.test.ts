@@ -24,7 +24,7 @@ async function daemon(tmp: string) {
     subscribed = path.join(tmp, "subscribed");
   fs.mkdirSync(ipc);
   let conn: net.Socket | undefined;
-  let exec: "running" | "exited" = "running";
+  let exec: "running" | "exited" | "failed" = "running";
   let log = "";
   let warm: () => void = () => {};
   const frame = (c: net.Socket, m: object) => {
@@ -67,7 +67,7 @@ async function daemon(tmp: string) {
             acquire: lease,
             "runtimes.list": { runtimes: [{ name: "julia", version: "1.11.9", modes: ["session", "exec"] }] },
             volumes: [],
-            ps: [{ id: "packages", state: exec }],
+            ps: [{ id: "packages", state: exec === "failed" ? "exited" : exec }],
             logs: { text: exec === "exited" ? `${log}\nJULIX-DONE\n` : log },
           }[m.op as string] ?? {};
         c.write(`${JSON.stringify({ id: m.id, ok: true, result })}\n`);
@@ -85,6 +85,11 @@ async function daemon(tmp: string) {
     },
     added: () => {
       exec = "exited";
+    },
+    /** The exec lease ends without having added the packages, having printed `text`. */
+    stopped: (text: string) => {
+      log = text;
+      exec = "failed";
     },
     warmed: () => warm(),
     close: () => {
@@ -265,6 +270,29 @@ test("a page that opens in the middle of the first start says the step it is on"
     await toast("Julia is ready").waitFor();
   } finally {
     await app.close();
+    d.close();
+  }
+});
+
+test("a package install that fails: the toast has the reason, the console all of Pkg's output, also after a reload", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { d, ws, options } = await setup({ indexed: false })();
+  d.stopped("ERROR: could not download the package\nStacktrace:\n [1] pkgerror(msg::String)\n   @ Pkg.Types");
+  const a = await startApp(ws, options);
+  try {
+    const page = await a.page({ viewport: { width: 1400, height: 860 } });
+    for (const when of ["live", "after a reload"]) {
+      if (when !== "live") await page.reload();
+      await page.getByRole("button", { name: "Retry" }).waitFor({ timeout: 30_000 });
+      await page.locator(".cons pre.er", { hasText: "Stacktrace:" }).waitFor({ timeout: 5000 });
+      assert.match(await page.locator(".cons pre.er").innerText(), /\[1\] pkgerror/, when);
+      const toast = await page.locator(".toast", { hasText: "could not download the package" }).innerText();
+      assert.doesNotMatch(toast, /Stacktrace|pkgerror/, when);
+    }
+  } finally {
+    await a.close();
     d.close();
   }
 });

@@ -94,6 +94,7 @@ export function Console({
   running,
   state,
   failed,
+  log,
   hidden,
   onHidden,
   onFigure,
@@ -104,6 +105,8 @@ export function Console({
   state: "stopped" | "starting" | "running";
   /** The last start failed (its toast says why and offers Retry). */
   failed?: boolean;
+  /** What Julia's package manager printed, when it stopped that start: all of it. */
+  log?: string;
   hidden: boolean;
   onHidden: (h: boolean) => void;
   onFigure: (run: string, n: number) => void;
@@ -118,10 +121,10 @@ export function Console({
   const at = useRef(-1);
   const end = useRef<HTMLDivElement>(null),
     field = useRef<HTMLInputElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls to the end when the runs change: runs is the trigger
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls to the end when the runs change: they and the log are the trigger
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [runs]);
+  }, [runs, log]);
 
   const submit = () => {
     const code = input.trim();
@@ -194,6 +197,7 @@ export function Console({
           {runs.map((r) => (
             <RunLines key={r.id} r={r} waiting={state === "starting"} onFigure={figure} />
           ))}
+          {log && <pre className="er">{log}</pre>}
           <div ref={end} />
         </div>
         {hint && <div className="hint">{hint}</div>}
