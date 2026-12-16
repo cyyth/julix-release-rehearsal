@@ -32,7 +32,7 @@ export function ScriptPanel({
   onClose,
   tabMenu,
   onKeep,
-  dirty,
+  unsavedAt,
   isJl,
   onRunCell,
   bpItems,
@@ -58,7 +58,7 @@ export function ScriptPanel({
   tabMenu: (path: string) => MenuEntry[];
   onKeep: (path: string) => void;
   /** The shown script has unsaved typing. */
-  dirty: boolean;
+  unsavedAt: (p: string) => boolean;
   /** The shown file is a Julia script. */
   isJl: boolean;
   onRunCell: () => void;
@@ -99,7 +99,7 @@ export function ScriptPanel({
         tabs={strip.map((p) => ({
           id: p,
           icon: busy?.path === p ? <Spinner size={12} label="Running" /> : undefined,
-          dirty: p === current && dirty,
+          dirty: unsavedAt(p),
           pinned: pinned.has(p),
           preview: p === preview,
         }))}

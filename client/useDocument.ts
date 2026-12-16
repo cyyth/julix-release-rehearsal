@@ -1,19 +1,26 @@
 // The script shown, as a document: read from disk (and again as it changes there), saved over the text it was read
 // with (a change from elsewhere asks first: useDraft.ts's useTheirs), saved after a pause in typing and before another
-// script shows; closing it with unsaved typing asks first, as leaving the page does.
+// script shows; closing it with unsaved typing asks first, as leaving the page does. What a save didn't write is kept
+// for its script till one does, whatever shows meanwhile (julix#320).
 import type { useToasts } from "@paperboatlab/ui";
 import { DocStates, reloadText } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { EditorView } from "@codemirror/view";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api, type Workspace } from "./api.ts";
 import { toast } from "./help.ts";
 import { usePage } from "./state/page.tsx";
+import { moveIn } from "./state/tabs.ts";
 import type { Doc, useDraft, useTheirs } from "./useDraft.ts";
 
 type Toasts = ReturnType<typeof useToasts>;
 type Draft = ReturnType<typeof useDraft>;
 type Theirs = ReturnType<typeof useTheirs>;
+
+/** What closes and what then, asked first about `path`'s unsaved typing. */
+export type Closing = { path: string; what?: string; run: () => void };
+
+const under = (x: string, p: string) => x === p || x.startsWith(`${p}/`);
 
 /** The editor on the page (CodeMirror's view), for the Edit menu. */
 export const editorView = () => {
@@ -24,12 +31,12 @@ export const editorView = () => {
 /** What the document needs of the window: the script's typing (useDraft), a change on disk waiting (useTheirs),
  *  the Unsaved question, the toasts. */
 export type DocumentOf = Pick<Draft, "draft" | "draftRef" | "putDraft" | "typedAt" | "draftOf"> &
-  Pick<Theirs, "theirs" | "theirsRef" | "setTheirs" | "asking" | "askedAt"> & {
+  Pick<Theirs, "theirs" | "setTheirs" | "asking" | "askedAt"> & {
     ws: Workspace | null;
     readOnly: boolean;
     currentRef: RefObject<string | null>;
-    closing: { what?: string; then: () => void } | null;
-    setClosing: (c: { what?: string; then: () => void } | null) => void;
+    closing: Closing | null;
+    setClosing: (c: Closing | null) => void;
     show: Toasts["show"];
     fail: Toasts["fail"];
   };
@@ -45,7 +52,6 @@ export function useDocument(o: DocumentOf) {
     typedAt,
     draftOf,
     theirs,
-    theirsRef,
     setTheirs,
     asking,
     askedAt,
@@ -67,6 +73,25 @@ export function useDocument(o: DocumentOf) {
   const unsaved = useRef(new Map<string, number>()); // a file that failed to save: its toast, till a save goes through
   // the window's kept editor states (paperboat-ui#205): a script's undo, cursor and scroll while another shows
   const [docStates] = useState(() => new DocStates());
+  // typing of the scripts not shown that isn't on disk, with the text it was typed over: a save on its way, or failed
+  const left = useRef(new Map<string, { text: string; base: Doc }>());
+  const [leftNow, redraw] = useReducer((n: number) => n + 1, 0);
+  const keepLeft = useCallback((p: string, k: { text: string; base: Doc } | null) => {
+    if (k) left.current.set(p, k);
+    else if (!left.current.delete(p)) return;
+    redraw();
+  }, []);
+  // their tabs never go to make room for another
+  // biome-ignore lint/correctness/useExhaustiveDependencies: leftNow says `left` changed
+  useEffect(() => dispatch({ type: "tabs/held", paths: [...left.current.keys()] }), [leftNow, dispatch]);
+  /** Whether the script has typing that isn't on disk, shown or not: its tab's dot. */
+  const unsavedAt = (p: string) => left.current.has(p) || (p === currentRef.current && draftRef.current !== null);
+  const unsavedPaths = () => {
+    const c = currentRef.current;
+    return c && draftRef.current !== null ? [c, ...left.current.keys()] : [...left.current.keys()];
+  };
+  const textOf = (p: string) =>
+    (p === currentRef.current ? draftRef.current : null) ?? left.current.get(p)?.text ?? docRef.current?.text ?? "";
   /** The text on disk shown: a new file mounts with it; the one that shows takes it in place (the kit's
    *  `reloadText`), as one step Ctrl Z takes back, and it isn't unsaved typing. */
   const fromDisk = useCallback(
@@ -79,30 +104,6 @@ export function useDocument(o: DocumentOf) {
     },
     [putDraft],
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
-  const load = useCallback(
-    (p: string | null) => {
-      setTheirs(null);
-      if (!p) {
-        setDoc(null);
-        return;
-      }
-      api.file(p).then(
-        (d) => {
-          if (currentRef.current === p) fromDisk(d);
-        },
-        (e) => {
-          setDoc(null);
-          fail(e);
-        },
-      );
-      if (!p.startsWith("@")) api.opened(p).catch(() => {}); // first in recent.json
-    },
-    [fail, fromDisk],
-  );
-  useEffect(() => {
-    if (ws) load(current);
-  }, [ws, current, load]);
   /** The open script changed on disk: read again, and drawn again only when it differs from what the editor shows
    *  (our own save comes back as a change: the editor stays as it is, its undo and cursor too). With unsaved changes
    *  here, a change from elsewhere (another editor, git, a script) asks first: autosave would write over it. */
@@ -126,6 +127,36 @@ export function useDocument(o: DocumentOf) {
     },
     [putDraft, setTheirs, fromDisk],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
+  const load = useCallback(
+    (p: string | null) => {
+      setTheirs(null);
+      if (!p) {
+        setDoc(null);
+        return;
+      }
+      if (!p.startsWith("@")) api.opened(p).catch(() => {}); // first in recent.json
+      const k = left.current.get(p);
+      if (k) {
+        keepLeft(p, null);
+        setDoc(k.base);
+        draftOf.current = p;
+        putDraft(k.text);
+      }
+      // unsaved typing stays; the disk is only compared with it (a change from elsewhere asks)
+      if (draftRef.current !== null && draftOf.current === p) return reread(p);
+      api.file(p).then(
+        (d) => {
+          if (currentRef.current === p) fromDisk(d);
+        },
+        (e) => {
+          setDoc(null);
+          fail(e);
+        },
+      );
+    },
+    [fail, fromDisk, reread, keepLeft, putDraft],
+  );
   /** `over`: Keep mine, written whatever is on disk; else only over the text it was typed over (the server checks). */
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const save = useCallback(
@@ -134,14 +165,14 @@ export function useDocument(o: DocumentOf) {
         show(toast("julix.msg.example-no-save", { name: baseName(p) }));
         return false;
       }
-      if (!over && asking()) return false; // the page asks which stays first
+      if (!over && p === currentRef.current && asking()) return false; // the page asks which stays first
       const id = unsaved.current.get(p);
       try {
         sending.current.push(text);
         const d0 = docRef.current,
           put = (base?: string) => api.save(p, text, base);
         const { hash } =
-          (await put(over || d0?.path !== p ? undefined : d0.hash)
+          (await put(over ? undefined : d0?.path === p ? d0.hash : left.current.get(p)?.base.hash)
             .catch(async (e) => {
               if ((e as { status?: number }).status !== 409) throw e;
               // the file holds something else than it was read with: one of our own saves got there first, or a change from elsewhere
@@ -155,7 +186,9 @@ export function useDocument(o: DocumentOf) {
             .finally(() => sending.current.splice(sending.current.indexOf(text), 1))) ?? {};
         if (hash === undefined) return false;
         saved.current = text;
-        if (draftRef.current === text) putDraft(null);
+        const k = left.current.get(p);
+        if (k) keepLeft(p, k.text === text ? null : { text: k.text, base: { path: p, text, hash } });
+        if (p === currentRef.current && draftRef.current === text) putDraft(null);
         setDoc((d) => (d && d.path === p ? { ...d, text, hash } : d));
         if (id !== undefined) {
           unsaved.current.delete(p);
@@ -182,28 +215,80 @@ export function useDocument(o: DocumentOf) {
         return false;
       }
     },
-    [show, readOnly, putDraft, setTheirs, asking],
+    [show, readOnly, putDraft, setTheirs, asking, keepLeft],
   );
-  // only the shown tab can be unsaved (the rest were saved as they were left): before it closes, alone or with
-  // its folder or hub, Unsaved asks: Save, Don't save, Cancel
-  const dirty = !!current && draft !== null;
-  // and leaving the page (a reload, a morph, the window closing) asks while it is
+  // save what is typed after a pause (700 ms after the last key); the file is the record
+  const autosave = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // another script shown before the one left was saved: its typing is kept apart before the next one loads, and saved
+  // now (julix#135, #320)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the script shown changes, not when save does
+  useEffect(() => {
+    const was = draftOf.current,
+      t = draftRef.current,
+      base = docRef.current;
+    if (was && was !== current && t !== null && base?.path === was) {
+      draftOf.current = null;
+      clearTimeout(autosave.current);
+      keepLeft(was, { text: t, base });
+      putDraft(null);
+      void save(was, t);
+    }
+    if (ws) load(current);
+  }, [ws, current, load]);
+  // before a script with unsaved typing closes, alone or with its folder or hub, Unsaved asks: Save, Don't save,
+  // Cancel; one script at a time
+  const dirty = unsavedPaths().length > 0;
+  // and leaving the page (a reload, a morph, the window closing) asks while one is
   useEffect(() => {
     if (!dirty) return;
     const ask = (e: BeforeUnloadEvent) => e.preventDefault();
     addEventListener("beforeunload", ask);
     return () => removeEventListener("beforeunload", ask);
   }, [dirty]);
-  const guard = (what: string | undefined, then: () => void) => (dirty ? setClosing({ what, then }) : then());
+  const guard = (what: string | undefined, then: () => void) => {
+    const path = unsavedPaths()[0];
+    if (path) setClosing({ path, what, run: () => guard(what, then) });
+    else then();
+  };
   const closeTabs = (paths: string[]) => {
-    const go = () => dispatch({ type: "tabs/close", paths });
-    if (current && paths.includes(current)) guard(undefined, go);
-    else go();
+    const path = unsavedPaths().find((p) => paths.includes(p));
+    if (path) setClosing({ path, run: () => closeTabs(paths) });
+    else dispatch({ type: "tabs/close", paths });
   };
   const close = (p: string) => closeTabs([p]);
+  /** Don't save: the typing is let go. */
+  const discard = (p: string) => {
+    keepLeft(p, null);
+    if (p === currentRef.current) putDraft(null);
+  };
+  /** Unsaved's Save: true once it is on disk; else the script shows, with why (or what changed there). */
+  const saveOf = async (p: string) => {
+    const ok = await save(p, textOf(p));
+    if (!ok && p !== currentRef.current) dispatch({ type: "tabs/open", path: p, keep: true });
+    return ok;
+  };
+  /** Every unsaved script that is `p` or in it (all of them, without) saved, before a step moves or trashes it or
+   *  the window goes to another app; false if one couldn't be. */
+  const settle = async (p?: string) => {
+    let all = true;
+    for (const x of unsavedPaths()) if (!p || under(x, p)) all = (await saveOf(x)) && all;
+    return all;
+  };
+  /** A file or folder moved: unsaved typing goes with it. */
+  const moved = (from: string, to: string) => {
+    const at = (p: string) => moveIn(p, from, to);
+    for (const [p, k] of [...left.current])
+      if (under(p, from)) {
+        keepLeft(p, null);
+        keepLeft(at(p), { text: k.text, base: { ...k.base, path: at(p) } });
+      }
+    const was = draftOf.current;
+    if (was && draftRef.current !== null && under(was, from)) {
+      draftOf.current = at(was);
+      setDoc((d) => (d && d.path === was ? { ...d, path: at(was) } : d));
+    }
+  };
 
-  // save what is typed after a pause (700 ms after the last key); the file is the record
-  const autosave = useRef<ReturnType<typeof setTimeout>>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it, and the listed value is a trigger
   useEffect(() => {
     if (draft === null || !current || closing || theirs) return; // not while Unsaved, or a change on disk, asks
@@ -218,18 +303,6 @@ export function useDocument(o: DocumentOf) {
     autosave.current = setTimeout(tick, 700);
     return () => clearTimeout(autosave.current);
   }, [draft, current, doc, save, closing, theirs]);
-
-  // another script shown before autosave's pause ran out: what was typed in the one left is saved now, never dropped
-  // with the draft when the next one loads (julix#135)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the script shown changes, not when save does
-  useEffect(() => {
-    const was = draftOf.current,
-      t = draftRef.current;
-    if (!was || was === current || t === null || theirsRef.current) return;
-    draftOf.current = null;
-    clearTimeout(autosave.current);
-    void save(was, t);
-  }, [current]);
 
   // a script just made (New script › Create): the editor takes the focus once it shows it, so what is typed next goes
   // into it (the dialog that asked for the name is gone by then; the Mac QA, 2026-12-15)
@@ -256,6 +329,11 @@ export function useDocument(o: DocumentOf) {
     guard,
     closeTabs,
     close,
+    discard,
+    saveOf,
+    settle,
+    moved,
+    unsavedAt,
     textNow,
     text,
     focusWhenShown,

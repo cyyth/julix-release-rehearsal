@@ -63,7 +63,7 @@ import { searchItems as searchItemsOf } from "./state/search.ts";
 import { useDeepLink, useFirstLoad, useNotStarted } from "./useStartup.ts";
 import { useRunKeys, useRuns } from "./useRuns.ts";
 import { inside, leaveExample, opened, useHubsAndRecent, useWorkspace } from "./useWorkspace.ts";
-import { editorView, useDocument } from "./useDocument.ts";
+import { type Closing, editorView, useDocument } from "./useDocument.ts";
 import { OpenDialogs, TYPES } from "./OpenDialogs.tsx";
 import { files } from "./entries.ts";
 import { FILES_W, ROW_FIXED, SCRIPT_MIN, WORKSPACE_W, isHidden } from "./panelLayout.ts";
@@ -149,7 +149,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const { tabs, current, preview, pinned } = page.tabs;
   const currentRef = useRef(current);
   currentRef.current = current;
-  const { theirs, theirsRef, setTheirs, asking, held, askedAt } = useTheirs();
+  const { theirs, setTheirs, asking, held, askedAt } = useTheirs();
   const { draft, draftRef, putDraft, edited, typedAt, draftOf } = useDraft(
     currentRef,
     () => dispatch({ type: "tabs/edited" }), // the first edit keeps a preview
@@ -206,7 +206,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     setDialog("settings");
   };
   // unsaved changes before a file (or the folder or hub holding it) closes: what closes, and what then
-  const [closing, setClosing] = useState<{ what?: string; then: () => void } | null>(null);
+  const [closing, setClosing] = useState<Closing | null>(null);
   const notes = useToasts();
   const { toasts, show, dismiss, fail, copy } = notes;
   // Podman starting, failing or lacking its machine, a lease that runs natively on a Mac, a failed download: the kit says them
@@ -558,26 +558,42 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     fail,
   });
 
-  const { doc, docRef, docStates, fromDisk, reread, save, guard, closeTabs, close, textNow, text, focusWhenShown } =
-    useDocument({
-      ws,
-      readOnly,
-      currentRef,
-      draft,
-      draftRef,
-      putDraft,
-      typedAt,
-      draftOf,
-      theirs,
-      theirsRef,
-      setTheirs,
-      asking,
-      askedAt,
-      closing,
-      setClosing,
-      show,
-      fail,
-    });
+  const {
+    doc,
+    docRef,
+    docStates,
+    fromDisk,
+    reread,
+    save,
+    guard,
+    closeTabs,
+    close,
+    discard,
+    saveOf,
+    settle,
+    moved,
+    unsavedAt,
+    textNow,
+    text,
+    focusWhenShown,
+  } = useDocument({
+    ws,
+    readOnly,
+    currentRef,
+    draft,
+    draftRef,
+    putDraft,
+    typedAt,
+    draftOf,
+    theirs,
+    setTheirs,
+    asking,
+    askedAt,
+    closing,
+    setClosing,
+    show,
+    fail,
+  });
 
   // live: files (anyone's changes), runs, the variables, the session
   useServerEvents({
@@ -718,7 +734,6 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     setChosenFiles,
     setMaking,
     setSwitcher,
-    settle,
     setTrashVersion,
     showFiles,
     strip,
@@ -736,11 +751,10 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     recent,
     apps,
     shared,
-    currentRef,
-    draft,
-    draftRef,
     docStates,
-    save,
+    settle,
+    moved,
+    unsavedAt,
     open,
     focusWhenShown,
     keep,
@@ -1086,7 +1100,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                     onClose={close}
                     tabMenu={tabItems}
                     onKeep={keep}
-                    dirty={draft !== null}
+                    unsavedAt={unsavedAt}
                     isJl={isJl}
                     onRunCell={runCellAtCursor}
                     bpItems={bpItems}
@@ -1267,10 +1281,11 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
           setTheirs={setTheirs}
           held={held}
           save={save}
+          saveOf={saveOf}
+          discard={discard}
           putDraft={putDraft}
           fromDisk={fromDisk}
           draftRef={draftRef}
-          text={textNow}
         />
         {shot.element}
         <Toasts toasts={toasts} onDismiss={dismiss} />

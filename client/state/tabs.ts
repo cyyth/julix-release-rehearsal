@@ -4,7 +4,8 @@
 import { readStored } from "@paperboatlab/ui";
 import { afterClose, keepTab, openTab, type TabStrip } from "@paperboatlab/ui/editor";
 
-export type TabsView = TabStrip & { pinned: ReadonlySet<string> };
+/** `held`: tabs with unsaved typing that aren't shown (useDocument.ts). */
+export type TabsView = TabStrip & { pinned: ReadonlySet<string>; held?: readonly string[] };
 
 /** At most this many kept tabs, the preview not counted. */
 export const TAB_LIMIT = 12;
@@ -22,6 +23,8 @@ export type TabsAction =
   /** A file or folder moved: its tabs follow. */
   | { type: "tabs/moved"; from: string; to: string }
   | { type: "tabs/pin"; path: string; on: boolean }
+  /** The tabs that stay as pinned ones do, while their typing isn't saved. */
+  | { type: "tabs/held"; paths: readonly string[] }
   /** Another workspace: none open. */
   | { type: "tabs/reset" };
 
@@ -35,8 +38,9 @@ export function tabsReducer(s: TabsView, a: TabsAction): TabsView {
   switch (a.type) {
     case "tabs/open": {
       // a pinned or the shown tab never goes to make room (only the shown one is unsaved)
-      const next = openTab(s, a.path, { keep: a.keep, pinned: s.pinned, limit: TAB_LIMIT });
-      return { ...next, current: a.side ? s.current : next.current, pinned: s.pinned };
+      const stay = s.held?.length ? new Set([...s.pinned, ...s.held]) : s.pinned;
+      const next = openTab(s, a.path, { keep: a.keep, pinned: stay, limit: TAB_LIMIT });
+      return { ...s, ...next, current: a.side ? s.current : next.current, pinned: s.pinned };
     }
     case "tabs/keep":
       return keepTab(s, a.path);
@@ -45,6 +49,7 @@ export function tabsReducer(s: TabsView, a: TabsAction): TabsView {
     case "tabs/close": {
       const gone = a.paths;
       return {
+        held: s.held,
         ...afterClose(s.tabs, s.current, gone),
         preview: s.preview && gone.includes(s.preview) ? null : s.preview,
         pinned: gone.some((p) => s.pinned.has(p)) ? new Set([...s.pinned].filter((p) => !gone.includes(p))) : s.pinned,
@@ -53,6 +58,7 @@ export function tabsReducer(s: TabsView, a: TabsAction): TabsView {
     case "tabs/moved": {
       const by = (x: string | null) => (x === null ? null : moveIn(x, a.from, a.to));
       return {
+        held: s.held,
         tabs: s.tabs.map((x) => moveIn(x, a.from, a.to)),
         current: by(s.current),
         preview: by(s.preview),
@@ -65,6 +71,8 @@ export function tabsReducer(s: TabsView, a: TabsAction): TabsView {
       else pinned.delete(a.path);
       return { ...s, pinned };
     }
+    case "tabs/held":
+      return { ...s, held: a.paths };
     case "tabs/reset":
       return NO_TABS;
   }

@@ -83,3 +83,14 @@ test("pin and unpin; another workspace starts with none open", () => {
   assert.deepEqual([...tabsReducer(s, { type: "tabs/pin", path: "a.jl", on: false }).pinned], []);
   assert.equal(tabsReducer(s, { type: "tabs/reset" }), NO_TABS);
 });
+
+test("a tab with unsaved typing doesn't go to make room for another (#320)", () => {
+  const opens = Array.from(
+    { length: TAB_LIMIT + 2 },
+    (_, i): Action => ({ type: "tabs/open", path: `${i}.jl`, keep: true }),
+  );
+  const s = apply(opens[0], { type: "tabs/held", paths: ["0.jl"] }, ...opens.slice(1));
+  assert.ok(s.tabs.includes("0.jl"));
+  assert.equal(s.tabs.length, TAB_LIMIT);
+  assert.deepEqual([...s.pinned], []);
+});

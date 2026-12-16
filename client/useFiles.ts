@@ -28,7 +28,7 @@ import {
   type shell,
   type SwitchItem,
 } from "@paperboatlab/ui/workspace";
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 import { api, fileOps, type Entry, type Workspace } from "./api.ts";
 import type { PanelId } from "./commands.ts";
 import { HELP, toast } from "./help.ts";
@@ -48,11 +48,12 @@ export type FilesOf = {
   apps: AppEntry[];
   /** Settings › General › Open: where another app's file opens. */
   shared: { open: Parameters<typeof openAnywhere>[1]["mode"] };
-  currentRef: RefObject<string | null>;
-  draft: string | null;
-  draftRef: RefObject<string | null>;
   docStates: DocStates;
-  save: (path: string, text: string) => Promise<boolean>;
+  /** Unsaved typing in `path` or under it (all of it, without) saved; false if some couldn't be. */
+  settle: (path?: string) => Promise<boolean>;
+  /** A move takes unsaved typing with it. */
+  moved: (from: string, to: string) => void;
+  unsavedAt: (path: string) => boolean;
   open: (path: string, how?: How) => void;
   /** The editor takes the focus once it shows `path` (a script just made). */
   focusWhenShown: (path: string) => void;
@@ -89,11 +90,10 @@ export function useFiles(o: FilesOf) {
     recent,
     apps,
     shared,
-    currentRef,
-    draft,
-    draftRef,
     docStates,
-    save,
+    settle,
+    moved,
+    unsavedAt,
     open,
     focusWhenShown,
     keep,
@@ -123,13 +123,15 @@ export function useFiles(o: FilesOf) {
   const movedTo = (from: string, to: string) => {
     treeView.current?.moved(from, to);
     docStates.rename(from, to);
+    moved(from, to);
     dispatch({ type: "tabs/moved", from, to });
   };
   /** What follows the trash: its tabs close (remembered, to open again if it comes back) and its kept states go. */
   const wasOpen = useRef(new Set<string>());
   const [trashVersion, setTrashVersion] = useState(0);
   const trashedHere = (p: string) => {
-    const gone = tabsRef.current.filter((x) => under(x, p));
+    // typing that couldn't be saved first keeps its tab (julix#320)
+    const gone = tabsRef.current.filter((x) => under(x, p) && !unsavedAt(x));
     for (const x of gone) wasOpen.current.add(x);
     docStates.drop(p);
     if (gone.length) dispatch({ type: "tabs/close", paths: gone });
@@ -145,20 +147,12 @@ export function useFiles(o: FilesOf) {
   };
   const fileSteps = useFileHistory(fileOps, {
     show,
-    // what is typed in the shown script is saved before a step moves or trashes it
+    // what is typed is saved before a step moves or trashes it
     before: async () => {
-      const c = currentRef.current,
-        t = draftRef.current;
-      if (c && t !== null) await save(c, t);
+      await settle();
     },
     follow: { moved: movedTo, trashed: trashedHere, restored: restoredHere, done: reload },
   });
-  /** What is typed in the shown script saved first, when it is `p` or in it (a move or the trash takes it). */
-  const settled = async (p: string) => {
-    const c = currentRef.current,
-      t = draftRef.current;
-    return !(c && t !== null && under(c, p)) || (await save(c, t));
-  };
   const step = (s: FileStep) => {
     fileSteps.record(s);
     show(fileSteps.toast(s));
@@ -253,7 +247,7 @@ export function useFiles(o: FilesOf) {
         movedTo(from, to);
         step({ kind: "move", items: [{ from, to, expect: r.expect }] });
       }, fail);
-    void settled(from).then((ok) => {
+    void settle(from).then((ok) => {
       if (ok) void go();
     });
   };
@@ -287,7 +281,7 @@ export function useFiles(o: FilesOf) {
         reload();
         step({ kind: "trash", items: [{ path: p, id: r.id }] });
       }, fail);
-    void settled(p).then((ok) => {
+    void settle(p).then((ok) => {
       if (ok) void go();
     });
   };
@@ -295,7 +289,6 @@ export function useFiles(o: FilesOf) {
   // a file another app opens (apps.toml opens, paperboat-ui#116): in that app, by a morph of this window or in a new
   // one (Settings › General), once what is typed here is saved; a save that fails keeps the window here (its toast
   // says why). Julix's own and unclaimed types open here
-  const settle = async () => !(current && draftRef.current !== null) || (await save(current, draftRef.current));
   const openAny = (p: string, how: How = "keep") =>
     openAnywhere(p, {
       apps,
@@ -303,7 +296,7 @@ export function useFiles(o: FilesOf) {
       here: (q) => open(q, how),
       openIn: api.openIn,
       mode: shared.open,
-      before: settle,
+      before: () => settle(),
     }).catch(fail);
   // the well's Files key (Show files): the panel shown, the tree focused; Switch app…: this workspace's running apps
   // and recent files (paperboat-ui#129)
@@ -469,7 +462,7 @@ export function useFiles(o: FilesOf) {
     while (file[0] === "-") file.shift();
     return tabMenu(
       p,
-      { tabs: strip, pinned, preview, dirty: (t) => t === current && draft !== null },
+      { tabs: strip, pinned, preview, dirty: unsavedAt },
       {
         close: closeTabs,
         file,
@@ -509,7 +502,6 @@ export function useFiles(o: FilesOf) {
     setChosenFiles,
     setMaking,
     setSwitcher,
-    settle,
     setTrashVersion,
     showFiles,
     strip,

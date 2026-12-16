@@ -1,10 +1,11 @@
-// The open script's two questions: unsaved changes before it closes (alone, or with its folder or hub), and a change
+// The script's two questions: unsaved changes before one closes (alone, or with its folder or hub), and a change
 // on disk from elsewhere while it has unsaved typing (useDraft.ts: useTheirs).
 import { Dialog, HelpScope, Key } from "@paperboatlab/ui";
 import { Unsaved, baseName } from "@paperboatlab/ui/workspace";
 import type { RefObject } from "react";
 import { HELP } from "./help.ts";
 import type { Doc } from "./useDraft.ts";
+import type { Closing } from "./useDocument.ts";
 
 export function DocumentDialogs({
   current,
@@ -14,14 +15,15 @@ export function DocumentDialogs({
   setTheirs,
   held,
   save,
+  saveOf,
+  discard,
   putDraft,
   fromDisk,
   draftRef,
-  text,
 }: {
   current: string | null;
   /** What closes, and what then, while the question is open. */
-  closing: { what?: string; then: () => void } | null;
+  closing: Closing | null;
   /** The question answered or put away. */
   onClosing: () => void;
   /** The text on disk that changed under the typing, and the question kept for later (Not now). */
@@ -29,30 +31,31 @@ export function DocumentDialogs({
   setTheirs: (d: Doc | null) => void;
   held: RefObject<Doc | null>;
   save: (path: string, text: string, over?: boolean) => Promise<boolean>;
+  /** The closing script's typing saved (false, and it shows, when it couldn't be), or let go. */
+  saveOf: (path: string) => Promise<boolean>;
+  discard: (path: string) => void;
   putDraft: (text: string | null) => void;
   fromDisk: (d: Doc) => void;
   draftRef: RefObject<string | null>;
-  /** The script's text now: what is typed, else what is on disk. */
-  text: () => string;
 }) {
   return (
     <>
-      {closing && current && (
+      {closing && (
         <HelpScope id={HELP.unsaved}>
           <Unsaved
-            name={baseName(current)}
+            name={baseName(closing.path)}
             closing={closing.what}
             onClose={onClosing}
             onSave={() => {
-              const then = closing.then;
+              const { path, run } = closing;
               onClosing();
-              save(current, text()).then((ok) => ok && then());
+              saveOf(path).then((ok) => ok && run());
             }}
             onDiscard={() => {
-              const then = closing.then;
+              const { path, run } = closing;
               onClosing();
-              putDraft(null);
-              then();
+              discard(path);
+              run();
             }}
           />
         </HelpScope>
