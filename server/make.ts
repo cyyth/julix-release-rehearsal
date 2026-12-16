@@ -4,8 +4,6 @@
 // `package make --dry-run`; the make from `package make` (in a hub: `--hub`, which also adds the hub.toml entry; else
 // `--to` a folder), and `package install --from` it as a step of its own, so the page can say it is installing.
 // Nothing here writes a package itself. What they become is worded by the kit's MakePackage, from the dry run (julix#126).
-import fs from "node:fs";
-import path from "node:path";
 import type { Made, MakeFile } from "../shared/types.ts";
 
 /** The CLI, `--json` added (hubs.ts `paperboat`): its answer, or a throw in its words. */
@@ -42,8 +40,7 @@ export async function makeFiles(run: Run, list: string[], asked: Set<string> = n
 }
 
 /** `package make --dry-run`, as the kit's MakePackage takes it (MakeDry): each file and what takes it, the add-ons, and
- *  `installed`, the package of that name you have already (`package list`'s row; warned, never refused), else null:
- *  the CLI's own since paperboat#375, asked of `package list` here for an older CLI. */
+ *  `installed`, the package of that name you have already (`package list`'s row; warned, never refused), else null. */
 export type Dry = {
   name: string;
   folder: string;
@@ -54,17 +51,7 @@ export type Dry = {
 
 /** What the chosen files become (`package make --dry-run`, in the hub when there is one); the kit words it. */
 export async function makeDry(run: Run, hub: string | null, name: string, abs: string[]): Promise<Dry> {
-  const dry: Omit<Dry, "installed"> & { installed?: Dry["installed"] } = await run([
-    "package",
-    "make",
-    name,
-    ...abs,
-    ...(hub ? ["--hub", hub] : []),
-    "--dry-run",
-  ]);
-  if (dry.installed !== undefined) return { ...dry, installed: dry.installed }; // the CLI says it (paperboat#375); `package list` only for one older than that
-  const have: { name: string }[] = await run(["package", "list"]).catch(() => []);
-  return { ...dry, installed: (Array.isArray(have) ? have : []).find((p) => p.name === name) ?? null };
+  return run(["package", "make", name, ...abs, ...(hub ? ["--hub", hub] : []), "--dry-run"]);
 }
 
 /** The make: in the hub (`hub`: its root and name) or a folder. A make refused throws the CLI's words (nothing was
@@ -75,7 +62,7 @@ export async function make(
 ): Promise<Made> {
   const where = o.hub ? ["--hub", o.hub.root] : o.folder ? ["--to", o.folder] : null;
   if (!where) throw new Error("a package goes into a hub or a folder");
-  const done: { folder: string; version?: string } = await run([
+  const done: { folder: string; version: string } = await run([
     "package",
     "make",
     o.name,
@@ -86,23 +73,12 @@ export async function make(
   ]);
   return {
     name: o.name,
-    version: done.version ?? madeVersion(done.folder),
+    version: done.version,
     folder: done.folder,
     shown: o.hub ? `${o.hub.name}/packages/${o.name}` : done.folder,
     installed: null,
     why: null,
   };
-}
-
-/** The version make wrote, from the made folder's manifest (a CLI whose answer doesn't say it; julix#127): `[package]
- *  version`, or "" when it can't be read. */
-export function madeVersion(folder: string): string {
-  try {
-    const toml = fs.readFileSync(path.join(folder, "paperboat-package.toml"), "utf8");
-    return /^\[package\][^[]*?^\s*version\s*=\s*"([^"]*)"/m.exec(toml)?.[1] ?? "";
-  } catch {
-    return "";
-  }
 }
 
 /** Install it for me now: `package install --from` the made folder, recorded from the hub when it is in one. How many

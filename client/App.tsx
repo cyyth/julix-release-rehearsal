@@ -1107,7 +1107,6 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                       },
                     )}
                     folder={example.to && tilde(example.to, home)}
-                    cache={example.cache}
                     onCopy={copyExample}
                   />
                 )}

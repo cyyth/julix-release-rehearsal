@@ -34,10 +34,10 @@ const [a, b] = args, opt = (k) => args[args.indexOf(k) + 1];
 const files = args.slice(3).filter((x, i, all) => !x.startsWith("--") && !(all[i - 1] ?? "").startsWith("--"));
 if (a === "hub" && b === "list") console.log(JSON.stringify([{ id: "h_pump", name: "Pump study", path: ${JSON.stringify(hub)} }]));
 else if (a === "settings") console.log("{}");
-else if (a === "package" && b === "list") console.log(JSON.stringify([{ name: "control", version: "0.3.1", source: "index:paperboat-index" }]));
 else if (a === "addon" && b === "kinds") console.log(JSON.stringify([{ kind: "julia-package", by: "runtime julia", label: "Julia package", make: [".jl"] }]));
 else if (a === "package" && b === "make" && args.includes("--dry-run"))
   console.log(JSON.stringify({ name: args[2], folder: "x", there: false, files: files.map((f) => ({ file: f, kind: "julia-package", label: "Julia package", by: "runtime julia" })),
+    installed: args[2] === "control" ? { name: "control", version: "0.3.1", source: "index:paperboat-index" } : null,
     addons: [{ kind: "julia-package", name: "Mytools", files }] }));
 else if (a === "package" && b === "make") console.log(JSON.stringify({ name: args[2], version: "0.2.0", folder: path.join(opt("--hub"), "packages", args[2]), files: files.length, hub: "Pump study" }));
 // the install skips its app package, as paperboat 0.3.1 did (QA's B2): the toast says so, never the dry run's 1 app package

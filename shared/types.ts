@@ -15,7 +15,7 @@ export type Entry = {
 };
 
 /** An example as a workspace says it: its id and name, and `cache` when it is GitHub's copy in the cache. */
-export type ExampleInfo = { id: string; name: string; cache: boolean };
+export type ExampleInfo = { id: string; name: string };
 
 /** What Julix works in: a folder, a hub (`hub`: its id), or nothing (null: the page shows Start). An example opened in
  *  place (server/examples.ts) is `readOnly`, with `example` when it is known which. */

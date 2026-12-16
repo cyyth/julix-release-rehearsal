@@ -52,7 +52,7 @@ export type WorkspaceOf = {
   ws: Workspace | null;
   home: string | undefined;
   /** The example this window shows, if it is one. */
-  example: { id: string; name: string; to?: string; cache?: boolean } | null;
+  example: { id: string; name: string; to?: string } | null;
   examples: Example[];
   setExamples: (e: Example[]) => void;
   hubs: HubInfo[];

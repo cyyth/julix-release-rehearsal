@@ -27,7 +27,6 @@ const KINDS = [{ kind: "julia-package", by: "runtime julia", label: "Julia packa
 if (a === "hub" && b === "list") console.log(JSON.stringify([{ id: "h_pump", name: "Pump study", path: ${JSON.stringify(hubDir)} }]));
 else if (a === "addon" && b === "kinds") console.log(JSON.stringify(KINDS));
 else if (a === "settings") console.log("{}");
-else if (a === "package" && b === "list") console.log(JSON.stringify([{ name: "control", version: "0.3.1", source: "index:paperboat-index" }]));
 else if (a === "package" && b === "make") {
   const name = args[2], files = args.slice(3).filter((x, i, all) => !x.startsWith("--") && !(all[i - 1] ?? "").startsWith("--"));
   if (name === "taken-folder") { console.log(JSON.stringify({ error: "a package folder taken-folder is already there" })); process.exit(2); }
@@ -37,12 +36,12 @@ else if (a === "package" && b === "make") {
   if (args.includes("--dry-run")) {
     const kinds = [...new Set(rows.filter((r) => r.kind).map((r) => r.kind))];
     console.log(JSON.stringify({ name, folder, files: rows, there: false,
-      ...(name.startsWith("given-") ? { installed: { name, version: "2.0.0", source: "index:paperboat-index", hub: null } } : {}),
+      installed: name.startsWith("given-") ? { name, version: "2.0.0", source: "index:paperboat-index", hub: null } : null,
       addons: kinds.map((k) => ({ kind: k, name: k === "julia-package" ? "Mytools" : name, files: rows.filter((r) => r.kind === k).map((r) => r.file) })) }));
-  } else {   // the manifest at 0.2.0, not the 0.1.0 make starts at today: the version is make's, never a literal (julix#127)
+  } else {   // 0.2.0, not the 0.1.0 make starts at today: the version is make's, never a literal (julix#127)
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, "paperboat-package.toml"), "paperboat-package = 1\\n\\n[package]\\nname        = \\"" + name + "\\"\\nversion     = \\"0.2.0\\"\\n");
-    console.log(JSON.stringify({ name, folder, files: files.length, hub: opt("--hub") ? "Pump study" : null, ...(opt("--hub") ? { version: "0.2.1" } : {}) }));
+    console.log(JSON.stringify({ name, folder, files: files.length, hub: opt("--hub") ? "Pump study" : null, version: opt("--hub") ? "0.2.1" : "0.2.0" }));
   }
 } else if (a === "package" && b === "install") {
   if (opt("--from").includes("refused")) { console.log(JSON.stringify({ error: "Mytools uses Plots, which isn't installed" })); process.exit(2); }
@@ -119,8 +118,7 @@ test("Make a package in a folder: the files something takes, what they become, m
       "never a file outside the folder",
     );
 
-    // the dry run, as the kit's MakePackage takes it (julix#126): the CLI's answer as it is, and `installed`, the
-    // package of that name you have (`package list`'s row; warned, never refused), else null
+    // the dry run, as the kit's MakePackage takes it (julix#126): the CLI's answer as it is
     const dry = await post("/api/make/dry", { name: "mytools", files: ["src/fit.jl", "src/plot.jl"] });
     assert.equal(dry.status, 200, JSON.stringify(dry.json));
     const [fit, plot] = [path.join(dir, "src/fit.jl"), path.join(dir, "src/plot.jl")];
@@ -130,25 +128,13 @@ test("Make a package in a folder: the files something takes, what they become, m
     ]);
     assert.deepEqual(dry.json.addons, [{ kind: "julia-package", name: "Mytools", files: [fit, plot] }]);
     assert.equal(dry.json.installed, null);
-    assert.deepEqual((await post("/api/make/dry", { name: "control", files: ["src/fit.jl"] })).json.installed, {
-      name: "control",
-      version: "0.3.1",
-      source: "index:paperboat-index",
-    });
-    // a CLI whose dry run says `installed` itself (paperboat#375): passed through as it is, `package list` never asked
-    const lists = () =>
-        fs
-          .readFileSync(said, "utf8")
-          .split("\n")
-          .filter((l) => l === "package list").length,
-      before = lists();
+    // a package of that name you have (paperboat#375): the CLI's to say, passed through
     assert.deepEqual((await post("/api/make/dry", { name: "given-one", files: ["src/fit.jl"] })).json.installed, {
       name: "given-one",
       version: "2.0.0",
       source: "index:paperboat-index",
       hub: null,
     });
-    assert.equal(lists(), before, "package list not asked");
     assert.equal(
       (await post("/api/make/dry", { name: "x", files: ["../outside.jl"] })).status,
       400,
