@@ -10,7 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { parseShared } from "../server/session.ts";
-import { records, Share, stations } from "../server/share.ts";
+import { runtimeDir } from "../server/control.ts";
+import { Share, stations } from "../server/share.ts";
 
 test("the eval's lines become variables: numbers, booleans, text, matrices by rows, a big one with a note", () => {
   const text = "k\tn\t2.5\nflag\tb\ttrue\nname\tt\tcart pole\nA\tm\t1.0 2.0; 3.0 4.0\nbig\tbig\t100×100\t10000\n\n";
@@ -41,43 +42,11 @@ test("running stations come from the engine's records; a dead one is left out", 
   assert.deepEqual(stations([path.join(dir, "none")]), []);
 });
 
-test("the records are in paperboat's runtime dir, and the beta's /tmp one when it's ours (simplicial#97)", () => {
-  const legacy = fs.mkdtempSync(path.join(os.tmpdir(), "julix-legacy-")); // 0700, ours
-  assert.deepEqual(records({ XDG_RUNTIME_DIR: "/run/user/7" }, legacy), ["/run/user/7/paperboat", legacy]);
-  // not with a runtime dir of one's own: a test run's Julix never reaches the desktop's Simplicial
-  assert.deepEqual(records({ PAPERBOAT_RUNTIME_DIR: "/r/own", XDG_RUNTIME_DIR: "/run/user/7" }, legacy), ["/r/own"]);
+test("the records are in paperboat's runtime dir (simplicial#97)", () => {
+  assert.equal(runtimeDir({ XDG_RUNTIME_DIR: "/run/user/7" }), "/run/user/7/paperboat");
+  assert.equal(runtimeDir({ PAPERBOAT_RUNTIME_DIR: "/r/own", XDG_RUNTIME_DIR: "/run/user/7" }), "/r/own");
   // empty is unset, as paperboatd and Simplicial take it
-  assert.deepEqual(records({ PAPERBOAT_RUNTIME_DIR: "", XDG_RUNTIME_DIR: "/run/user/7" }, legacy), [
-    "/run/user/7/paperboat",
-    legacy,
-  ]);
-});
-
-test("a legacy dir that isn't this user's is skipped whole: another user's, a link, other-writable, missing", {
-  skip: process.platform === "win32",
-}, () => {
-  const env = { XDG_RUNTIME_DIR: "/run/user/7" },
-    mine = ["/run/user/7/paperboat"];
-  const legacy = fs.mkdtempSync(path.join(os.tmpdir(), "julix-legacy-"));
-  assert.deepEqual(records(env, "/usr"), mine, "root's");
-  assert.deepEqual(records(env, legacy, process.getuid!() + 1), mine, "another user's");
-  fs.symlinkSync(legacy, `${legacy}-link`);
-  assert.deepEqual(records(env, `${legacy}-link`), mine, "a link");
-  assert.deepEqual(records(env, path.join(legacy, "none")), mine, "missing");
-  fs.chmodSync(legacy, 0o777);
-  assert.deepEqual(records(env, legacy), mine, "other-writable");
-});
-
-test("an old Simplicial's 0775 /tmp dir (umask 0002) of ours is read", { skip: process.platform === "win32" }, () => {
-  const legacy = fs.mkdtempSync(path.join(os.tmpdir(), "julix-legacy-"));
-  fs.chmodSync(legacy, 0o775);
-  fs.writeFileSync(
-    path.join(legacy, "station-30471.json"),
-    JSON.stringify({ pid: process.pid, port: 30471, ws_url: "ws://127.0.0.1:30471/__paperboat/share", page: true }),
-  );
-  const env = { XDG_RUNTIME_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "julix-xdg-")) };
-  assert.deepEqual(records(env, legacy), [path.join(env.XDG_RUNTIME_DIR, "paperboat"), legacy]);
-  assert.deepEqual(stations(records(env, legacy)), ["ws://127.0.0.1:30471/__paperboat/share"]);
+  assert.equal(runtimeDir({ PAPERBOAT_RUNTIME_DIR: "", XDG_RUNTIME_DIR: "/run/user/7" }), "/run/user/7/paperboat");
 });
 
 test("a FIFO planted as a record doesn't hang the scan", { skip: process.platform === "win32" }, () => {

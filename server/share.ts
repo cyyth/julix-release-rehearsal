@@ -5,39 +5,17 @@
 // resolves the flow's own variables first and Julix's under the names the flow doesn't use, and drops them when
 // this socket closes (Julix quits). Nothing is asked of Julia while no station runs.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { runtimeDir } from "./control.ts";
 import type { SharedVariable } from "./session.ts";
 
-// shortcut: the legacy dir goes the release after Simplicial's next one
-const LEGACY = path.join(process.platform === "win32" ? os.tmpdir() : "/tmp", "paperboat-runtime");
-
-/** Where running stations say where they are: paperboat's runtime dir, paperboatd's (simplicial#97), and the beta's
- *  shared /tmp one, which a Simplicial before #97 writes to (and a new one mirrors into for a release). That one only
- *  without a runtime dir of one's own: a test run's Julix must never reach the desktop's Simplicial. And only when
- *  it's this user's: a real dir (not a link) that we own, not other-writable. Group-writable is fine (a beta makes it
- *  0775 under umask 0002): `readOurs` opens each record without following a link and checks its owner on the open
- *  fd, so nobody else can plant one we'd trust. Another user's (whoever ran a beta first) is skipped whole. */
-export function records(env = process.env, legacy = LEGACY, uid = process.getuid?.()): string[] {
-  const dir = runtimeDir(env);
-  return [dir, ...(!env.PAPERBOAT_RUNTIME_DIR && legacy !== dir && ours(legacy, uid) ? [legacy] : [])];
-}
-
-function ours(dir: string, uid: number | undefined) {
-  try {
-    const st = fs.lstatSync(dir);
-    return st.isDirectory() && (uid === undefined || (st.uid === uid && (st.mode & 0o002) === 0)); // Windows: the user's temp dir
-  } catch {
-    return false;
-  }
-}
 const SCAN_MS = 5000;
 const LOCAL = /^ws:\/\/(127\.0\.0\.1|\[::1\]|localhost):\d+(\/|$)/;
 
-/** The stations running now: their WebSocket addresses, from this user's records whose process is alive. A record
- *  owned by another user (in the shared /tmp dir), or whose process is another user's, is theirs: never shared with. */
-export function stations(dirs = records(), uid = process.getuid?.()): string[] {
+/** The stations running now: their WebSocket addresses, from this user's records (in paperboat's runtime dir,
+ *  paperboatd's) whose process is alive. A record another user owns, or whose process is another user's, is theirs:
+ *  never shared with. */
+export function stations(dirs = [runtimeDir()], uid = process.getuid?.()): string[] {
   const out: string[] = [];
   for (const dir of dirs) {
     let names: string[];
@@ -59,7 +37,7 @@ export function stations(dirs = records(), uid = process.getuid?.()): string[] {
         const url = typeof r.ws_url === "string" && r.ws_url ? r.ws_url : `ws://127.0.0.1:${r.port}`;
         if (!LOCAL.test(url)) continue; // only a station on this machine: a record can't send the variables elsewhere
         const at = url.replace("//localhost:", "//127.0.0.1:");
-        if (!out.includes(at)) out.push(at); // a station's record and its mirror in the /tmp dir
+        if (!out.includes(at)) out.push(at);
       } catch {
         /* half written, or not ours: the next scan reads it */
       }
