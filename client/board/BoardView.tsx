@@ -233,24 +233,24 @@ export const BoardView = memo(function BoardView({
       const p = pins.of(c);
       return p && c.pinned ? [{ id: c.id, time: c.pinned, pin: p }] : [];
     });
-    const gone = boards.remove(file);
-    if (!gone) return;
+    boards.remove(file, (gone) =>
+      show({
+        ...toast("julix.msg.board-removed", { board: gone.board.name }),
+        actions: [
+          {
+            label: "Undo",
+            primary: true,
+            run: () => {
+              boards.restore(gone);
+              for (const k of keptPins) pins.keep(k.id, k.time, k.pin, gone.file);
+              onShow(gone.file);
+            },
+          },
+        ],
+      }),
+    );
     const next = list.find((b) => b.file !== file);
     if (next) onShow(next.file);
-    show({
-      ...toast("julix.msg.board-removed", { board: gone.board.name }),
-      actions: [
-        {
-          label: "Undo",
-          primary: true,
-          run: () => {
-            boards.restore(gone);
-            for (const k of keptPins) pins.keep(k.id, k.time, k.pin, gone.file);
-            onShow(gone.file);
-          },
-        },
-      ],
-    });
   };
 
   const saving = { figures, variables: vars, pinned: pins.load, lastRun };

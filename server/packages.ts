@@ -7,6 +7,7 @@
 // Runtimes › julia › Packages (`paperboat package add julia …`).
 import fs from "node:fs";
 import path from "node:path";
+import { checkWithin, removeWithin } from "@paperboatlab/ui/write-server";
 import type { Control, Lease } from "./control.ts";
 import type { Folder } from "./folder.ts";
 import { paperboat } from "./hubs.ts";
@@ -239,7 +240,8 @@ export async function addJulixPlot(
   const checkout = process.env.JULIXPLOT;
   if (checkout) {
     const dest = path.join(folder.root, ".julix", "JulixPlot.jl");
-    fs.rmSync(dest, { recursive: true, force: true });
+    removeWithin(folder.root, dest);
+    checkWithin(folder.root, dest);
     fs.cpSync(checkout, dest, { recursive: true, filter: (src) => !src.split(path.sep).includes(".git") });
   }
   return exec(control, folder, recipe(!!checkout), { network: true, writable_project: true }, progress);

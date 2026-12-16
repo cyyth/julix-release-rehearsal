@@ -70,7 +70,7 @@ export function useFigureRemoval({
           return r.board;
         });
         const pinned = pins.get(h.file) ?? new Map();
-        for (const id of pinned.keys()) api.forgetPin(h.file, id).catch(() => {});
+        for (const id of pinned.keys()) api.forgetPin(h.file, id).catch(fail);
         done.boards.push({ file: h.file, was, pins: pinned });
       }
     } catch (e) {

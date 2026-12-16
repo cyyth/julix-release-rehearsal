@@ -27,7 +27,7 @@ import {
   readBoard,
   readPinned,
 } from "../shared/boards.ts";
-import { checkWritable, writeWhole } from "@paperboatlab/ui/write-server";
+import { checkWithin, checkWritable, removeWithin, writeWhole } from "@paperboatlab/ui/write-server";
 import { say } from "../shared/messages.ts";
 import { parseToml, TomlError, writeBoard } from "./boardToml.ts";
 import type { Figures } from "./figures.ts";
@@ -90,7 +90,7 @@ export class Boards {
 
   /** `dir`: the folder's `.julix/boards`. `gather`: how long a write waits; `retry`: how long a failed one waits first
    *  (a test shortens them). `scratch`: the Boards are kept in a scratch folder (a read-only example's). `within`: the
-   *  folder a linked Board's file must be in. */
+   *  folder every change stays in (the server always gives it). */
   constructor(dir: string, gather = GATHER_MS, o: { retry?: number; scratch?: boolean; within?: string } = {}) {
     this.dir = dir;
     this.gather = gather;
@@ -238,6 +238,23 @@ export class Boards {
     writeWhole(p, text, { followLink: true, within: this.within });
   }
 
+  /** Refuses a rename or a removal of `p` that would not stay in the folder. */
+  private stays(p: string) {
+    if (this.within) checkWithin(this.within, p);
+  }
+
+  private move(from: string, to: string) {
+    this.stays(from);
+    this.stays(to);
+    fs.renameSync(from, to);
+  }
+
+  /** A file, or a card data folder with all in it, gone. */
+  private unlink(p: string) {
+    if (this.within) removeWithin(this.within, p);
+    else fs.rmSync(p, { recursive: true, force: true });
+  }
+
   /** The Board renamed: its file takes the name the new one makes (`-2`, `-3`… when that is taken), its pinned data
    *  goes with it. The file stays when the name makes the same one. Returns the file and Board as they are now. */
   rename(file: string, name: string): BoardFile {
@@ -256,7 +273,7 @@ export class Boards {
     // a linked Board is written through its link, which then takes the new name
     const link = next !== file && fs.lstatSync(this.path(file), { throwIfNoEntry: false })?.isSymbolicLink();
     this.write(link ? file : next, renamed);
-    if (link) fs.renameSync(this.path(file), this.path(next));
+    if (link) this.move(this.path(file), this.path(next));
     this.pending.delete(file);
     if (this.failing.delete(file)) this.onWrite?.(file, renamed.name, null);
     if (next !== file) {
@@ -264,27 +281,26 @@ export class Boards {
       this.removed.delete(next);
       const pinned = this.path(file, ""),
         there = this.path(next, "");
-      if (isDir(pinned) && !fs.existsSync(there)) fs.renameSync(pinned, there);
-      if (!link) fs.rmSync(this.path(file), { force: true });
+      if (isDir(pinned) && !fs.existsSync(there)) this.move(pinned, there);
+      if (!link) this.unlink(this.path(file));
     }
     return { file: next, board: renamed, rev: revOf(renamed) };
   }
 
   /** The Board and its pinned data gone (404 when there is none). */
   remove(file: string) {
+    const p = this.path(file);
+    const there = !!fs.lstatSync(p, { throwIfNoEntry: false });
+    // the file first: a removal refused keeps what waits to be written
+    if (there) {
+      this.stays(p);
+      fs.unlinkSync(p);
+    }
     const waiting = this.pending.delete(file);
     this.failing.delete(file);
     this.removed.add(file);
-    try {
-      fs.unlinkSync(this.path(file));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-        if (waiting) return; // never written: gone with what waited
-        throw new FolderError(say("julix.msg.board-unknown", { file }), 404);
-      }
-      throw e;
-    }
-    fs.rmSync(this.path(file, ""), { recursive: true, force: true });
+    if (there) this.unlink(this.path(file, ""));
+    else if (!waiting) throw new FolderError(say("julix.msg.board-unknown", { file }), 404); // else never written
   }
 
   /** Where a pinned card's data is: its own file, whatever the card's id holds. */
@@ -348,7 +364,7 @@ export class Boards {
   /** Keeps `data` as a card's pinned data (`undefined`: forgets it). */
   keepPinned(file: string, id: string, data: unknown) {
     const p = this.pin(file, id);
-    if (data === undefined) return fs.rmSync(p, { force: true });
+    if (data === undefined) return this.unlink(p);
     this.save(p, JSON.stringify(data));
   }
 
@@ -415,5 +431,5 @@ export class Boards {
 export const boardsOf = (folder: Folder, gather?: number) =>
   new Boards(path.join(folder.data, "boards"), gather, {
     scratch: path.relative(folder.root, folder.data).startsWith(".."),
-    within: folder.readOnly ? folder.data : folder.root,
+    within: folder.dataRoot,
   });

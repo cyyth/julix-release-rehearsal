@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { checkWithin } from "@paperboatlab/ui/write-server";
 import { say } from "../shared/messages.ts";
 import { FolderError } from "./folder.ts";
 
@@ -17,12 +18,26 @@ export const real = (p: string) => {
   }
 };
 
-/** How a save to a whole path writes (the kit's `writeWhole`): a link stays a link and its file is saved; a link in the
- *  opened folder (`root`, its real path) may not lead out of it. */
+/** Whether the way to `abs` goes through the folder `root` (its real path), by name or on disk. */
+const reaches = (root: string, abs: string) => {
+  for (let d = path.dirname(abs); ; d = path.dirname(d)) {
+    if (within(root, d) || within(root, real(d))) return true;
+    if (path.dirname(d) === d) return false;
+  }
+};
+
+/** How a save to a whole path writes (the kit's `writeWhole`): a link stays a link and its file is saved; a path through
+ *  the opened folder (`root`) stays in it. */
 export const throughLink = (root: string | undefined, abs: string) => ({
   followLink: true,
-  within: root !== undefined && (within(root, abs) || within(root, real(path.dirname(abs)))) ? root : undefined,
+  within: root !== undefined && reaches(root, abs) ? root : undefined,
 });
+
+/** `throughLink`'s rule for a file a command is about to write: refused when it would not stay in the folder. */
+export function staysIn(root: string | undefined, abs: string) {
+  const { within } = throughLink(root, abs);
+  if (within !== undefined) checkWithin(within, abs);
+}
 
 /** The user's documents folder (XDG's, else ~/Documents): where an example's figure is saved by default. */
 export const documents = () => process.env.XDG_DOCUMENTS_DIR || path.join(os.homedir(), "Documents");

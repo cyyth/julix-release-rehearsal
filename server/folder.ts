@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { FolderTrash, TrashError, stampOf, type Stamp, type TrashEntry } from "@paperboatlab/ui/trash-server";
-import { writeNew, writeWhole } from "@paperboatlab/ui/write-server";
+import { checkWithin, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
 import type { Entry } from "../shared/types.ts";
 
@@ -95,6 +95,8 @@ export class Folder {
   readonly readOnly: boolean;
   /** Where Julix keeps what it makes (figures, the trash): `.julix/`, or a scratch folder for an example. */
   readonly data: string;
+  /** What `data` must really lie in: the opened folder; an example's scratch folder itself. */
+  readonly dataRoot: string;
   /** A Malachite hub: its trash is the hub's, shared by every app. */
   readonly hub: boolean;
   private locked: (abs: string) => boolean;
@@ -113,6 +115,7 @@ export class Folder {
     this.locked = opts.locked ?? (() => false);
     this.readOnly = this.locked(this.root);
     this.data = this.readOnly && opts.scratch ? opts.scratch(this.root) : path.join(this.root, ".julix");
+    this.dataRoot = this.readOnly ? this.data : this.root;
     this.hub = !!opts.hub && !this.readOnly;
     this.bin = new FolderTrash({
       root: this.root,
@@ -174,12 +177,14 @@ export class Folder {
       base = rel.slice(0, rel.length - ext.length);
     let p = rel;
     for (let n = 2; fs.existsSync(this.writable(p)); n++) p = `${base}-${n}${ext}`;
-    writeNew(this.writable(p), data);
+    writeNew(this.writable(p), data, { within: this.root });
     return p;
   }
 
   mkdir(rel: string) {
-    fs.mkdirSync(this.writable(rel), { recursive: true });
+    const abs = this.writable(rel);
+    checkWithin(this.root, abs);
+    fs.mkdirSync(abs, { recursive: true });
   }
 
   /** Moves a file or folder, checked on disk first (the kit's `FolderTrash.move`: never into the trash): a file in the

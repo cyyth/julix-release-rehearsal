@@ -2,12 +2,13 @@
 // MakePackage words it), the make, its install, and Save as .pbpkg….
 import fs from "node:fs";
 import path from "node:path";
+import { checkWithin } from "@paperboatlab/ui/write-server";
 import { say } from "../../shared/messages.ts";
 import type { Entry } from "../../shared/types.ts";
 import { FolderError } from "../folder.ts";
 import { cli, cliFailed, paperboat } from "../hubs.ts";
 import { installMade, LICENCE, make, makeDry, makeFiles, NAME } from "../make.ts";
-import { real, within } from "../paths.ts";
+import { real, staysIn, within } from "../paths.ts";
 import type { Ctx, FolderCtx, Routes } from "./context.ts";
 
 export const makeRoutes: Routes<FolderCtx> = {
@@ -56,6 +57,12 @@ async function makeOrDry({ body, url, folder, ws, madeHere }: FolderCtx) {
   if (inHub && !hub) throw new FolderError(say("julix.msg.not-in-hub"));
   if (!inHub && (!path.isAbsolute(to) || !fs.statSync(to, { throwIfNoEntry: false })?.isDirectory()))
     throw new FolderError(say("julix.msg.which-folder"));
+  // what the CLI writes in the opened folder stays in it
+  const manifest = path.join(inHub ? path.join(folder.root, "packages") : to, name, "paperboat-package.toml");
+  if (inHub) {
+    checkWithin(folder.root, manifest);
+    checkWithin(folder.root, path.join(folder.root, ".malachite", "hub.toml"));
+  } else staysIn(folder.root, manifest);
   const made = await make(cli(5 * 60_000), {
     name,
     files: abs,
@@ -69,12 +76,13 @@ async function makeOrDry({ body, url, folder, ws, madeHere }: FolderCtx) {
 /** What needs no folder open: the made package names its own. */
 export const packRoutes: Routes<Ctx> = {
   // Save as .pbpkg… (`package pack`): a made package's folder, into a folder
-  "POST /api/make/pack": async ({ str, madeFolder }) => {
+  "POST /api/make/pack": async ({ str, madeFolder, folder }) => {
     const from = madeFolder(str("folder")),
       to = str("to");
     for (const f of [from, to])
       if (!path.isAbsolute(f) || !fs.statSync(f, { throwIfNoEntry: false })?.isDirectory())
         throw new FolderError(say("julix.msg.not-a-folder", { path: f }));
+    staysIn(folder()?.root, path.join(to, `${path.basename(from)}.pbpkg`));
     return await paperboat(["package", "pack", from, "--to", to], 5 * 60_000).catch((e) => {
       throw cliFailed(e);
     });

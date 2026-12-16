@@ -224,9 +224,20 @@ class RunOutput {
     this.emit({ type: "run", run: this.run });
   }
 
+  /** What Julix couldn't keep of the run, said in its output. */
+  notKept(what: string, e: unknown) {
+    this.put({ type: "stream", name: "stderr", text: `${what} isn't saved: ${(e as Error).message}\n` });
+  }
+
   /** An image or JulixPlot figure the run showed, as its next figure; false when `data` holds none. */
   figure(data: Record<string, string>, seq?: number) {
-    const mime = this.store.save(this.run.id, this.figures + 1, data, seq);
+    let mime: string | undefined;
+    try {
+      mime = this.store.save(this.run.id, this.figures + 1, data, seq);
+    } catch (e) {
+      this.notKept("the figure", e);
+      return true;
+    }
     if (!mime) return false;
     this.put({ type: "figure", n: ++this.figures, mime });
     return true;
@@ -276,10 +287,11 @@ export class JuliaSession {
     this.folder = folder;
     this.control = control;
     this.emit = emit;
-    this.figures = new Figures(path.join(folder.data, "figures"), {
+    const drawer = {
       up: () => !!this.session,
-      draw: (seq, id, format) => this.drawKept(seq, id, format),
-    });
+      draw: (seq: number, id: string, format: "svg" | "png") => this.drawKept(seq, id, format),
+    };
+    this.figures = new Figures(path.join(folder.data, "figures"), drawer, folder.dataRoot);
     control.onEvent = (e) => {
       this.emit({ type: "runtime", event: e });
       const news = packageNews(e, PACKAGE_KINDS); // a package of a kind Julix uses, installed or removed anywhere
@@ -516,7 +528,11 @@ export class JuliaSession {
     }
     await this.refreshVariables(); // before "done", so a finished run never shows the variables before it
     run.state = state;
-    if (out.figures) this.figures.record(run);
+    try {
+      if (out.figures) this.figures.record(run);
+    } catch (e) {
+      out.notKept("the run's figures' record", e); // never a rejection: the runs after this one wait on it
+    }
     if (this.running === run) this.running = undefined;
     out.send();
   }

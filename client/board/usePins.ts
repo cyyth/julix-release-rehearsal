@@ -67,6 +67,6 @@ export function usePins(file: string, cards: readonly BoardCard[], fail: (e: unk
     [file],
   );
   /** Card `id`'s copy taken away beside the Board's file (the page still has it, for an Undo). */
-  const forget = useCallback((id: string, on = file) => api.forgetPin(on, id).catch(() => {}), [file]);
+  const forget = useCallback((id: string, on = file) => api.forgetPin(on, id).catch(fail), [file, fail]);
   return useMemo(() => ({ of, load, keep, took, forget }), [of, load, keep, took, forget]);
 }

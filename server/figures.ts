@@ -3,6 +3,7 @@
 // draws it); the session keeps a copy of the newest (KEEP) so JulixPlot can draw it as SVG or PNG for Save.
 import fs from "node:fs";
 import path from "node:path";
+import { checkWithin, removeWithin, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { say, type MessageId } from "../shared/messages.ts";
 import { FIGURE, type Figure, type Run } from "../shared/types.ts";
 import { FolderError } from "./folder.ts";
@@ -46,11 +47,34 @@ export class Figures {
 
   private root: string;
   private session: Drawer;
+  private within: string | undefined;
 
-  /** `root`: the folder's `.julix/figures`. */
-  constructor(root: string, session: Drawer) {
+  /** `root`: the folder's `.julix/figures`. `within`: the folder every change stays in (the server always gives it). */
+  constructor(root: string, session: Drawer, within?: string) {
     this.root = root;
     this.session = session;
+    this.within = within;
+  }
+
+  private write(file: string, data: string | Uint8Array) {
+    writeWhole(file, data, { within: this.within });
+  }
+
+  /** Refuses a change at `p` that would not stay in the folder. */
+  private stays(p: string) {
+    if (this.within) checkWithin(this.within, p);
+  }
+
+  private move(from: string, to: string) {
+    this.stays(from);
+    this.stays(to);
+    fs.renameSync(from, to);
+  }
+
+  /** A folder of Julix's own and all in it, gone. */
+  private drop(dir: string) {
+    if (this.within) removeWithin(this.within, dir);
+    else fs.rmSync(dir, { recursive: true, force: true });
   }
 
   dir(run?: string) {
@@ -68,20 +92,20 @@ export class Figures {
   save(run: string, n: number, data: Record<string, string>, seq?: number) {
     const mime = IMAGES.find((m) => data[m]);
     if (!mime) return undefined;
-    const dir = this.dir(run);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, `${n}.${EXT[mime]}`),
+    // shown (display): JulixKeep counted it too; a run's last value: kept after the run (keep(ans)), its count given.
+    // Counted before the write, so one that fails doesn't put the count out of step
+    const count = mime === FIGURE ? (seq ?? ++this.shown) : 0;
+    this.write(
+      path.join(this.dir(run), `${n}.${EXT[mime]}`),
       mime === "image/png" ? Buffer.from(data[mime], "base64") : data[mime],
     );
-    // shown (display): JulixKeep counted it too; a run's last value: kept after the run (keep(ans)), its count given
-    if (mime === FIGURE) this.remember(`${run}/${n}`, seq ?? ++this.shown, data[mime]);
+    if (mime === FIGURE) this.remember(`${run}/${n}`, count, data[mime]);
     return mime;
   }
 
   /** The run's record beside its figures (the list shows where each came from). */
   record(run: Run) {
-    fs.writeFileSync(path.join(this.dir(run.id), "run.json"), JSON.stringify({ ...run, outputs: undefined }));
+    this.write(path.join(this.dir(run.id), "run.json"), JSON.stringify({ ...run, outputs: undefined }));
   }
 
   /** Every figure kept, newest run first. */
@@ -135,7 +159,7 @@ export class Figures {
       throw new Error("a preview is a small PNG");
     if (!fs.existsSync(path.join(this.dir(run), `${n}.json`)))
       throw new FolderError(say("julix.msg.figure-unknown"), 404);
-    fs.writeFileSync(path.join(this.dir(run), `${n}.thumb.png`), bytes);
+    this.write(path.join(this.dir(run), `${n}.thumb.png`), bytes);
   }
 
   /** A JulixPlot figure kept to save (KEEP): its count and its id, which its scene carries; the newest KEPT. */
@@ -204,15 +228,18 @@ export class Figures {
     // in the order they were taken, so the oldest are the first by name
     const token = `${Date.now().toString(36)}-${(++this.takings).toString(36).padStart(6, "0")}`;
     const to = path.join(this.undoDir(token), run);
+    // both ends before anything moves, so a refusal leaves the run as it was
+    this.stays(path.join(from, taken[0]));
+    this.stays(path.join(to, taken[0]));
     fs.mkdirSync(to, { recursive: true });
-    for (const f of taken) fs.renameSync(path.join(from, f), path.join(to, f));
+    for (const f of taken) this.move(path.join(from, f), path.join(to, f));
     const left = all.some((f) => /^\d+\.(json|svg|png)$/.test(f) && !taken.includes(f));
     const record = path.join(from, "run.json");
     if (fs.existsSync(record)) {
-      if (left) fs.copyFileSync(record, path.join(to, "run.json"));
-      else fs.renameSync(record, path.join(to, "run.json"));
+      if (left) writeNew(path.join(to, "run.json"), fs.readFileSync(record), { within: this.within });
+      else this.move(record, path.join(to, "run.json"));
     }
-    if (!left) fs.rmSync(from, { recursive: true, force: true });
+    if (!left) this.drop(from);
     const kept: [string, { seq: number; id: string }][] = [];
     for (const f of taken) {
       const n = /^(\d+)\./.exec(f)?.[1];
@@ -225,7 +252,12 @@ export class Figures {
     // the oldest takings go for good
     const tokens = fs.readdirSync(this.undoDir()).sort();
     for (const t of tokens.slice(0, Math.max(0, tokens.length - UNDOS))) {
-      fs.rmSync(this.undoDir(t), { recursive: true, force: true });
+      // the figures are taken: one that can't go now stays, and the token still reaches the page
+      try {
+        this.drop(this.undoDir(t));
+      } catch (e) {
+        console.error(`julix: figures: ${(e as Error).message}`);
+      }
       this.away.delete(t);
     }
     return token;
@@ -237,13 +269,20 @@ export class Figures {
     if (!/^[\w-]+$/.test(token)) return false;
     const from = this.undoDir(token);
     if (!fs.existsSync(from)) return false;
-    for (const run of fs.readdirSync(from)) {
+    const runs = fs.readdirSync(from).map((run) => [run, fs.readdirSync(path.join(from, run))] as const);
+    // all of it looked at before any moves: a refusal leaves what was taken whole, to bring back later
+    for (const [run, files] of runs)
+      for (const f of files) {
+        this.stays(path.join(from, run, f));
+        this.stays(path.join(this.dir(run), f));
+      }
+    for (const [run, files] of runs) {
       const dir = this.dir(run);
       fs.mkdirSync(dir, { recursive: true });
-      for (const f of fs.readdirSync(path.join(from, run)))
-        if (!fs.existsSync(path.join(dir, f))) fs.renameSync(path.join(from, run, f), path.join(dir, f));
+      for (const f of files)
+        if (!fs.existsSync(path.join(dir, f))) this.move(path.join(from, run, f), path.join(dir, f));
     }
-    fs.rmSync(from, { recursive: true, force: true });
+    this.drop(from);
     for (const [k, v] of this.away.get(token) ?? []) this.kept.set(k, v);
     this.away.delete(token);
     return true;

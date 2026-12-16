@@ -1,8 +1,9 @@
 // The examples (paperboat#72, #75, #296): the list for Ctrl K, opening one in place, its Copy, and the offer to install
 // the package an example comes with.
+import path from "node:path";
 import { cliFailed, copyExample, installPackage, openExample, packagePlan } from "../hubs.ts";
 import { exampleLocked } from "../folder.ts";
-import { absolute } from "../paths.ts";
+import { absolute, staysIn } from "../paths.ts";
 import { type Ctx, Reply, type Routes } from "./context.ts";
 
 export const exampleRoutes: Routes<Ctx> = {
@@ -41,10 +42,11 @@ export const exampleRoutes: Routes<Ctx> = {
     return new Reply(r && typeof r === "object" && "install" in r ? 409 : 200, r);
   },
   // the banner's Copy: into `to`, the copy opened in a new window
-  "POST /api/examples/copy": async ({ str, known }) => {
+  "POST /api/examples/copy": async ({ str, known, folder }) => {
     const to = absolute(str("to")); // a whole path, so never an option
     await known.ready;
     if (known.locked(to)) throw exampleLocked(str("to")); // a copy goes outside the examples
+    staysIn(folder()?.root, path.join(to, "example.toml"));
     return await copyExample(str("id"), to).catch((e) => {
       throw cliFailed(e);
     });

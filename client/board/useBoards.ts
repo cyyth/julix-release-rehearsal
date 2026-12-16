@@ -418,9 +418,9 @@ export function useBoards(
     [chain, display, draft, fail, last, make, reload, sent, setLast],
   );
 
-  /** The Board and its file gone; what Undo needs to bring it back. */
+  /** The Board and its file gone; `done` is told once they are, with what Undo needs to bring it back. */
   const remove = useCallback(
-    (file: string): BoardFile | undefined => {
+    (file: string, done?: (was: BoardFile) => void) => {
       const was = listRef.current.find((b) => b.file === file);
       if (!was) return;
       const e = entries.current.get(file);
@@ -431,10 +431,17 @@ export function useBoards(
       entries.current.delete(file);
       display(file, null);
       // a Board the server never had is only taken off the page
-      if (!e || e.base !== null || e.flying) sent(chain(file, () => api.removeBoard(file))).catch(fail);
-      return was;
+      if (!e || e.base !== null || e.flying)
+        sent(chain(file, () => api.removeBoard(file))).then(
+          () => done?.(was),
+          (err) => {
+            fail(err);
+            reload(); // refused: the Board is still there
+          },
+        );
+      else done?.(was);
     },
-    [chain, display, fail, sent],
+    [chain, display, fail, reload, sent],
   );
 
   /** A Board brought back (Undo of its removal), in its own file again. */
