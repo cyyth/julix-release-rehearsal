@@ -68,6 +68,7 @@ export function useRuns(o: RunsOf) {
     (kind: "file" | "cell" | "line", code?: string, line = 1, debug = false) => {
       if (kind === "file" && paused && !debug) return command("continue"); // F5 while a debug run waits goes on
       if (!current || extOf(current) !== "jl") return; // as the Run key: off, and its hover says why
+      if (doc?.notText && doc.path === current) return; // no text to run: its tab says so
       if (asking()) return; // the script changed on disk: which text runs waits for the answer
       const now = draftRef.current ?? doc?.text ?? "";
       if (draftRef.current !== null) save(current, draftRef.current);

@@ -3,6 +3,7 @@
 // it inside the folder. The examples are not here: they open from Ctrl K (server/hubs.ts, `paperboat example`).
 // An example opened in place is read-only (server/examples.ts): `locked` says which paths are an example's, and
 // every write there is refused; what Julix keeps for it (figures) goes to `data`, a scratch folder outside it.
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -84,6 +85,17 @@ function walk(root: string, dir: string): Entry[] {
 /** What a save names as the file it changes (GET /api/file gives it, PUT /api/file checks it). */
 export const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
+/** `bytes` as the UTF-8 text they are; refused (415) when they are none, a NUL (a binary file, UTF-16) or no UTF-8
+ *  (Latin-1), as the kit's preview reads them: written back, such a text loses bytes (julix#335). */
+function utf8(bytes: Buffer, rel: string): string {
+  if (bytes.includes(0) || !isUtf8(bytes)) throw new FolderError(say("julix.msg.not-text", { path: rel }), 415);
+  return bytes.toString("utf8");
+}
+
+/** The text a save of `abs` would write over (undefined: no file there); a file that isn't text is never written over. */
+export const textAt = (abs: string, rel: string) =>
+  fs.existsSync(abs) && fs.statSync(abs).isFile() ? utf8(fs.readFileSync(abs), rel) : undefined;
+
 /** A write refused: the path is an example's (copy it to change it). */
 /** An example's refusal of a write to `path`. */
 export const exampleLocked = (path: string) => new FolderError(say("julix.msg.example-locked", { path }), 403);
@@ -145,8 +157,9 @@ export class Folder {
     return walk(this.root, this.root);
   }
 
+  /** A file's text; refused when it isn't UTF-8 text. */
   read(rel: string): string {
-    return this.bytes(rel).toString("utf8");
+    return utf8(this.bytes(rel), rel);
   }
 
   private bytes(rel: string): Buffer {
@@ -159,13 +172,14 @@ export class Folder {
   /** Writes a file whole (the kit's `writeWhole`: a reader never sees half of it, a read-only file is refused). A link
    *  stays a link and its file is saved, as long as that file is in the folder.
    *  `base`: the hash of the text the change was made to; refused (409) when the file now holds something else (changed
-   *  elsewhere since it was read). */
+   *  elsewhere since it was read), and (415) when it holds something that isn't text. */
   write(rel: string, text: string, base?: string) {
     const abs = this.writable(rel);
     // checked last, right before the new text takes the file's place: a write from elsewhere can still land between
     // the two (no lock across editors), but only in that instant, not while the text was being written
     const check = () => {
-      if (base !== undefined && fs.existsSync(abs) && hashOf(fs.readFileSync(abs, "utf8")) !== base)
+      const now = textAt(abs, rel);
+      if (base !== undefined && now !== undefined && hashOf(now) !== base)
         throw new FolderError(say("julix.msg.changed-on-disk", { path: rel }), 409);
     };
     writeWhole(abs, text, { check, followLink: true, within: this.root });

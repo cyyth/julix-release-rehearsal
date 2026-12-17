@@ -149,6 +149,8 @@ export function ScriptPanel({
           doc.path === current &&
           (mediaOf(doc.path) === "image" ? (
             <p className="empty-state">An image: Julix edits scripts and text.</p>
+          ) : doc.notText ? (
+            <p className="empty-state">Not a text file: Julix opens only UTF-8 text.</p>
           ) : (
             <>
               {isWebPage(doc.path) && <WebPageBar path={doc.path} />}

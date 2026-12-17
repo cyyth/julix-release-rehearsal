@@ -349,6 +349,11 @@
       "title": "{path} exists"
     },
     {
+      "id": "julix.msg.not-text",
+      "kind": "message",
+      "title": "{path} isn't UTF-8 text"
+    },
+    {
       "id": "julix.msg.changed-on-disk",
       "kind": "message",
       "title": "{path} changed on disk"

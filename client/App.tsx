@@ -818,7 +818,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     readOnly,
     current,
     preview,
-    doc: !!doc,
+    doc: !!doc && !doc.notText,
+    notText: !!doc?.notText && doc.path === current,
     hubs: hubs.length > 0,
     recent: recentItems,
     undo: {
@@ -931,7 +932,9 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     if (search || dialog === "settings") readHubs();
   }, [search, dialog, readHubs]);
 
-  const isJl = !!current && extOf(current) === "jl";
+  // the shown file isn't text (its tab says so): nothing of it is edited, saved or run
+  const notText = !!doc?.notText && doc.path === current;
+  const isJl = !!current && extOf(current) === "jl" && !notText;
   const scriptCells = useMemo(() => (isJl ? cells(text) : []), [isJl, text]);
   const julia = runs.findLast((r) => r.runtime)?.runtime;
   // the well's Open in Malachite: the hub this window works in, in Malachite (a morph of this window, or a new one)

@@ -61,6 +61,8 @@ export type CommandsOf = {
   current: string | null;
   preview: string | null;
   doc: boolean;
+  /** The shown file isn't UTF-8 text: no editor, nothing to save or run. */
+  notText: boolean;
   hubs: boolean;
   recent: MenuEntry[];
   /** Files' undo while the tree had the focus last ("Undo rename of fit.jl"), else the script's. */
@@ -117,10 +119,15 @@ export type CommandsOf = {
 };
 
 const base = (p: string) => p.split("/").pop() ?? p;
+const NOT_TEXT = "not a UTF-8 text file";
 const isJl = (p: string | null) => !!p && /\.jl$/i.test(p);
 
 export function julixCommands(c: CommandsOf): Command[] {
-  const noScript = { enabled: isJl(c.current), why: "open a .jl script first", when: SCRIPT };
+  const noScript = {
+    enabled: isJl(c.current) && !c.notText,
+    why: c.notText ? NOT_TEXT : "open a .jl script first",
+    when: SCRIPT,
+  };
   const folder = { enabled: !!c.ws, why: "no folder open", when: "a folder or hub is open" };
   const u = c.undo;
   return [
@@ -139,9 +146,12 @@ export function julixCommands(c: CommandsOf): Command[] {
       onCloseFile: c.on.closeFile,
       onCloseWorkspace: c.on.closeWorkspace,
       onSettings: () => c.on.settings(),
-    }).map((x) =>
-      c.readOnly && (x.id === "file.new" || x.id === "file.save") ? { ...x, enabled: false, why: LOCKED } : x,
-    ),
+    }).map((x) => {
+      if (c.readOnly && (x.id === "file.new" || x.id === "file.save")) return { ...x, enabled: false, why: LOCKED };
+      return c.notText && (x.id === "file.save" || x.id === "file.saveAs")
+        ? { ...x, enabled: false, why: NOT_TEXT }
+        : x;
+    }),
     // Files' step while the tree had the focus last ("Undo rename of fit.jl"), else the script's ("Undo typing")
     u.files
       ? {

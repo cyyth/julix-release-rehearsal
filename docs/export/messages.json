@@ -438,6 +438,17 @@
       "fix": "Choose another name."
     },
     {
+      "id": "julix.msg.not-text",
+      "level": "error",
+      "from": "server",
+      "title": "{path} isn't UTF-8 text",
+      "params": {
+        "path": "the file"
+      },
+      "meaning": "The file holds something else than UTF-8 text: binary data, or text in another encoding, such as Latin-1 or UTF-16. Julix doesn't open it in the editor and never saves over it, as that would damage it.",
+      "fix": "Open it with the program it belongs to. A text in another encoding opens once that program saves it as UTF-8."
+    },
+    {
       "id": "julix.msg.changed-on-disk",
       "level": "error",
       "from": "server",

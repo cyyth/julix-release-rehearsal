@@ -21,6 +21,10 @@ type Theirs = ReturnType<typeof useTheirs>;
 /** What closes and what then, asked first about `path`'s unsaved typing. */
 export type Closing = { path: string; what?: string; run: () => void };
 
+/** A file the server won't read as text (415): the document that stands for it. */
+const notText = (path: string, e: unknown): Doc | null =>
+  (e as { status?: number }).status === 415 ? { path, text: "", hash: "", notText: true } : null;
+
 const under = (x: string, p: string) => x === p || x.startsWith(`${p}/`);
 
 /** The editor on the page (CodeMirror's view), for the Edit menu. */
@@ -119,7 +123,7 @@ export function useDocument(o: DocumentOf) {
     (d: Doc) => {
       const v = editorView(),
         same = docRef.current?.path === d.path;
-      setDoc((o) => (o && o.path === d.path ? { ...o, text: d.text, hash: d.hash } : d));
+      setDoc(d);
       if (same && v) reloadText(v, d.text);
       putDraft(null);
     },
@@ -135,7 +139,7 @@ export function useDocument(o: DocumentOf) {
         (d) => {
           if (currentRef.current !== p) return;
           if (draftRef.current === null) {
-            if (docRef.current?.text !== d.text) fromDisk(d);
+            if (docRef.current?.notText || docRef.current?.text !== d.text) fromDisk(d);
             return;
           }
           if (d.text === draftRef.current) {
@@ -143,7 +147,11 @@ export function useDocument(o: DocumentOf) {
             setDoc((o) => (o && o.path === p ? { ...o, text: d.text, hash: d.hash } : o));
           } else if (d.text !== docRef.current?.text && !ours(p, d.text)) setTheirs(d); // not our own save coming back
         },
-        () => {},
+        // it isn't text any more: its tab says so. Unsaved typing stays; a save of it is refused and says why
+        (e) => {
+          const d = notText(p, e);
+          if (d && currentRef.current === p && draftRef.current === null) setDoc(d);
+        },
       );
     },
     [putDraft, setTheirs, fromDisk],
@@ -171,8 +179,9 @@ export function useDocument(o: DocumentOf) {
           if (currentRef.current === p) fromDisk(d);
         },
         (e) => {
-          setDoc(null);
-          fail(e);
+          const d = notText(p, e);
+          setDoc(d);
+          if (!d) fail(e);
         },
       );
     },

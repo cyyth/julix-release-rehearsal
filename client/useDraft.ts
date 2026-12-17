@@ -3,8 +3,9 @@
 // use both.
 import { useCallback, useRef, useState, type RefObject } from "react";
 
-/** A file's text as read or saved, with the hash the server gave it. */
-export type Doc = { path: string; text: string; hash: string };
+/** A file's text as read or saved, with the hash the server gave it. `notText`: the file isn't UTF-8 text, so it has
+ *  neither and no editor shows it. */
+export type Doc = { path: string; text: string; hash: string; notText?: true };
 
 /** What is typed and not yet saved: `draftRef` has it as typed; `draft`, what the page draws from it (the tab's dot,
  *  the cell count), follows at once when the script becomes or stops being unsaved, else when typing pauses, so a key

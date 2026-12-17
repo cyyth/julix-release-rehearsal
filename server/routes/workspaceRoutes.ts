@@ -6,7 +6,7 @@ import path from "node:path";
 import { writeWhole } from "@paperboatlab/ui/write-server";
 import { say } from "../../shared/messages.ts";
 import { paperboatVersion } from "../control.ts";
-import { exampleLocked, FolderError } from "../folder.ts";
+import { exampleLocked, FolderError, textAt } from "../folder.ts";
 import { cliFailed, installedApps, paperboat } from "../hubs.ts";
 import { juliaState } from "../peek.ts";
 import { absolute, documents, throughLink } from "../paths.ts";
@@ -48,7 +48,8 @@ export const workspaceRoutes: Routes<Ctx> = {
     if (known.locked(abs)) throw exampleLocked(str("path"));
     if (body.new === true && fs.existsSync(abs))
       throw new FolderError(say("julix.msg.exists", { path: str("path") }), 409);
-    writeWhole(abs, str("text"), throughLink(folder()?.root, abs));
+    const check = () => void textAt(abs, str("path")); // never over a file that isn't text
+    writeWhole(abs, str("text"), { ...throughLink(folder()?.root, abs), check });
     return await openFile(abs);
   },
   "GET /api/recent": async ({ known }) => {
