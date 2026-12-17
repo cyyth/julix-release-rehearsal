@@ -27,6 +27,7 @@ import { cellAround, cellAt, isHead } from "./cells.ts";
 import { elementType, showNum } from "../shared/numbers.ts";
 import { api, type Breakpoint, type Variable } from "./api.ts";
 import type { Result } from "./results.ts";
+import { editorText, scriptText } from "./scriptText.ts";
 
 function cellLines(view: EditorView): DecorationSet {
   const doc = view.state.doc,
@@ -511,6 +512,21 @@ export function Code({
     [],
   );
   const language = useMemo(() => languageFor(path), [path]);
+  const value = useMemo(() => editorText(text), [text]);
+  const edited = useRef(onChange);
+  edited.current = onChange;
+  const fileText = useMemo(
+    () => [
+      scriptText,
+      EditorView.updateListener.of((u) => {
+        const format = u.view.plugin(scriptText);
+        if (format && u.transactions.some((t) => t.docChanged && !t.isUserEvent("reload"))) {
+          edited.current(format.serialize(u.state.doc.toString()));
+        }
+      }),
+    ],
+    [],
+  );
   const fig = useRef(onFigure),
     bp = useRef(onBreakpoint),
     bpMenu = useRef(onBreakpointMenu);
@@ -519,8 +535,9 @@ export function Code({
   bpMenu.current = onBreakpointMenu;
   // biome-ignore lint/correctness/useExhaustiveDependencies: rebuilt when the target of a busy state changes (busy?.to), not on each of its other changes
   const extra = useMemo(
-    () =>
-      language.id === "julia"
+    () => [
+      fileText,
+      ...(language.id === "julia"
         ? [
             cells,
             busy ? running(busy) : [],
@@ -532,13 +549,14 @@ export function Code({
               (l, x, y) => bpMenu.current?.(l, x, y),
             ),
           ]
-        : undefined,
-    [language, busy?.from, busy?.to, results, variables, breakpoints, stopAt],
+        : []),
+    ],
+    [fileText, language, busy?.from, busy?.to, results, variables, breakpoints, stopAt],
   );
   return (
     <Editor
-      value={text}
-      onChange={onChange}
+      value={value}
+      onView={(view) => view?.plugin(scriptText)?.reset(text)}
       onPos={onPos}
       language={language}
       session={language.runtime === "julia" ? session : undefined}

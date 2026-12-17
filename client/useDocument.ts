@@ -4,12 +4,13 @@
 // for its script till one does, whatever shows meanwhile (julix#320). The saves of one file go one after the other
 // (julix#324), and one made before a question about the file doesn't answer it or ask it again (julix#339).
 import type { useToasts } from "@paperboatlab/ui";
-import { DocStates, reloadText } from "@paperboatlab/ui/editor";
+import { DocStates } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { EditorView } from "@codemirror/view";
 import { type RefObject, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api, type Workspace } from "./api.ts";
 import { toast } from "./help.ts";
+import { reloadScript } from "./scriptText.ts";
 import { usePage } from "./state/page.tsx";
 import { moveIn } from "./state/tabs.ts";
 import type { Doc, useDraft, useTheirs } from "./useDraft.ts";
@@ -117,14 +118,14 @@ export function useDocument(o: DocumentOf) {
   };
   const textOf = (p: string) =>
     (p === currentRef.current ? draftRef.current : null) ?? left.current.get(p)?.text ?? docRef.current?.text ?? "";
-  /** The text on disk shown: a new file mounts with it; the one that shows takes it in place (the kit's
-   *  `reloadText`), as one step Ctrl Z takes back, and it isn't unsaved typing. */
+  /** The text on disk shown: a new file mounts with it; the one that shows takes it in place
+   *  as one step Ctrl Z takes back, and it isn't unsaved typing. */
   const fromDisk = useCallback(
     (d: Doc) => {
       const v = editorView(),
         same = docRef.current?.path === d.path;
       setDoc(d);
-      if (same && v) reloadText(v, d.text);
+      if (same && v) reloadScript(v, d.text);
       putDraft(null);
     },
     [putDraft],
