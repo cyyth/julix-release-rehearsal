@@ -801,7 +801,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
 
   useRunKeys({ run, paused, debugging, command, setDialog });
 
-  // Screenshot and annotate (Alt S, the kit's): Save writes into the folder's screenshots/; none in an example
+  // Screenshot and annotate (the kit's): Save writes into the folder's screenshots/; none in an example
   const shot = useScreenshot({
     app: "julix",
     folder: ws?.name,

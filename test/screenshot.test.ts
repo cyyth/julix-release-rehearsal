@@ -1,6 +1,6 @@
-// Screenshot and annotate (Alt S, the kit's useScreenshot) in Julix: the server writes only screenshots into the
+// Screenshot and annotate (the kit's useScreenshot) in Julix: the server writes only screenshots into the
 // folder's screenshots/ (never into an example, never anything else), then in a browser (needs the built page and a
-// Chrome, as figureSave.test.ts): Alt S, Light and dark, a number on the Script panel, Ctrl S, and the folder has the
+// Chrome, as figureSave.test.ts): View > Screenshot and annotate…, Light and dark, a box on the Script panel, Ctrl S, and the folder has the
 // two images and the scene Shots reads.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -92,7 +92,7 @@ test("the server writes screenshots and their scene into screenshots/, and nothi
   }
 });
 
-test("in a browser: Alt S, Light and dark, a number on the Script panel, Ctrl S: the images and the scene in screenshots/", {
+test("in a browser: View > Screenshot and annotate, Light and dark, a box on the Script panel, Ctrl S: the images and the scene in screenshots/", {
   skip,
   timeout: 120_000,
 }, async () => {
@@ -111,24 +111,26 @@ test("in a browser: Alt S, Light and dark, a number on the Script panel, Ctrl S:
     const script = p.locator('[data-help="julix.panel.script"]');
     await script.waitFor();
 
-    await p.keyboard.press("Alt+s");
+    await p.getByRole("menubar").getByRole("menuitem", { name: "View", exact: true }).click();
+    await p.getByRole("menuitem", { name: /^Screenshot and annotate/ }).click();
     const ask = p.getByRole("dialog", { name: "Screenshot" });
     await ask.getByText("Light and dark").click();
     await ask.getByRole("button", { name: /^Capture/ }).click();
     const win = p.getByRole("dialog", { name: "Screenshot and annotate" });
     await win.waitFor();
-    assert.equal(await win.locator(".dialog-head .tag").first().textContent(), "Julix");
 
-    // N, then a click in the middle of the Script panel as the capture shows it
-    await p.keyboard.press("n");
+    // B, then Ctrl and a click in the middle of the Script panel as the capture shows it: the box takes the panel
+    await p.keyboard.press("b");
     await p.mouse.move(1, 1);
     await p.waitForTimeout(300); // the browser's "sharing this tab" bar: the page settles first
     const box = await script.boundingBox();
-    const size = ((await win.locator(".dialog-head .tag").nth(1).textContent()) ?? "").split(" × ").map(Number);
+    const size = ((await win.locator(".dialog-head .tag").first().textContent()) ?? "").split(" × ").map(Number);
     const img = await win.locator(".shot-image").boundingBox();
     assert.ok(box && img && size[0] > 0, "the panel and the capture");
     const s = img.width / size[0];
+    await p.keyboard.down("ControlOrMeta");
     await p.mouse.click(img.x + (box.x + box.width / 2) * s, img.y + (box.y + box.height / 2) * s);
+    await p.keyboard.up("ControlOrMeta");
     await win.locator(".shot-mark").first().waitFor();
     assert.equal(await win.locator(".shot-mark code").first().textContent(), 'help "julix.panel.script"');
 
@@ -148,12 +150,12 @@ test("in a browser: Alt S, Light and dark, a number on the Script panel, Ctrl S:
       const b = fs.readFileSync(path.join(dir, `run-a-cell-${t}.webp`));
       assert.equal(b.subarray(8, 12).toString(), "WEBP", t);
     }
-    // the scene as Shots reads it: Julix on the folder, both themes (the default: no line), the number on the Script
+    // the scene as Shots reads it: Julix on the folder, both themes (the default: no line), the box on the Script
     // panel (the kit's tests check the format whole)
     const text = fs.readFileSync(path.join(dir, "run-a-cell.scene.toml"), "utf8");
     assert.match(text, /^app = "julix"$/m);
     assert.match(text, /^\[open\]\nlaunch = "julix"\nfolder = "\.\."$/m);
-    assert.match(text, /^\[\[mark\]\]\nkind = "number"\nn = 1\non = \{ help = "julix\.panel\.script" \}$/m);
+    assert.match(text, /^\[\[mark\]\]\nkind = "box"\non = \{ help = "julix\.panel\.script" \}$/m);
     assert.doesNotMatch(text, /^themes/m);
     assert.ok(!fs.existsSync(path.join(ws, "screenshots", "main.jl")));
   } finally {

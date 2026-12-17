@@ -221,6 +221,8 @@ test("rows dragged together: one question for all, all move or none, and one Und
     fs.writeFileSync(path.join(ws, "big", n), `x = ${i}\n`);
     fs.writeFileSync(path.join(ws, "more", n), `y = ${i}\n`);
   }
+  fs.mkdirSync(path.join(ws, "src"));
+  fs.writeFileSync(path.join(ws, "src", "c.jl"), "c = 3\n");
   fs.writeFileSync(path.join(ws, "a.jl"), "a = 1\n");
   fs.writeFileSync(path.join(ws, "b.jl"), "b = 2\n");
   fs.writeFileSync(path.join(ws, "dest", "keep.jl"), "k = 1\n");
@@ -254,9 +256,20 @@ test("rows dragged together: one question for all, all move or none, and one Und
     await question.getByRole("button", { name: "Move", exact: true }).click();
     await waitFor(() => away() && !there("big") && !there("more") && !there("a.jl"));
 
-    // one step: the toast's one Undo brings all three back
-    await page.locator(".toast", { hasText: "3 files" }).getByRole("button", { name: "Undo" }).click();
+    // one step: the toast's one Undo brings all three back. Folders are among them, so the words count items
+    await page.locator(".toast", { hasText: "Moved 3 items" }).getByRole("button", { name: "Undo" }).click();
     await waitFor(() => home() && !there("dest/big") && !there("dest/more") && !there("dest/a.jl"));
+    await page.locator(".toast", { hasText: "Moved 3 items back to" }).waitFor();
+
+    // rows from two folders: Undo takes each back to its own, and its words name neither
+    await row("src").waitFor();
+    if ((await row("src").getAttribute("aria-expanded")) !== "true") await row("src").click();
+    await choose("a.jl", "src/c.jl");
+    await row("a.jl").dragTo(row("dest"));
+    await waitFor(() => there("dest/a.jl") && there("dest/c.jl"));
+    await page.locator(".toast", { hasText: "Moved 2 items" }).getByRole("button", { name: "Undo" }).click();
+    await waitFor(() => there("a.jl") && there("src/c.jl") && !there("dest/a.jl") && !there("dest/c.jl"));
+    await page.locator(".toast", { hasText: "Moved 2 items back to their folders" }).waitFor();
 
     // a name taken for the second: the first goes back, nothing moved
     for (const name of ["big", "more", "a.jl"]) await row(name).waitFor(); // the tree drawn with them back

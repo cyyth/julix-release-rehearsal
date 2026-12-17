@@ -302,15 +302,6 @@
       "label": "Stop debugging",
       "menu": "Kernel",
       "where": "debug"
-    },
-    {
-      "keys": "Alt S",
-      "mac": "Option S",
-      "command": "screenshot.annotate",
-      "label": "Screenshot and annotate…",
-      "menu": "View",
-      "where": "window",
-      "from": "kit"
     }
   ]
 }
