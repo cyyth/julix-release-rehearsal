@@ -1,7 +1,7 @@
 {
   "name": "julix",
   "private": true,
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "Paperboat Julix: a Julia workbench",
   "license": "GPL-3.0-only",
   "repository": {

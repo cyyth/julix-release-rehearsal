@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-commands/1",
   "app": "julix",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "commands": [
     {
       "id": "file.new",
