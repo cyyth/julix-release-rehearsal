@@ -50,6 +50,7 @@ test("Vim chosen in Settings: every window has it, i inserts, :w saves, Julix's 
       other = await open();
     assert.equal(await one.locator(".cm-vim-panel").count(), 0);
     await one.keyboard.press("ControlOrMeta+Comma");
+    await one.getByRole("radio", { name: /Straight to the app/ }).click();
     await one.getByRole("dialog").getByText("Editor", { exact: true }).click();
     // the kit's dropdown: a well with the choice and a chevron, opening a menu (a bare <select> read as a text field)
     const keys = one.getByRole("dialog").getByRole("button", { name: "Keys", exact: true });
@@ -70,6 +71,7 @@ test("Vim chosen in Settings: every window has it, i inserts, :w saves, Julix's 
     await one.keyboard.press("Escape");
     const file = path.join(tmp, "home", "settings.json");
     await waitFor(() => fs.existsSync(file) && JSON.parse(fs.readFileSync(file, "utf8"))["editor.keymap"] === "vim");
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).otherFiles, "app");
     await waitFor(async () => /NORMAL/.test(await status(other))); // no reload
 
     // another window (another port's page has none of this one's storage) reads it from the file
