@@ -31,6 +31,7 @@ test("a .md clicked in Julix morphs the page into Malachite at it, after a save;
     cli,
     `#!/bin/sh
 case "$1 $2" in
+  settings*) echo '{"version":1,"rev":1,"otherFiles":"app"}' ;;
   "app list") echo '[{"name":"malachite","label":"Malachite","installed":{},"opens":["md"]},{"name":"julix","label":"Julix","installed":{},"opens":["jl"]}]' ;;
   "app open") echo '{"url":"${there}"}' ;;
   *) echo '{}' ;;
@@ -71,10 +72,10 @@ esac
 
     // the save goes through: the page is Malachite's, at the file, by a morph
     await page.unroute("**/api/file?path=a.jl");
-    await page
-      .getByRole("treeitem", { name: /note\.md/ })
-      .first()
-      .click();
+    await page.keyboard.press("ControlOrMeta+k");
+    const search = page.getByRole("combobox");
+    await search.fill("note.md", { timeout: 5000 });
+    await search.press("Enter");
     await page.waitForURL((u) => u.href.startsWith(`${there}/?open=note.md&morph=`), { timeout: 15_000 });
     assert.equal(fs.readFileSync(a, "utf8"), "x = 1 + 1\n");
   } finally {
@@ -108,7 +109,7 @@ esac
   return { cli, said: () => fs.readFileSync(said, "utf8"), there, malachite };
 }
 
-test("in an example, a .md clicked in Files morphs into Malachite on the example (QA of Morph mode, X1)", {
+test("in an example, a .md previews by default and Open in Malachite morphs into Malachite on the example (QA of Morph mode, X1)", {
   skip,
   timeout: 120_000,
 }, async () => {
@@ -132,6 +133,10 @@ test("in an example, a .md clicked in Files morphs into Malachite on the example
       .getByRole("treeitem", { name: /README\.md/ })
       .first()
       .click();
+    const action = page.getByRole("button", { name: "Open in Malachite", exact: true });
+    await action.waitFor({ timeout: 5000 });
+    assert.equal(page.url(), app.url);
+    await action.click();
     await page.waitForURL((u) => u.href.startsWith(`${s.there}/?open=README.md&morph=`), { timeout: 15_000 });
     assert.match(s.said(), new RegExp(`app open malachite ${ex} --no-open`), "Malachite on the example's own folder");
   } finally {
@@ -164,7 +169,7 @@ test("the hub well's Open in Malachite morphs this window; the CLI opens no wind
   }
 });
 
-test("Files' menu: Open in Malachite on a .md opens it there, as a click does (the Doc bot, julix#175)", {
+test("Files' menu: Open in Malachite on a .md opens it there, even with Preview first (the Doc bot, julix#175)", {
   skip,
   timeout: 120_000,
 }, async () => {

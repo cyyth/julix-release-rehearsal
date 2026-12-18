@@ -105,7 +105,7 @@ export const api = {
   /** A file of the workspace opened: first in recent.json. */
   opened: (path: string) => call("POST", "/api/recent", { path }),
   clearRecent: () => call("POST", "/api/recent/clear", {}),
-  /** The installed apps and the file types each opens (apps.toml `opens`). */
+  /** The apps, their installation status and the file types each opens (apps.toml `opens`). */
   apps: () => call<AppEntry[]>("GET", "/api/apps"),
   /** Another app's page on this workspace, at this file (`paperboat app open <app> <root> --no-open`). */
   openIn: (app: string, path: string) => call<{ url: string }>("POST", "/api/apps/open", { app, path }),

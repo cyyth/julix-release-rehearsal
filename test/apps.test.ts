@@ -1,4 +1,4 @@
-// Morph mode (paperboat-ui#116): a file another app opens. GET /api/apps lists the installed apps with the types
+// Morph mode (paperboat-ui#116): a file another app opens. GET /api/apps lists all apps with the types
 // each opens (apps.toml `opens`); POST /api/apps/open runs `paperboat app open <app> <folder> --no-open` and answers
 // that app's page at the file.
 import assert from "node:assert/strict";
@@ -32,7 +32,10 @@ esac
   try {
     await call("GET", "/api/workspace");
 
-    assert.deepEqual((await call("GET", "/api/apps")).json, [{ name: "malachite", label: "Malachite", opens: ["md"] }]);
+    assert.deepEqual((await call("GET", "/api/apps")).json, [
+      { name: "malachite", label: "Malachite", opens: ["md"], installed: true },
+      { name: "articula", label: "Articula", opens: ["mo"], installed: false },
+    ]);
 
     const r = await call("POST", "/api/apps/open", { app: "malachite", path: "notes/step response.md" });
     assert.equal(r.status, 200);

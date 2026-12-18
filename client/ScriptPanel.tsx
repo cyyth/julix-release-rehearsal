@@ -3,7 +3,8 @@
 import { AppMark, describe, isWebPage, Key, Menu, Spinner, type MenuEntry, WebPageBar } from "@paperboatlab/ui";
 import { EditorTabs, type DocStates, type EditorPos, type EditorSettings } from "@paperboatlab/ui/editor";
 import { mediaOf } from "@paperboatlab/ui/files";
-import { baseName } from "@paperboatlab/ui/workspace";
+import { OpenInKey } from "@paperboatlab/ui/preview";
+import { baseName, fileClick, type AppEntry } from "@paperboatlab/ui/workspace";
 import { useState, useSyncExternalStore } from "react";
 import { session as juliaSession, type Breakpoint } from "./api.ts";
 import type { Cell } from "./cells.ts";
@@ -27,6 +28,8 @@ function Where({ cursor, cells }: { cursor: Cursor; cells: Cell[] }) {
 }
 
 export function ScriptPanel({
+  apps,
+  openOther,
   strip,
   onShow,
   onClose,
@@ -52,6 +55,8 @@ export function ScriptPanel({
   run,
 }: {
   /** The tabs in their order (pinned first). */
+  apps: AppEntry[];
+  openOther: (path: string) => void;
   strip: string[];
   onShow: (path: string) => void;
   onClose: (path: string) => void;
@@ -85,6 +90,7 @@ export function ScriptPanel({
   const { state: page, dispatch } = usePage();
   const { current, preview, pinned } = page.tabs;
   const { state, paused, results, variables } = page.session;
+  const other = current && fileClick(current, { apps, self: "julix", click: "preview" });
   const busy = busyLines(page.session);
   const [bpAt, setBpAt] = useState<{ path: string; line: number; x: number; y: number } | null>(null); // the breakpoint gutter's right-click menu
   return (
@@ -105,6 +111,14 @@ export function ScriptPanel({
         }))}
         onUnpin={(p) => dispatch({ type: "tabs/pin", path: p, on: false })}
       >
+        {current &&
+          other &&
+          other.go === "here" &&
+          (other.app ? (
+            <OpenInKey app={other.app.name} label={other.app.label} onClick={() => openOther(current)} />
+          ) : (
+            other.words
+          ))}
         {isJl && (
           <Key
             size="sm"

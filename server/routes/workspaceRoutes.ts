@@ -7,7 +7,7 @@ import { writeWhole } from "@paperboatlab/ui/write-server";
 import { say } from "../../shared/messages.ts";
 import { paperboatVersion } from "../control.ts";
 import { exampleLocked, FolderError, textAt } from "../folder.ts";
-import { cliFailed, installedApps, paperboat } from "../hubs.ts";
+import { cliFailed, workspaceApps, paperboat } from "../hubs.ts";
 import { juliaState } from "../peek.ts";
 import { absolute, documents, throughLink } from "../paths.ts";
 import { forget, readConfigFile, recent, remember, settings } from "../store.ts";
@@ -77,8 +77,8 @@ export const workspaceRoutes: Routes<Ctx> = {
     }),
   // julix.toml: the editor settings as kept before settings.json, read once to move them
   "GET /api/config": async () => readConfigFile(),
-  // the installed apps, with the file types each opens (apps.toml opens)
-  "GET /api/apps": async () => await installedApps(),
+  // the apps, their installation status and the file types each opens (apps.toml opens)
+  "GET /api/apps": async () => await workspaceApps(),
   // what runs now: Switch app… (paperboat-ui#129)
   "GET /api/sessions": async () => await paperboat(["session", "list"]).catch(() => []),
   // a file another app opens: its page on this workspace, at that file (morph mode)
@@ -87,7 +87,7 @@ export const workspaceRoutes: Routes<Ctx> = {
     if (!f || !workspace()) throw new FolderError(say("julix.msg.no-folder-open"), 409);
     const app = str("app"),
       abs = f.resolve(str("path"));
-    if (!(await installedApps()).some((a) => a.name === app))
+    if (!(await workspaceApps()).some((a) => a.name === app && a.installed))
       throw new FolderError(say("julix.msg.app-not-installed", { app }), 409);
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile())
       throw new FolderError(say("julix.msg.no-file", { path: str("path") }), 404);

@@ -206,9 +206,9 @@ export function holds(root: string): string {
   return n === 1 ? "1 script" : `${n} scripts`;
 }
 
-/** The apps installed beside Julix (paperboat app list) with the file types each opens, asked at most every 10 s. */
-let appsSeen: { at: number; list: { name: string; label: string; opens: string[] }[] } | undefined;
-export async function installedApps() {
+/** The apps and their installation status beside Julix (paperboat app list) with the file types each opens, asked at most every 10 s. */
+let appsSeen: { at: number; list: { name: string; label: string; opens: string[]; installed: boolean }[] } | undefined;
+export async function workspaceApps() {
   if (!appsSeen || Date.now() - appsSeen.at > 10_000) {
     const all = (await paperboat(["app", "list"]).catch(() => [])) as {
       name: string;
@@ -218,7 +218,7 @@ export async function installedApps() {
     }[];
     appsSeen = {
       at: Date.now(),
-      list: all.filter((a) => a.installed).map((a) => ({ name: a.name, label: a.label, opens: a.opens ?? [] })),
+      list: all.map((a) => ({ name: a.name, label: a.label, opens: a.opens ?? [], installed: Boolean(a.installed) })),
     };
   }
   return appsSeen.list;

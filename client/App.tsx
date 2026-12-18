@@ -920,7 +920,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     variables,
     figures,
     commands,
-    open: (p) => open(p, "look"),
+    open: (p) => void openAny(p, "look"),
     showVariables: () => {
       setWorkspaceTab("vars");
       toggle("r", false);
@@ -1125,6 +1125,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   label="Figure width"
                 >
                   <ScriptPanel
+                    apps={apps}
+                    openOther={(p) => void openAny(p, "keep", true)}
                     strip={strip}
                     onShow={(p) => open(p, "look")}
                     onClose={close}
@@ -1243,7 +1245,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
           switcher={switcher}
           setSwitcher={setSwitcher}
           appLabels={appLabels}
-          openAny={openAny}
+          openAny={(p) => openAny(p, "keep", true)}
           shared={shared}
           set={set}
           settle={settle}
