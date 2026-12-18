@@ -58,7 +58,7 @@ export function SettingsDialog({
           id: "general",
           label: "General",
           icon: "a-settings",
-          body: <GeneralSettings settings={shared} set={set} />,
+          body: <GeneralSettings settings={shared} set={set} preview />,
         },
         {
           id: "julix",

@@ -23,6 +23,7 @@ import {
   openInItem,
   switchItems,
   type AppEntry,
+  type ClickMode,
   type Opening,
   type PickSave,
   type RecentEntry,
@@ -48,7 +49,7 @@ export type FilesOf = {
   recent: RecentEntry[];
   apps: AppEntry[];
   /** Settings › General › Open: where another app's file opens. */
-  shared: { open: Parameters<typeof openAnywhere>[1]["mode"] };
+  shared: { open: Parameters<typeof openAnywhere>[1]["mode"]; otherFiles?: ClickMode };
   docStates: DocStates;
   /** Unsaved typing in `path` or under it (all of it, without) saved; false if some couldn't be. */
   settle: (path?: string) => Promise<boolean>;
@@ -328,16 +329,16 @@ export function useFiles(o: FilesOf) {
       run: () => void moveAll(moves),
     });
   };
-  // a file another app opens (apps.toml opens, paperboat-ui#116): in that app, by a morph of this window or in a new
-  // one (Settings › General), once what is typed here is saved; a save that fails keeps the window here (its toast
-  // says why). Julix's own and unclaimed types open here
-  const openAny = (p: string, how: How = "keep") =>
+  // A file owned by another app previews here unless the setting or a named action opens it directly.
+  const openAny = (p: string, how: How = "keep", explicit = false) =>
     openAnywhere(p, {
       apps,
       self: "julix",
       here: (q) => open(q, how),
       openIn: api.openIn,
       mode: shared.open,
+      click: shared.otherFiles ?? "preview",
+      explicit,
       before: () => settle(),
     }).catch(fail);
   // the well's Files key (Show files): the panel shown, the tree focused; Switch app…: this workspace's running apps
@@ -442,9 +443,9 @@ export function useFiles(o: FilesOf) {
       ];
     }
     const t = extOf(e.path);
-    // Open in <app>: the app the manifests say owns the file (apps.toml `opens`), opened there as a click on it does
+    // Open in <app>: the app the manifests say owns the file (apps.toml `opens`), regardless of the preview setting
     const openIn = openInItem(e.path, apps, "julix", () => {
-      void openAny(e.path);
+      void openAny(e.path, "keep", true);
     });
     return [
       { id: "open", label: "Open", shortcut: "Enter", run: () => open(e.path, "look") },
