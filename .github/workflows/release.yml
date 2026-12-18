@@ -69,8 +69,8 @@ jobs:
     needs: tarball
     if: github.event_name != 'pull_request'
     permissions: { contents: read }
-    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@4bf406979d187aa393404972a1ada1f6f70e3507
-    with: { app: julix, artifacts: release, ref: 4bf406979d187aa393404972a1ada1f6f70e3507 } # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@77088adde04899030828e9659fcf62013551a407
+    with: { app: julix, artifacts: release, ref: 77088adde04899030828e9659fcf62013551a407 } # the same pin: the specs that go with the workflow
 
   publish:
     needs: [journeys, macos-arm]
