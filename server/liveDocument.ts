@@ -43,6 +43,7 @@ export function liveDocument(folder: Folder, file: string, allowed: (s: Scope) =
     read: (disk: string) => S,
     serialize: (state: S) => string,
     size: (state: S) => number,
+    verify?: (state: S, disk: S) => boolean,
   ) {
     const disk = () => {
       destination(folder, file);
@@ -95,7 +96,8 @@ export function liveDocument(folder: Folder, file: string, allowed: (s: Scope) =
           },
         });
         raw = text;
-        if (disk() !== text) throw new Error("Replaced during write");
+        const stored = disk();
+        if (stored !== text || (verify && !verify(state, read(stored)))) throw new Error("Replaced during write");
         written = order.version;
       } catch {
         try {
@@ -165,5 +167,14 @@ export function liveDocument(folder: Folder, file: string, allowed: (s: Scope) =
         (s) => writeBoard(toBoard(s)),
         () => 0,
       )
-    : open(script, script.read, script.write, (s) => s.editor.doc.length);
+    : open(
+        script,
+        script.read,
+        script.write,
+        (s) => s.editor.doc.length,
+        (state, stored) =>
+          state.bom === stored.bom &&
+          state.editor.doc.eq(stored.editor.doc) &&
+          script.write(stored) === script.write(state),
+      );
 }

@@ -169,10 +169,34 @@ for (const success of [false, true])
 test("two gateway profiles edit, run once, cancel and lose access on sign-out and rotation", options, async (t) => {
   const w = await fixture(t, true);
   const [{ page: a, sockets: sa }, { page: b, sockets: sb }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+  await a.getByLabel("New variable name").fill("ans");
+  await a.getByLabel("Initial number").fill("42");
+  assert.ok(await a.getByText("Create variable", { exact: true }).isDisabled());
+  const localWindow = windowOf(sa);
+  const position = await a.evaluate(
+    async (body) => (await fetch("join", { method: "POST", body: JSON.stringify(body) })).json(),
+    { window: localWindow, path: script },
+  );
+  assert.equal(
+    await post(a, "variable", {
+      ...position,
+      window: localWindow,
+      path: script,
+      request: crypto.randomUUID(),
+      name: "ans",
+      value: 42,
+    }),
+    400,
+  );
+  assert.equal(await a.locator("aside pre").count(), 0);
   const edit = async (p: Page, code: string) => {
     await p.locator(".cm-content").focus();
     await p.keyboard.press("ControlOrMeta+a");
     await p.keyboard.insertText(code);
+    await p.waitForFunction(
+      (text) => Array.from(document.querySelectorAll(".cm-line"), (el) => el.textContent).join("\n") === text,
+      code,
+    );
     await saved(p);
     assert.equal(
       fs
@@ -293,6 +317,26 @@ println("bindings intact")`,
   );
   await run(b);
   await a.locator("aside pre").getByText("bindings intact").first().waitFor();
+  await edit(
+    a,
+    `t = time()
+write("interrupting.txt","started")
+while time() - t < 45
+  global sample = rand()
+end
+write("unexpected.txt","ran")`,
+  );
+  await run(a);
+  for (let i = 0; !fs.existsSync(w.here("interrupting.txt")); i++) {
+    assert.ok(i < 200);
+    await delay(50);
+  }
+  await a.getByText("Cancel", { exact: true }).click();
+  await b.getByText(/· cancelled/).waitFor();
+  await edit(b, '@assert alias === counter && speed == 42 && plus(8) == 15\nprintln("state retained")');
+  await run(b);
+  await a.locator("aside pre").getByText("state retained").first().waitFor();
+  assert.ok(!fs.existsSync(w.here("unexpected.txt")));
   await edit(a, 'write("running.txt","1")\nsleep(6)\nwrite("finished.txt","1")');
   await run(a);
   for (let i = 0; !fs.existsSync(w.here("running.txt")); i++) {
@@ -302,7 +346,10 @@ println("bindings intact")`,
   await edit(b, 'write("cancelled.txt","1")');
   await run(b);
   await b.getByText("Cancel", { exact: true }).click();
-  await a.getByText(/· cancelled/).waitFor();
+  await a
+    .getByText(/· cancelled/)
+    .nth(1)
+    .waitFor();
   await edit(b, 'write("revoked.txt","1")');
   await run(b);
   await a.getByText(/· queued/).waitFor();
@@ -345,4 +392,54 @@ println("bindings intact")`,
   assert.ok(fs.existsSync(w.here("completed.txt")));
   assert.ok(!fs.existsSync(w.here("after-rotation.txt")));
   assert.ok(!fs.existsSync(w.here("revoked.txt")));
+});
+
+test("an offline script and Board stay downloadable after code rotation", options, async (t) => {
+  const w = await fixture(t, false);
+  const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+  await a.locator(".cm-content").focus();
+  await choose(b, board);
+  await b.getByLabel("Variable name").fill("privateDraft");
+  const boardDisk = fs.readFileSync(w.here(board), "utf8");
+  for (const p of [a, b]) {
+    await p.context().setOffline(true);
+    await p.getByText("Disconnected").waitFor();
+  }
+  await a.keyboard.insertText("privateDraft");
+  await b.getByText("Add variable").click();
+  w.rotate();
+  for (const p of [a, b]) {
+    await p.context().setOffline(false);
+    await p.getByText(/Access ended/).waitFor();
+    assert.equal(await p.locator(".cm-content,.board-cell").count(), 0);
+    const getting = p.waitForEvent("download");
+    await p.getByText("Download copy").click();
+    const copy = await getting;
+    const raw = fs.readFileSync(await copy.path(), "utf8");
+    if (p === a) assert.equal(raw, start.replace("keep", "privateDraftkeep"));
+    else assert.ok(raw.includes("privateDraft"));
+    await copy.delete();
+  }
+  const fresh = await w.signIn("Pat");
+  await saved(fresh.page);
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), start);
+  assert.equal(fs.readFileSync(w.here(board), "utf8"), boardDisk);
+});
+
+test("signing out with an unwritten revision keeps a local download", options, async (t) => {
+  const w = await fixture(t, false);
+  const { page } = await w.signIn("Rae");
+  fs.chmodSync(w.here(script), 0o444);
+  await page.locator(".cm-content").focus();
+  await page.keyboard.insertText("unwritten");
+  await page.getByText(/Write failed/).waitFor();
+  await page.getByText("Sign out", { exact: true }).click();
+  await page.getByText(/Access ended/).waitFor();
+  assert.equal((await page.request.get(w.url + "access")).status(), 401);
+  const getting = page.waitForEvent("download");
+  await page.getByText("Download copy").click();
+  const copy = await getting;
+  assert.equal(fs.readFileSync(await copy.path(), "utf8"), start.replace("keep", "unwrittenkeep"));
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), start);
+  await copy.delete();
 });
