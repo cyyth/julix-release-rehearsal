@@ -8,7 +8,7 @@ import type { Connection } from "../live.ts";
 
 type Session = DocumentSession<Canvas, CanvasEdit>;
 export function guestBoard(
-  guest: { onBoard: boolean; visible?: boolean; connection?: Connection; files: string[] },
+  guest: { onBoard: boolean; visible?: boolean; connection?: Connection; files: string[]; drag: boolean },
   refresh: () => void,
 ) {
   if (!guest.onBoard || !guest.visible || !guest.connection) return;
@@ -38,14 +38,29 @@ export function guestBoard(
           ops.push(value === undefined ? { kind: "unset", id, property } : { kind: "set", id, property, value });
       }
     }
-    if (ops.length) apply({ op: ops[0], rest: ops.slice(1) });
+    const order = -Date.now();
+    for (const [i, card] of after.cards.entries()) {
+      if (before.cards.some((c) => c.id === card.id)) continue;
+      // Desktop drops go first. Independent peers may choose the same cell.
+      const id = card.kind === "plot" ? crypto.randomUUID() : card.id;
+      ops.push({ kind: "add", ...vertex({ ...card, id: `card:${id}` }, order + i) });
+    }
+    if (!ops.length) return;
+    apply({ op: ops[0], rest: ops.slice(1) });
+    const gesture = session.state.history.at(-1);
+    // A toast must not undo a later gesture or target a closed Board.
+    return () => {
+      if (gesture && gesture === session.state.history.at(-1) && session.presenceBase) apply(undo(session.state));
+    };
   }
   return {
     shown: { file, board },
+    windowId: guest.connection.id,
     change,
     undo: () => apply(undo(session.state)),
     paths: guest.files.filter(isBoard),
-    tools: <BoardTools key={file} files={guest.files} session={session} apply={apply} />,
+    drag: guest.drag,
+    tools: guest.drag ? undefined : <BoardTools key={file} files={guest.files} session={session} apply={apply} />,
   };
 }
 function BoardTools({

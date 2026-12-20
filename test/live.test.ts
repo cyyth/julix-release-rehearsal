@@ -12,6 +12,7 @@ import { serveShared, type Access } from "../server/shared.ts";
 import { parseToml, writeBoard } from "../server/boardToml.ts";
 import { readBoard } from "../shared/boards.ts";
 import { download, twoEdits } from "./draftCopy.ts";
+import { drop, row, figureCard, workspace } from "./boardPage.ts";
 import { launch, skip } from "./browser.ts";
 import { listening, portOf } from "./server.ts";
 
@@ -661,11 +662,13 @@ Pic()`,
   );
   await run(b);
   await b.getByText(/v7 · done/).waitFor();
+  await drop(b, row(b, "y"));
+  await workspace(b)
+    .getByRole("tab", { name: /Figures/ })
+    .click();
+  await drop(b, figureCard(b, 1), 2);
   await chooseFile(b, board);
-  await b.getByText("Add figure").click();
   await b.waitForFunction(() => document.querySelector<HTMLImageElement>(".board-figure img")?.naturalWidth === 40);
-  await b.getByLabel("Variable name").fill("y");
-  await b.getByText("Add variable").click();
   await b.locator(".board-scalar output").filter({ hasText: /^7$/ }).first().waitFor();
 });
 

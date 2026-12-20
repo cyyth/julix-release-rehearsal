@@ -14,6 +14,7 @@ import { baseName } from "@paperboatlab/ui/workspace";
 import { Plot2D } from "@paperboatlab/ui/plot";
 import { type DragEvent, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Figure, type Variable } from "./api.ts";
+import { readVariable, type VariableAccess } from "./variableAccess.ts";
 import { SeriesInspector } from "./SeriesInspector.tsx";
 import { FIGURE } from "../shared/types.ts";
 
@@ -73,35 +74,41 @@ export function WorkspacePanel({
   const [editing, setEditing] = useState<{
     v: Variable;
     value: ValueGridValue | string;
+    set?: VariableAccess["set"];
     was?: Num | Num[] | Num[][];
   } | null>(null);
   const [openSeries, setOpenSeries] = useState<string | null>(null);
   const edit = (v: Variable) =>
-    api.values(v.name).then(
-      (r) =>
-        r?.kind === "series" && r.meta
-          ? setOpenSeries(v.name)
-          : setEditing({
-              v,
-              value: !r
-                ? v.summary
-                : r.kind === "scalar"
-                  ? toNumber(r.value)
-                  : r.kind === "vector"
-                    ? toNumbers(r.values)
-                    : r.kind === "matrix"
-                      ? r.rows.map(toNumbers)
-                      : v.summary,
-              was:
-                r?.kind === "scalar"
-                  ? r.value
-                  : r?.kind === "vector"
-                    ? r.values
-                    : r?.kind === "matrix"
-                      ? r.rows
-                      : undefined,
-            }),
-      () => setEditing({ v, value: v.summary }),
+    readVariable(v.name, guest?.connection?.id).then(
+      ({ value: r, set }) => {
+        if (r?.kind === "series" && r.meta) {
+          setSel(v.name);
+          setOpenSeries(v.name);
+          return;
+        }
+        setEditing({
+          v,
+          set,
+          value: !r
+            ? v.summary
+            : r.kind === "scalar"
+              ? toNumber(r.value)
+              : r.kind === "vector"
+                ? toNumbers(r.values)
+                : r.kind === "matrix"
+                  ? r.rows.map(toNumbers)
+                  : v.summary,
+          was:
+            r?.kind === "scalar"
+              ? r.value
+              : r?.kind === "vector"
+                ? r.values
+                : r?.kind === "matrix"
+                  ? r.rows
+                  : undefined,
+        });
+      },
+      (e) => (guest ? onError(e) : setEditing({ v, value: v.summary })),
     );
 
   return (
@@ -149,7 +156,7 @@ export function WorkspacePanel({
                     ? `${v.name} = ${v.summary}`
                     : `${v.name}::${v.type}\n${v.summary}\n\nDouble-click opens it${onDragOut ? "; drag it to a Board" : ""}`
                 }
-                onDoubleClick={guest ? undefined : (e) => (e.target as Element).closest(".var-row-head") && edit(v)}
+                onDoubleClick={(e) => (e.target as Element).closest(".var-row-head") && edit(v)}
               >
                 <VariableRow
                   name={v.name}
@@ -166,18 +173,15 @@ export function WorkspacePanel({
                   }}
                   onDragStart={onDragOut && ((e) => onDragOut({ kind: "variable", name: v.name, type: v.type }, e))}
                 >
-                  {guest ? (
-                    <code>{v.summary}</code>
-                  ) : (
-                    <Inspect
-                      key={openSeries === v.name ? "samples" : "inspect"}
-                      initialSamples={openSeries === v.name}
-                      onError={onError}
-                      v={v}
-                      onCopy={onCopy}
-                      onEdit={() => edit(v)}
-                    />
-                  )}
+                  <Inspect
+                    windowId={guest?.connection?.id}
+                    key={openSeries === v.name ? "samples" : "inspect"}
+                    initialSamples={openSeries === v.name}
+                    onError={onError}
+                    v={v}
+                    onCopy={onCopy}
+                    onEdit={() => edit(v)}
+                  />
                 </VariableRow>
               </div>
             ))}
@@ -249,7 +253,7 @@ export function WorkspacePanel({
           ))}
         </div>
       )}
-      {editing && (
+      {editing && (!guest || guest.runtime.runs) && (
         <VariableEditor
           name={editing.v.name}
           type={editing.v.type}
@@ -258,9 +262,10 @@ export function WorkspacePanel({
           onChange={(value) => {
             setEditing({ ...editing, value });
             const grid = value as number | number[] | number[][];
-            api
-              .setValues(editing.v.name, editing.was === undefined ? grid : exactCells(grid, editing.was))
-              .catch(onError);
+            editing.set?.(editing.was === undefined ? grid : exactCells(grid, editing.was)).catch((e) => {
+              if (guest) setEditing(null);
+              onError(e);
+            });
           }}
           onClose={() => setEditing(null)}
         />
@@ -269,40 +274,48 @@ export function WorkspacePanel({
   );
 }
 
-type Values = Awaited<ReturnType<typeof api.values>>;
-
 /** The open variable (inside its kit VariableRow): its value; a real vector or matrix as a table of its values by
  *  index, with its size and element type (never a graph: a vector holds no times); a time series (JulixBase's Series,
  *  ResultSeries or SystemRun) drawn over its times (Plot2D). The numbers come from the session when the variable
  *  changes; a scalar or anything else shows its value only. */
 function Inspect({
   v,
+  windowId,
   onCopy,
   onEdit,
   initialSamples,
   onError,
 }: {
+  windowId?: string;
   initialSamples: boolean;
   onError: (e: unknown) => void;
   v: Variable;
   onCopy: (text: string, what: string) => void;
   onEdit: () => void;
 }) {
-  const [vals, setVals] = useState<Values>(null);
+  const [access, setVals] = useState<VariableAccess | null>(null);
+  const vals = access?.value;
   useEffect(() => {
     let live = true;
     // any type: the session says whether it holds numbers (an Adjoint, a view, a BitVector do), as for a Board's card
-    api.values(v.name).then(
+    readVariable(v.name, windowId).then(
       (r) => live && setVals(r),
       () => live && setVals(null),
     );
     return () => {
       live = false;
     };
-  }, [v]);
-  if (vals?.kind === "series" && vals.meta)
+  }, [v, windowId]);
+  if (access && vals?.kind === "series" && vals.meta)
     return (
-      <SeriesInspector name={v.name} s={vals} meta={vals.meta} initialSamples={initialSamples} onError={onError} />
+      <SeriesInspector
+        edit={access.series}
+        name={v.name}
+        s={vals}
+        meta={vals.meta}
+        initialSamples={initialSamples}
+        onError={onError}
+      />
     );
   return (
     <div className="insp">

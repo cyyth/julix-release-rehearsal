@@ -131,7 +131,16 @@ export const BoardView = memo(function BoardView({
   /** A card taken off the Board (its ×, Delete, its ⋯ › Remove): a note to Undo, and Ctrl Z does the same. */
   const removeCard = (was: BoardCard, name: string) => {
     const id = was.id;
-    if (shared) return shared.change(file, (b) => withoutCard(b, id));
+    const removed = (undo: () => void) =>
+      show({
+        ...toast("julix.msg.board-card-removed", { card: name, board: board.name }),
+        actions: [{ label: "Undo", primary: true, run: undo }],
+      });
+    if (shared) {
+      const undo = shared.change(file, (b) => withoutCard(b, id));
+      if (undo) removed(undo);
+      return;
+    }
     const kept = pins.of(was);
     let index = -1;
     boards.change(file, (b) => {
@@ -150,10 +159,7 @@ export const BoardView = memo(function BoardView({
       if (kept && was.pinned) pins.keep(id, was.pinned, kept);
     };
     mine.push(undo);
-    show({
-      ...toast("julix.msg.board-card-removed", { card: name, board: board.name }),
-      actions: [{ label: "Undo", primary: true, run: undo }],
-    });
+    removed(undo);
   };
   const removed = ({ id, card }: Removed<Card>) => removeCard(card.card, card.name ?? id);
   /** Ctrl Z (Cmd Z) on the Board: the last card removed from it comes back. */
@@ -200,7 +206,7 @@ export const BoardView = memo(function BoardView({
     const kept = c.pinned ? await pins.load(c) : null;
     let before: BoardData | undefined, after: BoardData | undefined;
     let made: BoardCard[] = [];
-    boards.change(file, (b) => {
+    const undo = (shared ?? boards).change(file, (b) => {
       const r = withSplit(b, c.id, count);
       before = b;
       after = r.board;
@@ -222,6 +228,10 @@ export const BoardView = memo(function BoardView({
           label: "Undo",
           primary: true,
           run: () => {
+            if (shared) {
+              if (typeof undo === "function") undo();
+              return;
+            }
             boards.change(file, (b) => withUnsplit(b, was, now, c, plotCards));
             if (kept && c.pinned) {
               pins.keep(c.id, c.pinned, kept);
@@ -451,6 +461,7 @@ export const BoardView = memo(function BoardView({
         face={(p, c) =>
           c.card.kind === "variable" ? (
             <VariableFace
+              windowId={shared?.windowId}
               card={c.card}
               variable={vars.get(c.card.name ?? "")}
               pin={pins.of(c.card)}
@@ -469,30 +480,26 @@ export const BoardView = memo(function BoardView({
             />
           )
         }
-        tools={
-          shared
-            ? undefined
-            : (_p, c) => {
-                const card = c.card;
-                const at = card.kind === "figure" ? figureSource(card, figures, pins.of(card), file) : undefined;
-                const count = at && "key" in at ? (plots[at.key]?.length ?? 0) : 0;
-                const can =
-                  card.pinned ||
-                  (card.kind === "variable" ? vars.has(card.name ?? "") : !("why" in figureOf(card, figures)));
-                return (
-                  <CardKeys
-                    card={card}
-                    name={c.name ?? card.id}
-                    canPin={!!can}
-                    plots={count}
-                    onPin={() => pin(card)}
-                    onSplit={() => split(card, count)}
-                    onExport={() => exportCard(card, c.name ?? card.id)}
-                    onRemove={() => removeCard(card, c.name ?? card.id)}
-                  />
-                );
-              }
-        }
+        tools={(_p, c) => {
+          const card = c.card;
+          const at = card.kind === "figure" ? figureSource(card, figures, pins.of(card), file) : undefined;
+          const count = at && "key" in at ? (plots[at.key]?.length ?? 0) : 0;
+          const can =
+            card.pinned || (card.kind === "variable" ? vars.has(card.name ?? "") : !("why" in figureOf(card, figures)));
+          return (
+            <CardKeys
+              card={card}
+              name={c.name ?? card.id}
+              shared={!!shared}
+              canPin={!shared && !!can}
+              plots={shared && card.pinned ? 0 : count}
+              onPin={() => !shared && pin(card)}
+              onSplit={() => split(card, count)}
+              onExport={() => !shared && exportCard(card, c.name ?? card.id)}
+              onRemove={() => removeCard(card, c.name ?? card.id)}
+            />
+          );
+        }}
         arrange={arrange}
         tab=""
         onTab={() => {}}
@@ -511,7 +518,11 @@ export const BoardView = memo(function BoardView({
             <b>Nothing on this Board yet.</b>
             <br />
             {shared ? (
-              "Add a variable card or a figure."
+              shared.drag ? (
+                "Drag a variable or a figure out of Workspace to add it here."
+              ) : (
+                "Add a variable card or a figure."
+              )
             ) : boards.where.scratch ? (
               <>Its cards are kept in a scratch folder, in {where}.</>
             ) : (
@@ -556,6 +567,7 @@ function CancelStrip({ backTo, onCancel }: { backTo: string; onCancel: () => voi
 
 /** A card's own keys, shown with its × on hover or focus: its pin, and its ⋯. */
 function CardKeys({
+  shared,
   card,
   name,
   canPin,
@@ -565,6 +577,7 @@ function CardKeys({
   onExport,
   onRemove,
 }: {
+  shared: boolean;
   card: BoardCard;
   name: string;
   /** There is a run to keep (its variable or figure is there now), or the card is pinned. */
@@ -579,11 +592,13 @@ function CardKeys({
   onRemove: () => void;
 }) {
   const pinned = !!card.pinned;
-  const pinWords = pinned
-    ? `Pinned to the run of ${runTime(card.pinned ?? "")}: unpin ${name} to follow the script again`
-    : canPin
-      ? `Pin ${name}: keep this run when the script runs again`
-      : `Nothing to pin: ${name} isn't there now`;
+  const pinWords = shared
+    ? "Pinning requires desktop Julix."
+    : pinned
+      ? `Pinned to the run of ${runTime(card.pinned ?? "")}: unpin ${name} to follow the script again`
+      : canPin
+        ? `Pin ${name}: keep this run when the script runs again`
+        : `Nothing to pin: ${name} isn't there now`;
   const items: MenuEntry[] = [
     ...(card.kind === "figure" && plots > 1
       ? [
@@ -601,10 +616,17 @@ function CardKeys({
       label: pinned ? "Unpin" : "Pin this run",
       icon: "pin",
       disabled: !canPin,
-      why: "it has nothing to show now",
+      why: shared ? pinWords : "it has nothing to show now",
       run: onPin,
     },
-    { id: "card.export", label: "Export…", icon: "desktop-download", run: onExport },
+    {
+      id: "card.export",
+      label: "Export…",
+      icon: "desktop-download",
+      disabled: shared,
+      why: "Export requires desktop Julix.",
+      run: onExport,
+    },
     "-",
     { id: "card.remove", label: "Remove", icon: "trash", meta: "Delete", run: onRemove },
   ];
