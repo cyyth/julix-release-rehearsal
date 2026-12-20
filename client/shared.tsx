@@ -178,10 +178,9 @@ function Shared({ files }: { files: string[] }) {
   const [, update] = useState(0);
   useEffect(() => {
     if (!path || revoked) return;
-    const refresh = () => update((n) => n + 1);
-    const c = connect(path, () => stop(true), refresh);
+    const c = connect(path, () => stop(true));
     set(c);
-    const off = c.session.subscribe(refresh);
+    const off = c.subscribe(() => update((n) => n + 1));
     return () => {
       off();
       c.close();
