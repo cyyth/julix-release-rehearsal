@@ -207,6 +207,98 @@ for (const success of [false, true])
     await saved(reopened);
   });
 
+function editScript(file: string) {
+  const edit = async (p: Page, code: string) => {
+    await p.locator(".cm-content").focus();
+    await p.keyboard.press("ControlOrMeta+a");
+    await p.keyboard.insertText(code);
+    await p.waitForFunction(
+      (text) => Array.from(document.querySelectorAll(".cm-line"), (el) => el.textContent).join("\n") === text,
+      code,
+    );
+    await saved(p);
+    assert.equal(
+      fs
+        .readFileSync(file, "utf8")
+        .replace(/^\uFEFF/, "")
+        .replace(/\r\n/g, "\n"),
+      code,
+    );
+  };
+
+  return edit;
+}
+
+test("two people queue different saved revisions and see the same outputs after rejoining", options, async (t) => {
+  const w = await fixture(t, true);
+  const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+  const edit = editScript(w.here(script));
+  const order = w.here("order.txt");
+  await edit(
+    a,
+    `open("order.txt","a") do io
+ print(io,"A")
+end
+for i in 1:600
+ isfile("release") && break
+ sleep(0.1)
+end
+println("first complete")`,
+  );
+  await a.keyboard.press("F5");
+  for (let i = 0; !fs.existsSync(order); i++) {
+    assert.ok(i < 1200, await a.locator(".clines").innerText());
+    await delay(100);
+  }
+  await b.locator(".cm-line").filter({ hasText: "first complete" }).waitFor();
+  await edit(
+    b,
+    `@assert read("order.txt",String) == "A"
+open("order.txt","a") do io
+ print(io,"B")
+end
+println("second complete")`,
+  );
+  await b.route(
+    "**/run",
+    async (r) => {
+      assert.equal((await r.fetch()).status(), 200);
+      await r.abort();
+    },
+    { times: 1 },
+  );
+  await b.getByText("Run file", { exact: true }).click();
+  await b.getByText("Retry request", { exact: true }).click();
+  await a.reload();
+  await a.locator(".cm-content").waitFor();
+  for (const p of [a, b]) {
+    await p
+      .locator(".crun")
+      .nth(1)
+      .getByText(/v2 · queued/)
+      .waitFor();
+    assert.deepEqual(await p.locator(".crun > .d:first-child > span:first-child").allTextContents(), [
+      "first.jl · v1 · running",
+      "first.jl · v2 · queued",
+    ]);
+  }
+  await edit(a, 'error("must never run")');
+  fs.writeFileSync(w.here("release"), "");
+  for (const p of [a, b]) {
+    await p
+      .locator(".crun")
+      .nth(1)
+      .getByText(/v2 · done/)
+      .waitFor();
+    assert.deepEqual(
+      (await p.locator(".crun pre").allTextContents()).map((x) => x.trim()),
+      ["first complete", "second complete"],
+    );
+    assert.equal(await p.locator(".crun").count(), 2);
+  }
+  assert.equal(fs.readFileSync(order, "utf8"), "AB");
+});
+
 test("two gateway profiles edit, run once, cancel and lose access on sign-out and rotation", options, async (t) => {
   const w = await fixture(t, true);
   const [{ page: a, sockets: sa }, { page: b, sockets: sb }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
@@ -230,23 +322,7 @@ test("two gateway profiles edit, run once, cancel and lose access on sign-out an
     400,
   );
   assert.equal(await a.locator(".crun pre").count(), 0);
-  const edit = async (p: Page, code: string) => {
-    await p.locator(".cm-content").focus();
-    await p.keyboard.press("ControlOrMeta+a");
-    await p.keyboard.insertText(code);
-    await p.waitForFunction(
-      (text) => Array.from(document.querySelectorAll(".cm-line"), (el) => el.textContent).join("\n") === text,
-      code,
-    );
-    await saved(p);
-    assert.equal(
-      fs
-        .readFileSync(w.here(script), "utf8")
-        .replace(/^\uFEFF/, "")
-        .replace(/\r\n/g, "\n"),
-      code,
-    );
-  };
+  const edit = editScript(w.here(script));
   const run = (p: Page) => p.getByText("Run file", { exact: true }).click();
   for (const [from, to, name] of [
     [a, b, "Rae"],
