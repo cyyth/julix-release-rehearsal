@@ -41,11 +41,16 @@ function ScriptView({ session, connection }: { session: ScriptSession; connectio
           reset((n) => n + 1);
           return;
         }
-        v.dispatch({
-          changes: delta,
-          filter: false,
-          annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
-        });
+        try {
+          v.dispatch({
+            changes: delta,
+            filter: false,
+            annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+          });
+        } catch {
+          // A failed view update must not leave the previous text labelled Saved.
+          reset((n) => n + 1);
+        }
       }),
     [session],
   );

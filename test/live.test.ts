@@ -25,6 +25,31 @@ function fixture() {
   return folder;
 }
 
+test("a peer replacement maps Undo in the deleted text's coordinates", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  const original = "\ufeffa\r\nb\n" + "x".repeat(150) + "\rc\n";
+  w.folder.write(file, original);
+  const a = await w.open("Rae", 1),
+    b = await w.open("Sam", 2);
+  const saved = async (p: typeof a) => p.getByText("saved", { exact: true }).waitFor();
+  await b.locator(".cm-content").waitFor();
+  await a.locator(".cm-content").focus();
+  await a.keyboard.press("ControlOrMeta+a");
+  await a.keyboard.insertText("short");
+  await saved(a);
+  await b.locator(".cm-line").filter({ hasText: "short" }).waitFor();
+  await b.locator(".cm-content").focus();
+  await b.keyboard.press("ControlOrMeta+End");
+  await b.keyboard.insertText("peer");
+  await saved(b);
+  await a.locator(".cm-line").filter({ hasText: "shortpeer" }).waitFor();
+  await a.locator(".cm-content").focus();
+  await a.keyboard.press("ControlOrMeta+z");
+  await saved(a);
+  assert.equal(w.folder.read(file), original + "peer");
+  await b.locator(".cm-line").filter({ hasText: "xxx" }).waitFor();
+});
 test("mixed separators survive a joined empty line and a fresh editor", (t) => {
   const folder = fixture();
   t.after(() => fs.rmSync(folder.root, { recursive: true, force: true }));
