@@ -258,6 +258,36 @@ test("a replacement during Save survives a delayed failure, retry and reopen", {
   assert.equal(w.folder.read(file), "next" + replacement);
 });
 
+test("an older Board operation stops with a downloadable draft and a refresh prompt", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  const a = await w.open("Rae", 1);
+  const original = w.folder.read(board);
+  let legacy = 0;
+  await a.routeWebSocket("**/socket?*", (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((value) => {
+      if (typeof value === "string" && value.includes('"wireVersion":2')) {
+        legacy++;
+        server.send(value.replace('"wireVersion":2', '"wireVersion":1'));
+      } else server.send(value);
+    });
+  });
+  const socket = a.waitForEvent("websocket");
+  await chooseFile(a, board);
+  await socket;
+  await a.getByLabel("Variable name").fill("speed");
+  await a.getByText("Add variable").click();
+  await a.getByText(/refresh Julix/).waitFor();
+  assert.equal(legacy, 1);
+  assert.equal(w.folder.read(board), original);
+  const getting = a.waitForEvent("download");
+  await a.getByText("Download copy").click();
+  const copy = await getting;
+  assert.ok(fs.readFileSync(await copy.path(), "utf8").includes("speed"));
+  await copy.delete();
+});
+
 test("joining a held edit cannot claim Saved and a replacement wins after retry", { skip }, async (t) => {
   const w = await windows();
   t.after(() => w.close());

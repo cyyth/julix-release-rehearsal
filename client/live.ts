@@ -44,7 +44,14 @@ export function connect(path: string, revoked: () => void, runtime: (view: Runti
   });
   const options = { path, window: id, ask: socket.ask, connected: online, text: "" };
   const session = isBoard(path)
-    ? new DocumentSession({ ...options, text: boardText({ name: "Board", columns: 6, cards: [] }) }, boardAdapter)
+    ? new DocumentSession(
+        {
+          ...options,
+          refusal: (r) => (r.status === 422 ? "off" : undefined),
+          text: boardText({ name: "Board", columns: 6, cards: [] }),
+        },
+        boardAdapter,
+      )
     : new ScriptSession(options, script);
   stream.onmessage = (e) => {
     const event = JSON.parse(e.data);
