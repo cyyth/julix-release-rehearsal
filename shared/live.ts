@@ -1,7 +1,7 @@
 import { code, type Code, type CodeChange } from "@paperboatlab/collab/code";
 import { createCanvasAdapter, type Canvas, type Vertex } from "@paperboatlab/collab/canvas";
 import type { Adapter } from "@paperboatlab/collab/session";
-import { ChangeSet, Transaction, type ChangeDesc, MapMode } from "@codemirror/state";
+import { type ChangeSet, Transaction, type ChangeDesc, MapMode } from "@codemirror/state";
 import { type Board, type BoardCard, readBoard } from "./boards.ts";
 
 export type Script = Code & { endings: string[]; delta?: ChangeSet };
@@ -45,7 +45,8 @@ export const script: Adapter<Script, CodeChange> = {
   decode(value) {
     if (Array.isArray(value)) return base.decode(value);
     const { delta, breaks } = value as { delta: unknown; breaks: Break[] };
-    const change = ChangeSet.fromJSON(delta);
+    // The connector's EditorState uses its own ChangeSet identity when applying steps.
+    const change = changes(base.decode(delta));
     if (
       !Array.isArray(breaks) ||
       breaks.some(

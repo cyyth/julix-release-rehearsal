@@ -21,6 +21,7 @@ stop() {
 trap stop EXIT
 tar -xzf "$tgz" -C "$here"
 app=$(echo "$here"/julix-*)
+bash scripts/check-codemirror.sh "$app"
 v=$(node -p "require('$app/package.json').version")
 cd "$here"  # nothing of the checkout's on the way up
 mkdir "$here/work"
