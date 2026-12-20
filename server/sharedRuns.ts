@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { isNum, type Num } from "../shared/numbers.ts";
+import { isSeriesEdit } from "../shared/series.ts";
 import fs from "node:fs";
 import type { Control } from "./control.ts";
 import type { Folder } from "./folder.ts";
@@ -5,7 +8,7 @@ import { JuliaSession } from "./session.ts";
 import { isBoard } from "../shared/live.ts";
 import type { liveDocument } from "./liveDocument.ts";
 import type { Access } from "./shared.ts";
-import type { Run } from "../shared/types.ts";
+import type { Run, Values } from "../shared/types.ts";
 
 type Ticket = { variable?: string; actor: string; request: string; version: number; run: Run; cancelled: boolean };
 
@@ -34,10 +37,12 @@ function creation(name: unknown, value: unknown) {
 // The host explicitly grants access to the whole Julia workspace separately from editing.
 // One runtime and replay ledger per mounted folder. Never evict a nonce and then run it again.
 export function sharedRuns(folder: Folder, control: Control, notify: () => void) {
+  let generation = crypto.randomUUID();
   const runtime = new JuliaSession(
     folder,
     control,
     (event) => {
+      if (event.type === "variables") generation = crypto.randomUUID();
       if (event.type === "run" || event.type === "variables") queueMicrotask(notify);
     },
     { installedOnly: true },
@@ -136,6 +141,65 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
     orders.set(key, { variable: add?.name, run, actor, request, version: head.version, cancelled: false });
     return 200;
   }
+  type Reply = { status: number; stamp?: string; value?: Values | null };
+  const edits = new Map<string, { signature: string; reply: Promise<Reply> }>();
+  async function values(
+    who: () => Access | undefined,
+    path: string,
+    b: Record<string, unknown>,
+    write: boolean,
+  ): Promise<Reply> {
+    const actor = who()?.session;
+    const permit = () => {
+      const u = who();
+      return !stopped && !!u?.execute && u.session === actor && u.files.includes(path);
+    };
+    if (!permit()) return { status: 403 };
+    const { name, request, stamp, patch, value } = b;
+    if (typeof name !== "string" || name === "ans" || !/^[\p{L}_][\p{L}\p{M}\p{N}_!]*$/u.test(name))
+      return { status: 400 };
+    const apply = () =>
+      runtime
+        .withVariable<Reply>(name, permit, async (editor) => {
+          const snapshot = async () => {
+            const value = await editor.read();
+            return { value, stamp: hash([generation, name, value]) };
+          };
+          const current = await snapshot();
+          if (!write) return { status: 200, ...current };
+          if (!permit()) return { status: 403 };
+          if (!current.value || stamp !== current.stamp) return { status: 409 };
+          if (current.value.kind === "series") {
+            const s = current.value;
+            if (
+              !s.meta ||
+              !isSeriesEdit(patch) ||
+              value !== undefined ||
+              ("cells" in patch && patch.cells.some(([row, col]) => row > s.t.length || col > s.channels.length))
+            )
+              return { status: 400 };
+            await editor.series(patch);
+          } else {
+            if (patch !== undefined || !numeric(value)) return { status: 400 };
+            await editor.set(value);
+          }
+          return { status: 200, stamp: (await snapshot()).stamp };
+        })
+        .catch(() => ({ status: permit() ? 422 : 403 }));
+    if (!write) return apply();
+    if (typeof request !== "string" || !/^[a-f0-9-]{36}$/.test(request) || typeof stamp !== "string")
+      return { status: 400 };
+    const key = JSON.stringify([actor, request]);
+    const signature = hash({ path, name, stamp, patch, value });
+    const previous = edits.get(key);
+    if (previous) return previous.signature === signature ? previous.reply : { status: 409 };
+    if (receipts.has(key)) return { status: 409 };
+    if (receipts.size >= 10000) return { status: 429 };
+    receipts.set(key, signature);
+    const reply = apply();
+    edits.set(key, { signature, reply });
+    return reply;
+  }
   function cancel(user: Access, id: unknown) {
     const ticket = [...orders.values()].find((t) => t.run.id === id && t.actor === user.session);
     if (!user.execute || !ticket || !user.files.includes(ticket.run.source)) return 403;
@@ -157,6 +221,7 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
   }
   return {
     figure,
+    values,
     list,
     submit,
     cancel,
@@ -165,4 +230,20 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
       runtime.close();
     },
   };
+}
+
+function hash(data: unknown) {
+  return createHash("sha256").update(JSON.stringify(data)).digest("hex");
+}
+function numeric(value: unknown): value is Num | Num[] | Num[][] {
+  const cell = (x: unknown) => x !== null && isNum(x);
+  if (!Array.isArray(value)) return cell(value);
+  if (!value.length) return false;
+  const first = value[0];
+  return Array.isArray(first)
+    ? value.length <= 400 &&
+        first.length > 0 &&
+        first.length <= 400 &&
+        value.every((row) => Array.isArray(row) && row.length === first.length && row.every(cell))
+    : value.length <= 100000 && value.every(cell);
 }

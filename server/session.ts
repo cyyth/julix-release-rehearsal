@@ -741,17 +741,50 @@ export class JuliaSession {
    *  prints rather than returns, so the user's `ans` stays theirs, and nothing reaches the console.
    *  `start`: start Julia for it (Help does; the Workspace plot only reads a session that is up). */
   private quiet(code: string, label: string, start = false): Promise<string> {
-    const out = this.queue.then(async () => {
-      const s = start ? await this.open() : await this.session?.catch(() => undefined);
-      if (!s) return "";
-      let text = "";
-      await s.rt.request("eval", { code, cell: `julix: ${label}` }, (n) => {
-        if (n.type === "stream") text += n.text;
-      });
-      return text;
-    });
+    return this.queued(() => this.quietNow(code, label, start));
+  }
+
+  private queued<T>(job: () => Promise<T>) {
+    const out = this.queue.then(job);
     this.queue = out.catch(() => {});
     return out;
+  }
+
+  private async quietNow(code: string, label: string, start = false, guard?: () => void) {
+    const s = start ? await this.open() : await this.session?.catch(() => undefined);
+    if (!s) return "";
+    guard?.();
+    let text = "";
+    await s.rt.request("eval", { code, cell: `julix: ${label}` }, (n) => {
+      if (n.type === "stream") text += n.text;
+    });
+    return text;
+  }
+
+  // Read, check, edit and refresh in one turn of the same queue as Run.
+  // Never start Julia to inspect a cell or carry a pending edit across a restart.
+  withVariable<T>(
+    name: string,
+    permit: () => boolean,
+    job: (editor: {
+      read: () => Promise<Values | null>;
+      set: (value: Num | Num[] | Num[][]) => Promise<void>;
+      series: (patch: SeriesEdit) => Promise<void>;
+    }) => Promise<T>,
+  ) {
+    const generation = this.generation;
+    const guard = () => {
+      if (!permit() || generation !== this.generation || !this.known(name)) throw new Error("Variable unavailable");
+    };
+    const now = (code: string, label: string) => this.quietNow(code, label, false, guard);
+    return this.queued(async () => {
+      guard();
+      return job({
+        read: () => this.values(name, false, now),
+        set: (value) => this.setValues(name, value, now),
+        series: (patch) => this.editSeries(name, patch, now),
+      });
+    });
   }
 
   private known(name: string) {
@@ -761,9 +794,9 @@ export class JuliaSession {
   /** A variable's numbers (the Workspace panel, a Board's card, the variable editor): a real scalar, vector (up to
    *  100 000) or matrix (up to 400 × 400), or one of JulixBase's time series (16 channels, all for pin and export); null
    *  for anything else. */
-  async values(name: string, full = false): Promise<Values | null> {
+  async values(name: string, full = false, evaluate = this.quiet.bind(this)): Promise<Values | null> {
     if (!this.known(name)) return null;
-    const text = await this.quiet(
+    const text = await evaluate(
       julia("values", { VARIABLE: ref(name), LIMIT: full ? "typemax(Int)" : SERIES_CHANNELS }),
       "workspace",
       false,
@@ -771,9 +804,9 @@ export class JuliaSession {
     return parseValues(text);
   }
 
-  async editSeries(name: string, patch: SeriesEdit) {
+  async editSeries(name: string, patch: SeriesEdit, evaluate = this.quiet.bind(this)) {
     if (!this.known(name)) throw new Error(`${name} isn't a variable of the session`);
-    const result = await this.quiet(seriesCode(name, patch), "edit series");
+    const result = await evaluate(seriesCode(name, patch), "edit series");
     if (result !== "ok") throw new Error("The series couldn't be updated");
     await this.refreshVariables();
   }
@@ -796,10 +829,10 @@ export class JuliaSession {
 
   /** The variable editor's change: the same name, the new numbers, its element type kept (Int8 stays Int8, Float32
    *  Float32; anything else Float64). */
-  async setValues(name: string, value: Num | Num[] | Num[][]): Promise<void> {
+  async setValues(name: string, value: Num | Num[] | Num[][], evaluate = this.quiet.bind(this)): Promise<void> {
     if (!this.known(name)) throw new Error(`${name} isn't a variable of the session`);
     const code = valueCode(name, this.variables.find((v) => v.name === name)?.type ?? "", value);
-    await this.quiet(code, "variable editor", false);
+    await evaluate(code, "variable editor", false);
     await this.refreshVariables();
   }
 
