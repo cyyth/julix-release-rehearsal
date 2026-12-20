@@ -13,6 +13,7 @@ export type RuntimeView = {
     version: number;
     path: string;
     request?: string;
+    variable?: string;
   }[];
   variables?: Variable[];
 };

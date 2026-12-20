@@ -7,7 +7,28 @@ import type { liveDocument } from "./liveDocument.ts";
 import type { Access } from "./shared.ts";
 import type { Run } from "../shared/types.ts";
 
-type Ticket = { actor: string; request: string; version: number; run: Run; cancelled: boolean };
+type Ticket = { variable?: string; actor: string; request: string; version: number; run: Run; cancelled: boolean };
+
+// Create a scalar only if the binding is still absent when this ticket reaches Julia.
+// Keep the name as data, and never interpolate a client expression.
+function creation(name: unknown, value: unknown) {
+  if (
+    typeof name !== "string" ||
+    !/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(name) ||
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    (Number.isInteger(value) && !Number.isSafeInteger(value))
+  )
+    return;
+  return {
+    name,
+    code: `let key = Symbol("${name}")
+    Meta.parse("${name}") === key || error("Invalid variable name")
+    isdefined(@__MODULE__, key) && error("Variable already defined")
+    Core.eval(@__MODULE__, Expr(:(=), key, ${value}))
+  end;`,
+  };
+}
 
 // The host explicitly grants access to the whole Julia workspace separately from editing.
 // One runtime and replay ledger per mounted folder. Never evict a nonce and then run it again.
@@ -29,6 +50,7 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
       .slice(-20)
       .map((t) => ({
         id: t.run.id,
+        variable: t.variable,
         path: t.run.source,
         version: t.version,
         mine: user.session === t.actor,
@@ -50,7 +72,12 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
       }));
     return { runs, variables: runtime.variables };
   }
-  function submit(who: () => Access | undefined, doc: ReturnType<typeof liveDocument>, b: Record<string, unknown>) {
+  function submit(
+    who: () => Access | undefined,
+    doc: ReturnType<typeof liveDocument>,
+    b: Record<string, unknown>,
+    variable = false,
+  ) {
     const user = who(),
       path = doc.head().path,
       request = b.request;
@@ -59,7 +86,9 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
     const actor = user.session,
       key = JSON.stringify([actor, request]),
       prior = receipts.get(key);
-    const revision = JSON.stringify([path, b.session, b.epoch, b.version]);
+    const add = variable ? creation(b.name, b.value) : undefined;
+    if (variable && !add) return 400;
+    const revision = JSON.stringify([path, b.session, b.epoch, b.version, add?.code]);
     if (prior) return prior === revision ? 200 : 409;
     if (receipts.size >= 10000) return 429;
     if (orders.size >= 100) {
@@ -70,7 +99,7 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
     doc.refresh();
     const head = doc.head();
     if (!head.saved || head.session !== b.session || head.epoch !== b.epoch || head.version !== b.version) return 409;
-    const code = doc.content();
+    const code = add?.code ?? doc.content();
     const permit = () => {
       const current = who();
       return (
@@ -81,9 +110,9 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
         current.files.includes(path)
       );
     };
-    const run = runtime.run("file", path, code.replace(/^\ufeff/, ""), 1, undefined, permit);
+    const run = runtime.run(add ? "console" : "file", path, code.replace(/^\ufeff/, ""), 1, undefined, permit);
     receipts.set(key, revision);
-    orders.set(key, { run, actor, request, version: head.version, cancelled: false });
+    orders.set(key, { variable: add?.name, run, actor, request, version: head.version, cancelled: false });
     return 200;
   }
   function cancel(user: Access, id: unknown) {

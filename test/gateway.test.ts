@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 import type { Page, WebSocket } from "playwright-core";
 import { writeBoard, parseToml } from "../server/boardToml.ts";
 import { readBoard } from "../shared/boards.ts";
+import { mountShared } from "../server/gateway.ts";
 import { launch, skip } from "./browser.ts";
 
 const gateway = process.env.JULIX_SHARE_GATEWAY;
@@ -19,6 +20,35 @@ const board = ".julix/boards/plots.toml";
 const script = "first.jl";
 const start = "\ufeffkeep = 7\r\nspeed = 4";
 const options = { skip: skip || !gateway, timeout: 240000 };
+
+test("the private mount checks file boundaries and never exposes a desktop route", async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "private-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, script), start);
+  fs.mkdirSync(path.join(root, "nested", ".malachite"), { recursive: true });
+  fs.writeFileSync(path.join(root, "nested", ".malachite", "hub.toml"), "schema = 3");
+  fs.writeFileSync(path.join(root, "nested", script), start);
+  const grant = { files: [script], execute: false };
+  const person = { actor: "current", name: "Rae", color: 1, session: crypto.randomUUID() };
+  await assert.rejects(
+    mountShared(root, { ...grant, files: ["nested/" + script] }, () => person),
+    /Nested hub/,
+  );
+  const mount = await mountShared(root, grant, (req) => (req.headers["x-test"] === "ok" ? person : undefined));
+  t.after(() => mount.close());
+  const base = "http://127.0.0.1:" + mount.port;
+  const headers = { "x-test": "ok" };
+  assert.equal((await fetch(base + "/access")).status, 401);
+  assert.deepEqual(await (await fetch(base + "/access", { headers })).json(), {
+    files: grant.files,
+    name: person.name,
+    actor: person.actor,
+  });
+  assert.equal((await fetch(base + "/api/file", { headers })).status, 404);
+  assert.equal((await fetch(base + "/index.html", { headers })).status, 404);
+  assert.equal((await fetch(base + "/events?window=" + crypto.randomUUID() + "&actor=old", { headers })).status, 403);
+  assert.equal((await fetch(base + "/run", { method: "POST", headers })).status, 403);
+});
 
 async function fixture(t: TestContext, execute: boolean) {
   execFileSync("scripts/sandbox.sh", ["--check"]);
@@ -110,6 +140,7 @@ test("the gateway grants editing separately, with one sign-in for all three apps
   const window = windowOf(sockets);
   assert.equal(await post(page, "join", { window, path: "other.jl" }), 403);
   assert.equal(await post(page, "run", { window, path: script, execute: true }), 403);
+  assert.equal(await post(page, "variable", { window, path: script, name: "x", value: 7 }), 403);
   assert.equal((await page.request.get(w.url + "events?window=" + window + "&actor=wrong")).status(), 403);
 });
 
@@ -159,17 +190,46 @@ test("two gateway profiles edit, run once, cancel and lose access on sign-out an
     },
     { times: 1 },
   );
-  await edit(a, 'keep = 7\nopen("once.txt","a") do io\n print(io, "1")\nend');
+  await edit(
+    a,
+    `keep = 7
+open("once.txt","a") do io
+ print(io, "1")
+end
+struct Pic end
+Base.show(io::IO, ::MIME"image/svg+xml", ::Pic) = print(io, "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'/>")
+Pic()`,
+  );
   await run(a);
   await a.getByText(/Reply unavailable/).waitFor();
-  assert.equal(await post(a, "run", original), 200);
+  const retry = a.waitForResponse("**/run");
+  await a.getByText("Retry request", { exact: true }).click();
+  assert.equal((await retry).status(), 200);
+  assert.equal(await post(a, "variable", { ...original, name: "x", value: 1 }), 409);
+  assert.equal(await post(a, "variable", { ...original, request: crypto.randomUUID(), name: "a+b", value: 1 }), 400);
   await a.reload();
   await a.getByText("keep = 7", { exact: true }).filter({ visible: true }).first().waitFor();
   await b.locator("aside code").getByText("keep = 7").waitFor({ timeout: 180000 });
   assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
-  await edit(b, "speed = keep * 6");
-  await run(b);
+  await b.getByLabel("New variable name").fill("speed");
+  await b.getByLabel("Initial number").fill("42");
+  await b.route(
+    "**/variable",
+    async (route) => {
+      await route.fetch();
+      await route.fulfill({ status: 502 });
+    },
+    { times: 1 },
+  );
+  await b.getByText("Create variable", { exact: true }).click();
+  await b.getByText("Retry request", { exact: true }).click();
   await a.locator("aside code").getByText("speed = 42").waitFor();
+  assert.equal(await a.getByText(/Create speed · v/).count(), 1);
+  await b.getByLabel("Initial number").fill("99");
+  await b.getByText("Create variable", { exact: true }).click();
+  await a.getByText(/Create speed · v\d+ · failed/).waitFor();
+  await a.getByText(/Variable already defined/).waitFor();
+  assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
   for (const p of [a, b]) await choose(p, board);
   await a.getByLabel("Variable name").fill("speed");
   await a.getByText("Add variable").click();
@@ -186,11 +246,14 @@ test("two gateway profiles edit, run once, cancel and lose access on sign-out an
     .first()
     .waitFor({ state: "detached" });
   await a.getByText("Add figure").click();
+  for (const p of [a, b])
+    await p.waitForFunction(() => document.querySelector<HTMLImageElement>('img[alt="first.jl"]')?.naturalWidth === 40);
   await saved(a);
   assert.deepEqual(
     readBoard(parseToml(fs.readFileSync(w.here(board), "utf8"))).cards.map((c) => c.kind),
     ["figure"],
   );
+  assert.equal(await post(a, "delete-variable", { window: windowOf(sa), name: "speed" }), 404);
   assert.deepEqual(await a.locator("aside code").allTextContents(), ["keep = 7", "speed = 42"]);
   for (const p of [a, b]) await choose(p, script);
   await edit(a, 'write("running.txt","1")\nsleep(6)\nwrite("finished.txt","1")');
@@ -215,11 +278,20 @@ test("two gateway profiles edit, run once, cancel and lose access on sign-out an
   await b.getByText(/Access ended/).waitFor();
   assert.equal((await b.request.get(w.url + "access")).status(), 401);
   assert.ok(sb.at(-1)?.isClosed());
-  await a.getByText(/· failed/).waitFor();
+  await a.getByText(/first.jl · v\d+ · failed/).waitFor();
   assert.ok(fs.existsSync(w.here("finished.txt")));
   assert.ok(!fs.existsSync(w.here("revoked.txt")));
   assert.ok(!fs.existsSync(w.here("cancelled.txt")));
   assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
+  await edit(a, 'write("rotating.txt","1")\nsleep(4)\nwrite("completed.txt","1")');
+  await run(a);
+  for (let i = 0; !fs.existsSync(w.here("rotating.txt")); i++) {
+    assert.ok(i < 200);
+    await delay(50);
+  }
+  await edit(a, 'write("after-rotation.txt","1")');
+  await run(a);
+  await a.getByText(/· queued/).waitFor();
   w.rotate();
   await a.getByText(/Access ended/).waitFor();
   assert.ok(sa.at(-1)?.isClosed());
@@ -228,6 +300,12 @@ test("two gateway profiles edit, run once, cancel and lose access on sign-out an
   assert.ok(!fs.existsSync(w.here("Project.toml")));
   assert.ok(!fs.existsSync(w.here("Manifest.toml")));
   const { page } = await w.signIn("Pat");
-  await page.locator(".cm-line").filter({ hasText: "revoked.txt" }).waitFor();
+  await page.locator(".cm-line").filter({ hasText: "after-rotation.txt" }).waitFor();
+  await page
+    .getByText(/first.jl · v\d+ · failed/)
+    .nth(1)
+    .waitFor();
+  assert.ok(fs.existsSync(w.here("completed.txt")));
+  assert.ok(!fs.existsSync(w.here("after-rotation.txt")));
   assert.ok(!fs.existsSync(w.here("revoked.txt")));
 });

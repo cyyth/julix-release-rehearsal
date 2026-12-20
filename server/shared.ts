@@ -160,19 +160,19 @@ export function serveShared(
           return send(res, 404, {});
         return file(req, res, url.pathname);
       }
-      if (req.method !== "POST" || !/^\/(join|steps|save|keep|leave|here|run|cancel)$/.test(url.pathname))
+      if (req.method !== "POST" || !/^\/(join|steps|save|keep|leave|here|run|variable|cancel)$/.test(url.pathname))
         return send(res, 404, {});
       const b = await json(req);
       const c = clients.get(b.window);
       if (!c || c.who()?.session !== access.session || authorize(req)?.session !== access.session)
         return send(res, 403, {});
-      if (url.pathname === "/run" || url.pathname === "/cancel") {
+      if (url.pathname === "/run" || url.pathname === "/variable" || url.pathname === "/cancel") {
         const user = c.who();
         if (!runs || !user?.execute || !c.path) return send(res, 403, {});
         if (url.pathname === "/cancel") return send(res, runs.cancel(user, b.id), {});
         const doc = documents.get(c.path);
         if (!doc || b.path !== c.path) return send(res, 409, {});
-        return send(res, runs.submit(c.who, doc, b), {});
+        return send(res, runs.submit(c.who, doc, b, url.pathname === "/variable"), {});
       }
       const result = handle(c, url.pathname.slice(1) as LiveRoute, b);
       return send(res, result.status, result.body);

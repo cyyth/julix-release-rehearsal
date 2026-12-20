@@ -134,7 +134,7 @@ function LiveBoard({
         </Key>
         <input aria-label="Variable name" value={name} onChange={(e) => setName(e.target.value)} />
         <Key disabled={!name.trim()} onClick={() => add(true)}>
-          Add variable
+          Add variable card
         </Key>
         <Select
           label="Figure source"
@@ -213,36 +213,76 @@ function LiveBoard({
 function Queue({ connection, runtime }: { connection: Connection; runtime: RuntimeView }) {
   const [message, setMessage] = useState("");
   const { session, id } = connection;
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [retry, setRetry] = useState<{ route: string; body: object }>();
+  const ready = !!session.presenceBase && session.status().head === "saved" && !session.status().away;
   async function send(route: string, body: object) {
     setMessage("");
+    setRetry(undefined);
     try {
       const r = await fetch(route, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...body, window: id }),
       });
+      if (r.status >= 500) throw new Error("Missing receipt");
       if (!r.ok)
         setMessage(
           r.status === 403 ? "Run permission unavailable." : "Request declined. Check the latest revision and queue.",
         );
     } catch {
-      setMessage("Reply unavailable. Check the queue before submitting again.");
+      setRetry({ route, body });
+      setMessage("Reply unavailable. Retry the same request or check the queue.");
     }
   }
-  function run() {
+  function submit(variable: boolean) {
     const base = session.presenceBase;
     if (!base || session.status().head !== "saved") return;
-    void send("run", { ...base, request: crypto.randomUUID() });
+    void send(variable ? "variable" : "run", {
+      ...base,
+      request: crypto.randomUUID(),
+      ...(variable && { name, value: Number(value) }),
+    });
   }
   return (
     <aside className="live-queue">
       <div className="live-tools">
         {!isBoard(session.path) && (
-          <Key kind="primary" disabled={!session.presenceBase || session.status().head !== "saved"} onClick={run}>
-            Run file
-          </Key>
+          <>
+            <Key kind="primary" disabled={!ready} onClick={() => submit(false)}>
+              Run file
+            </Key>
+            <input
+              aria-label="New variable name"
+              placeholder="Name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <input
+              aria-label="Initial number"
+              placeholder="Value"
+              type="number"
+              step="any"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+            <Key
+              disabled={
+                !ready || !/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(name) || !value || !Number.isFinite(Number(value))
+              }
+              onClick={() => submit(true)}
+            >
+              Create variable
+            </Key>
+          </>
         )}
         <span>{message}</span>
+        {retry && (
+          <Key disabled={session.status().away} onClick={() => void send(retry.route, retry.body)}>
+            Retry request
+          </Key>
+        )}
         <span>Workspace</span>
         {runtime.variables?.map((v) => (
           <code key={v.name}>
@@ -256,7 +296,7 @@ function Queue({ connection, runtime }: { connection: Connection; runtime: Runti
         .map((r) => (
           <div className="live-tools" key={r.id}>
             <span>
-              {r.path} · v{r.version} · {r.state}
+              {r.variable ? `Create ${r.variable}` : r.path} · v{r.version} · {r.state}
             </span>
             {r.mine && (r.state === "queued" || r.state === "running") && (
               <Key onClick={() => void send("cancel", { id: r.id })}>Cancel</Key>
@@ -333,7 +373,7 @@ function Shared({ files, actor }: { files: string[]; actor?: string }) {
           </Key>
         )}
       </header>
-      {runtime.runs && <Queue connection={connection} runtime={runtime} />}
+      {runtime.runs && <Queue key={connection.id} connection={connection} runtime={runtime} />}
       {s.joined &&
         (isBoard(path) ? (
           <LiveBoard
