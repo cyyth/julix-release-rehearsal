@@ -21,7 +21,15 @@ export async function heldReply(url: string, cookies: string[], root: string, fi
       const query = new URLSearchParams({ window, ...(actor && { actor }) });
       const response = await fetch(`${url}events?${query}`, { headers, signal: streams.signal });
       assert.equal(response.status, 200);
-      return response.body!;
+      // Drain the stream like EventSource but intentionally ignore notices.
+      // An unread response may be collected and unregister this window.
+      const reader = response.body!.getReader();
+      void (async () => {
+        while (!(await reader.read()).done) {
+          /* notices intentionally lost */
+        }
+      })().catch(() => {});
+      return reader;
     };
     let stream = await register();
     return {
@@ -89,7 +97,7 @@ export async function heldReply(url: string, cookies: string[], root: string, fi
     await until(() => client.status().joined && client.status().head === (oldSuccess ? "saved" : "not saved"));
     const pending = client.save();
     await until(() => !!delayed);
-    assert.equal(delayed?.status, 200);
+    assert.equal(delayed?.status, 200, delayed?.body?.missingWindow ? "Window registration lost" : "Stale position");
     assert.equal(delayed?.body?.saved, oldSuccess);
     for (const key of ["session", "epoch", "version"]) assert.equal(delayed?.body?.[key], position[key]);
     client.away();

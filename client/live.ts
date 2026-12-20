@@ -21,6 +21,7 @@ export function connect<T>(path: string, revoked: () => void, runtime?: (event: 
       body: JSON.stringify(body),
       headers: { "content-type": "application/json" },
       keepalive,
+      signal: AbortSignal.timeout(15000),
     });
     if (!closed && (response.status === 401 || response.status === 403)) revoked();
     const answer = await response.json();
