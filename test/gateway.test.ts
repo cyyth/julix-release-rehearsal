@@ -14,6 +14,7 @@ import { writeBoard, parseToml } from "../server/boardToml.ts";
 import { readBoard } from "../shared/boards.ts";
 import { mountShared } from "../server/gateway.ts";
 import { launch, skip } from "./browser.ts";
+import { cardOn, onDisk, drop, row, figureCard, workspace } from "./boardPage.ts";
 import { twoEdits } from "./draftCopy.ts";
 import { heldReply } from "./heldReply.ts";
 
@@ -183,6 +184,7 @@ test("the gateway grants editing separately, with one sign-in for all three apps
   assert.equal(await post(page, "join", { window, path: "other.jl" }), 403);
   assert.equal(await post(page, "run", { window, path: script, execute: true }), 403);
   assert.equal(await post(page, "variable", { window, path: script, name: "x", value: 7 }), 403);
+  for (const route of ["values", "edit"]) assert.equal(await post(page, route, { window, name: "keep" }), 403);
   assert.equal((await page.request.get(`${w.url}events?window=${window}&actor=wrong`)).status(), 403);
 });
 
@@ -397,14 +399,17 @@ Pic()`,
   await a.getByText(/Create speed · v\d+ · failed/).waitFor();
   await a.getByText(/Variable already defined/).waitFor();
   assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
-  for (const p of [a, b]) await choose(p, board);
-  await a.getByLabel("Variable name").fill("speed");
-  await a.getByText("Add variable").click();
+  await choose(b, board);
+  await drop(a, row(a, "speed"));
   await b.locator(".board-scalar output").filter({ hasText: /^42$/ }).first().waitFor();
   await b.locator(".board-cell").hover();
   await b.getByRole("button", { name: /^Remove .*Delete/ }).click();
-  await a.locator(".board-scalar output").filter({ hasText: /^42$/ }).first().waitFor({ state: "detached" });
-  await a.getByText("Add figure").click();
+  await b.getByText("Nothing on this Board yet.").waitFor();
+  await workspace(a)
+    .getByRole("tab", { name: /Figures/ })
+    .click();
+  await drop(a, figureCard(a, 1));
+  await choose(a, board);
   for (const p of [a, b])
     await p.waitForFunction(() => document.querySelector<HTMLImageElement>(".board-figure img")?.naturalWidth === 40);
   await saved(a);
@@ -414,6 +419,9 @@ Pic()`,
   );
   assert.equal(await post(a, "delete-variable", { window: windowOf(sa), name: "speed" }), 404);
   for (const p of [a, b]) await choose(p, script);
+  await workspace(a)
+    .getByRole("tab", { name: /Variables/ })
+    .click();
   await a.getByTitle("speed = 42", { exact: true }).waitFor();
   await b.getByTitle("keep = 7", { exact: true }).waitFor();
   await edit(
@@ -446,6 +454,12 @@ write("unexpected.txt","ran")`,
   await run(b);
   await a.locator(".crun pre").getByText("state retained").first().waitFor();
   assert.ok(!fs.existsSync(w.here("unexpected.txt")));
+  const value = await b.evaluate(
+    async (window) =>
+      (await fetch("values", { method: "POST", body: JSON.stringify({ window, name: "speed" }) })).json(),
+    windowOf(sb),
+  );
+  assert.equal(value.value.value, 42);
   await edit(a, 'write("running.txt","1")\nsleep(6)\nwrite("finished.txt","1")');
   await run(a);
   for (let i = 0; !fs.existsSync(w.here("running.txt")); i++) {
@@ -462,6 +476,15 @@ write("unexpected.txt","ran")`,
   await edit(b, 'write("revoked.txt","1")');
   await run(b);
   await a.getByText(/· queued/).waitFor();
+  const queued = b.waitForRequest("**/edit");
+  const pendingEdit = post(b, "edit", {
+    window: windowOf(sb),
+    name: "speed",
+    value: 91,
+    stamp: value.stamp,
+    request: crypto.randomUUID(),
+  });
+  await queued;
   const otherTab = await b.context().newPage();
   await otherTab.goto(w.url);
   const closed = sb.at(-1)!.waitForEvent("close", { timeout: 12000 });
@@ -473,6 +496,8 @@ write("unexpected.txt","ran")`,
   assert.ok(sb.at(-1)?.isClosed());
   await a.getByText(/first.jl · v\d+ · failed/).waitFor();
   assert.ok(fs.existsSync(w.here("finished.txt")));
+  assert.ok([401, 403].includes(await pendingEdit));
+  await a.getByTitle("speed = 42", { exact: true }).waitFor();
   assert.ok(!fs.existsSync(w.here("revoked.txt")));
   assert.ok(!fs.existsSync(w.here("cancelled.txt")));
   assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
@@ -806,3 +831,201 @@ test("two moving names stay attached through crossing, clipping and zoom reset",
     }
   }
 });
+
+test("the Board switch recovers from an unreadable Board without writing to it", options, async (t) => {
+  const w = await fixture(t, true);
+  const invalid = 'title = "Overview"\n';
+  fs.writeFileSync(w.here(board), invalid);
+  const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+  await a.keyboard.press("F5");
+  for (const p of [a, b]) {
+    await p.getByTitle("keep = 7").waitFor({ timeout: 120000 });
+    const failed = p.waitForResponse((r) => r.url().endsWith("/join") && r.status() === 404);
+    await choose(p, board);
+    await failed;
+    await p.getByRole("alert").filter({ hasText: "Cannot open" }).waitFor();
+  }
+  await a.getByText("Back to script").click();
+  await a.locator(".cm-content").waitFor();
+  assert.equal(fs.readFileSync(w.here(board), "utf8"), invalid);
+  const empty = writeBoard({ name: "Overview", columns: 6, cards: [] });
+  fs.writeFileSync(w.here(board), empty);
+  await b.getByText("Retry Board").click();
+  await choose(a, board);
+  for (const p of [a, b]) {
+    await p.getByText("Nothing on this Board yet.").waitFor();
+    await p.context().setOffline(true);
+    await p.getByText("Disconnected").waitFor();
+    await p.context().setOffline(false);
+    await saved(p);
+    await p.getByText("Nothing on this Board yet.").waitFor();
+    await choose(p, script);
+  }
+  assert.equal(fs.readFileSync(w.here(board), "utf8"), empty);
+});
+
+test("installed Julia plots and series reach both Boards", {
+  ...options,
+  skip: options.skip || !process.env.JULIX_SHARE_PACKAGES,
+}, async (t) => {
+  const w = await fixture(t, true);
+  fs.cpSync(process.env.JULIX_SHARE_PACKAGES!, w.here("deps"), { recursive: true, verbatimSymlinks: true });
+  fs.writeFileSync(
+    w.here(script),
+    `pushfirst!(DEPOT_PATH,joinpath(pwd(),"deps"))
+pushfirst!(LOAD_PATH,joinpath(pwd(),"deps","env"))
+using JulixPlot, JulixBase
+speed = 4
+signal = Series([0.,1.,2.],[2.,4.,8.]; name="position",unit="m")
+fig = Figure()
+ax = Axis(fig[1,1];title="Motion")
+lines!(ax,signal.t,signal.value)
+display(fig)
+println("plot ready")`,
+  );
+  const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+  await a.keyboard.press("F5");
+  await a
+    .getByText(/· (done|failed)/)
+    .first()
+    .waitFor({ timeout: 180000 });
+  assert.match(await a.locator(".clines").innerText(), /plot ready/);
+  await choose(b, board);
+  await drop(a, row(a, "speed"));
+  await drop(a, row(a, "signal"), 2);
+  await workspace(a)
+    .getByRole("tab", { name: /Figures/ })
+    .click();
+  await drop(a, figureCard(a, 1), 0, 2);
+  await choose(a, board);
+  for (const p of [a, b]) {
+    await p.locator(".board-figure .fig-axis-cell canvas").first().waitFor();
+    await p.getByText("Motion", { exact: true }).filter({ visible: true }).first().waitFor();
+    await p.locator(".board-scalar output").filter({ hasText: /^4$/ }).waitFor();
+    await p.locator(".board-series canvas").first().waitFor();
+  }
+  await choose(b, script);
+  await row(b, "signal").click();
+  await workspace(b).getByRole("tab", { name: "Samples" }).click();
+  const field = async (p: Page, label: string, value: string, status = 200) => {
+    const input = workspace(p).getByLabel(label, { exact: true });
+    const result = p.waitForResponse("**/edit");
+    await input.fill(value);
+    await input.press("Enter");
+    assert.equal((await result).status(), status);
+    if (status === 200) await workspace(p).locator(`input[aria-label="${label}"][value="${value}"]`).waitFor();
+  };
+  await field(b, "t (s) row 2", "1.5");
+  await field(b, "position row 2", "5.5");
+  await field(b, "t (s) row 2", "3", 422);
+  await b.getByText(/Julia could not apply/).waitFor();
+  await choose(a, script);
+  await workspace(a)
+    .getByRole("tab", { name: /Variables/ })
+    .click();
+  await row(a, "signal").click();
+  await workspace(a).getByRole("tab", { name: "Samples" }).click();
+  assert.equal(await workspace(a).getByLabel("t (s) row 2").inputValue(), "1.5");
+  assert.equal(await workspace(a).getByLabel("position row 2").inputValue(), "5.5");
+  await field(a, "position row 3", "12");
+  await workspace(b).locator('input[aria-label="position row 3"][value="12"]').waitFor();
+  await choose(a, board);
+  await choose(b, board);
+  const root = path.dirname(w.here(script));
+  const speed = (x: ReturnType<typeof readBoard>) => x.cards.find((c) => c.name === "speed");
+  await a.getByRole("button", { name: "Arrange" }).click();
+  await a.getByRole("radiogroup", { name: "Size of speed" }).getByRole("radio", { name: "L", exact: true }).click();
+  const resized = await onDisk(root, "plots", (x) => speed(x)?.size === "L", "resize");
+  await cardOn(a, "speed").focus();
+  await a.keyboard.press("ArrowDown");
+  await onDisk(root, "plots", (x) => speed(x)?.at?.[1] === (speed(resized)?.at?.[1] ?? 0) + 1, "move");
+  await a.getByRole("button", { name: "Done" }).click();
+  await cardOn(b, "speed").focus();
+  await b.keyboard.press("Delete");
+  await cardOn(a, "speed").waitFor({ state: "detached" });
+  await b.locator(".board-view").focus();
+  await b.keyboard.press("ControlOrMeta+z");
+  await cardOn(a, "speed").waitFor();
+  await saved(b);
+  await b.reload();
+  await b.locator(".cm-content").waitFor();
+  await choose(b, board);
+  await b.locator(".board-figure .fig-axis-cell canvas").first().waitFor();
+  await b.locator(".board-series canvas").first().waitFor();
+  await cardOn(b, "speed").waitFor();
+  await choose(b, script);
+  await editScript(w.here(script))(
+    b,
+    '@assert signal.t == [0,1.5,2] && signal.value == [2,5.5,12] && speed == 4\nprintln("samples confirmed")',
+  );
+  await b.keyboard.press("F5");
+  await b.locator(".crun pre").getByText("samples confirmed").first().waitFor();
+});
+
+async function openCell(p: Page, name: string, index = 0) {
+  await row(p, name).dblclick();
+  await p.locator(".ve-grid td").nth(index).dblclick();
+  return p.locator(".ve-grid input");
+}
+async function commitCell(p: Page, value: string, status = 200) {
+  const input = p.locator(".ve-grid input");
+  const reply = p.waitForResponse((r) => r.url().endsWith("/edit") && r.status() === status);
+  await input.fill(value);
+  await input.press("Enter");
+  const result = await reply;
+  if (status === 200) await p.keyboard.press("Escape");
+  await p.locator(".ve-window").waitFor({ state: "detached" });
+  return result.request().postDataJSON();
+}
+test(
+  "shared Workspace edits use the same Julia queue and preserve another editor's newer value",
+  options,
+  async (t) => {
+    const w = await fixture(t, true);
+    fs.writeFileSync(w.here(script), "speed = 4\nsamples = [1,2,3]\ngrid = [1.0 2.0; 3.0 4.0]");
+    const [{ page: a, sockets }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+    await a.keyboard.press("F5");
+    await a.getByTitle("speed = 4").waitFor({ timeout: 120000 });
+    const window = windowOf(sockets);
+    assert.equal(await post(a, "values", { window, name: "ans" }), 400);
+    assert.equal(await post(a, "edit", { window, name: "x;y", request: crypto.randomUUID() }), 400);
+    await openCell(a, "speed");
+    await openCell(b, "speed");
+    let lost: Record<string, unknown> = {};
+    await a.route(
+      "**/edit",
+      async (route) => {
+        const result = await route.fetch();
+        assert.equal(result.status(), 200);
+        lost = route.request().postDataJSON();
+        await route.fulfill({ status: 502 });
+      },
+      { times: 1 },
+    );
+    const retried = await commitCell(a, "17");
+    assert.deepEqual(retried, lost);
+    assert.equal(await post(a, "edit", { ...retried, value: 99 }), 409);
+    await commitCell(b, "22", 409);
+    await b.getByText(/workspace changed/).waitFor();
+    for (const p of [a, b]) await p.getByTitle("speed = 17").waitFor();
+    await drop(a, row(a, "samples"));
+    await drop(a, row(a, "grid"), 2);
+    await choose(a, board);
+    await a.locator(".board-array").nth(1).waitFor();
+    await row(b, "samples").click();
+    await workspace(b).getByRole("button", { name: "Open…" }).click();
+    await b.locator(".ve-grid td").nth(1).dblclick();
+    await commitCell(b, "81");
+    await a.locator(".board-array td").filter({ hasText: /^81$/ }).first().waitFor();
+    await openCell(b, "grid", 2);
+    await commitCell(b, "93.5");
+    await a.locator(".board-array td").filter({ hasText: /93\.5/ }).first().waitFor();
+    await choose(a, script);
+    await editScript(w.here(script))(
+      a,
+      '@assert speed == 17 && samples == [1,81,3] && grid == [1. 2.;93.5 4.]\nprintln("edits confirmed")',
+    );
+    await a.keyboard.press("F5");
+    await b.locator(".crun pre").getByText("edits confirmed").first().waitFor();
+  },
+);
