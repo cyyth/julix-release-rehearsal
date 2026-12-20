@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { OrderedSession, type Scope, type Batch } from "@paperboatlab/collab/core";
+import { matchesPosition, OrderedSession, type Scope, type Batch } from "@paperboatlab/collab/core";
 import { type LiveRoute, type Answer, type Adapter, STEPS } from "@paperboatlab/collab/session";
 import { writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { type Folder, hashOf } from "./folder.ts";
@@ -103,7 +103,7 @@ export function liveDocument(folder: Folder, file: string, allowed: (s: Scope) =
     }
     function handle(scope: Scope, route: LiveRoute, b: Fields): Answer {
       if (!order.permits(scope)) return reply(403);
-      if (route === "leave") return reply(200);
+      if (route === "leave" && !b.flush) return reply(200);
       try {
         if (route === "keep" && typeof b.text === "string") return reply(200, { kept: keep(b.text) });
         refresh();
@@ -112,7 +112,9 @@ export function liveDocument(folder: Folder, file: string, allowed: (s: Scope) =
       }
       if (route === "join") return reply(200, { ...snapshot(), receipt: order.receipt(scope) });
       if (b.session !== order.id) return reply(409);
-      if (route === "save") {
+      if (route === "save" || route === "leave") {
+        if (!matchesPosition(order.position, b)) return reply(409);
+
         persist();
         return reply(200, head());
       }
