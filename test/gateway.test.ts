@@ -425,7 +425,8 @@ for (const held of [false, true])
       await scriptCopy();
       await boardCopy();
       const fresh = await w.signIn("Pat");
-      await saved(fresh.page);
+      if (held) await fresh.page.getByText(/Write failed/).waitFor();
+      else await saved(fresh.page);
       assert.equal(fs.readFileSync(w.here(script), "utf8"), start);
       assert.equal(fs.readFileSync(w.here(board), "utf8"), boardDisk);
     },
