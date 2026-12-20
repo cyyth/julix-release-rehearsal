@@ -1,6 +1,6 @@
-import { DocumentSession, SessionSocket, type Ask } from "@paperboatlab/collab/session";
-import { ScriptSession } from "./peers.ts";
+import { DocumentSession, SessionSocket, type Ask, type LiveOptions } from "@paperboatlab/collab/session";
 import { script, boardAdapter, boardText, isBoard } from "../shared/live.ts";
+import { ScriptSession } from "./peers.ts";
 
 import type { Variable } from "../shared/types.ts";
 export type RuntimeView = {
@@ -42,16 +42,11 @@ export function connect(path: string, revoked: () => void, runtime: (view: Runti
     onEvent: (e) => session.event(e),
     recover: () => session.again(),
   });
-  const options = { path, window: id, ask: socket.ask, connected: online, text: "" };
+  const options: LiveOptions = { path, window: id, ask: socket.ask, connected: online, text: "" };
+  // A refused Board gesture cannot be fixed by retrying the same payload.
+  if (isBoard(path)) options.refusal = (r) => (r.status === 422 ? "off" : undefined);
   const session = isBoard(path)
-    ? new DocumentSession(
-        {
-          ...options,
-          refusal: (r) => (r.status === 422 ? "off" : undefined),
-          text: boardText({ name: "Board", columns: 6, cards: [] }),
-        },
-        boardAdapter,
-      )
+    ? new DocumentSession({ ...options, text: boardText({ name: "Board", columns: 6, cards: [] }) }, boardAdapter)
     : new ScriptSession(options, script);
   stream.onmessage = (e) => {
     const event = JSON.parse(e.data);
