@@ -67,7 +67,13 @@ export type Run = {
 };
 
 /** A variable of the session, as the Workspace panel lists it. */
-export type Variable = { name: string; type: string; summary: string; size?: number };
+export type Variable = {
+  name: string;
+  type: string;
+  summary: string;
+  size?: number;
+  series?: { size: number[]; unit: string | null; span: string };
+};
 
 /** A numeric variable's values, for the Workspace panel and a Board's card: a number (`value`; `text`: as Julia's `show`
  *  prints it, the form to show: 2^53 + 1, 1/3 as 1//3 for a Rational, 0x07, -0.0), a vector or a matrix (shown as
@@ -77,7 +83,26 @@ export type Values =
   | { kind: "scalar"; value: Num; text?: string }
   | { kind: "vector"; values: Num[] }
   | { kind: "matrix"; rows: Num[][] }
-  | { kind: "series"; t: Num[]; channels: SeriesChannel[] };
+  | SeriesValues;
+export type SeriesValues = { kind: "series"; t: Num[]; channels: SeriesChannel[]; meta?: SeriesMeta };
+export type SeriesEvent = { t: string; name: string; kind: string | null; value: string | null; note: string | null };
+export type SeriesMeta = {
+  name: string;
+  unit: string | null;
+  interpolation: "linear" | "hold" | "none";
+  events: SeriesEvent[];
+  shape: number[];
+  labels: string[] | null;
+  start: string | null;
+  dt: number | null;
+  description: string | null;
+  dtype: "bool" | "i64" | "f64";
+};
+export type SeriesEdit =
+  | { name: string }
+  | { unit: string }
+  | { interpolation: SeriesMeta["interpolation"] }
+  | { cells: [number, number, Num][] };
 /** One channel of a time series: its name, its unit (when it has one), a value at each time. */
 export type SeriesChannel = { label: string; unit?: string; values: Num[] };
 

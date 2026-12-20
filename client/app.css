@@ -1097,3 +1097,48 @@ button.drow.on {
   -webkit-user-drag: element;
   user-select: none;
 }
+
+.series-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.series-fields label,
+.series-graph small {
+  color: var(--text-muted);
+  font-size: var(--size-meta);
+}
+.series-fields input {
+  width: 100%;
+  min-width: 0;
+}
+.insp .values-table label {
+  font-size: 0;
+}
+.insp .values-table input {
+  width: 10ch;
+  font: var(--size-meta) var(--font-mono);
+  text-align: right;
+}
+.series-graph {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+}
+.series-graph small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-series .series-graph small {
+  color: var(--text-on-screen-muted);
+  padding: 0 6px;
+}
+.board-series .series-graph {
+  height: 100%;
+}
+.board-series .iplot {
+  flex: 1;
+  min-height: 0;
+}

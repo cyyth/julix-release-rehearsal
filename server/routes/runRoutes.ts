@@ -2,6 +2,7 @@
 // editor's lint and completion, and Help.
 import { say } from "../../shared/messages.ts";
 import { isNum, type Num } from "../../shared/numbers.ts";
+import { isSeriesEdit } from "../../shared/series.ts";
 import type { Kind } from "../../shared/types.ts";
 import { FolderError } from "../folder.ts";
 import type { FolderCtx, Routes } from "./context.ts";
@@ -59,7 +60,12 @@ export const runRoutes: Routes<FolderCtx> = {
       throw new FolderError(say("julix.msg.bad-request", { why: "op is lint or complete" }));
     return { result: await session.ask(op, body.args && typeof body.args === "object" ? body.args : {}) };
   },
-  "GET /api/values": async ({ q, session }) => await session.values(q("name")),
+  "GET /api/values": async ({ q, url, session }) => await session.values(q("name"), url.searchParams.has("full")),
+  "PUT /api/series": async ({ body, str, session }) => {
+    if (!isSeriesEdit(body.patch)) throw new FolderError(say("julix.msg.bad-request", { why: "Invalid series edit" }));
+    await session.editSeries(str("name"), body.patch);
+    return {};
+  },
   // the variable editor: the same name, new numbers, each a JSON number or its text where JSON has none ("NaN", "Inf",
   // "-Inf", an integer's digits past 2^53); null, from an older page, is NaN
   "PUT /api/values": async ({ body, str, session }) => {

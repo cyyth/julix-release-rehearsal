@@ -213,7 +213,7 @@ export function showOf(c: BoardCard, kind: Values["kind"] | undefined): "number"
 const ARRAY_TYPE =
   /^((Base|LinearAlgebra)\.)?(Vector|Matrix|Array|BitVector|BitMatrix|BitArray|Adjoint|Transpose|SubArray|OneTo|StepRange|UnitRange|LinRange|StepRangeLen|AbstractRange)\b/;
 /** A variable's type that may be one of JulixBase's time series (the session says, by its module), shown as a graph. */
-export const SERIES_TYPE = /^(JulixBase\.)?(Series|ResultSeries|SystemRun)$/;
+export const SERIES_TYPE = /^(JulixBase\.)?(Series|ResultSeries|SystemRun)\b/;
 
 /** What is dragged out of the Workspace panel to a Board: a variable by its row, a whole figure by its card. */
 export type Dragged =

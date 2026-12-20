@@ -6,8 +6,22 @@
 // `[extensions.julix] board`. Written by the kit's results writer; pure, so test/boardResults.test.ts runs it in Node.
 import { arrange } from "@paperboatlab/ui/board";
 import type { Plot2DLayer } from "@paperboatlab/ui/plot";
-import { type PbrWritten, pathProblem, readPbr, rewritePbr, type TomlTable } from "@paperboatlab/ui/pbr";
-import { RESULTS_LAYOUT, ResultsWriter, type ResultsValue } from "@paperboatlab/ui/results";
+import {
+  csvLine,
+  formatDouble,
+  type PbrWritten,
+  pathProblem,
+  readPbr,
+  rewritePbr,
+  type TomlTable,
+} from "@paperboatlab/ui/pbr";
+import {
+  EVENTS_COLUMNS,
+  signalColumns,
+  RESULTS_LAYOUT,
+  ResultsWriter,
+  type ResultsValue,
+} from "@paperboatlab/ui/results";
 import {
   type Board,
   type BoardCard,
@@ -16,7 +30,8 @@ import {
   type PinnedVariable,
   readBoard,
 } from "../../shared/boards.ts";
-import { FIGURE } from "../../shared/types.ts";
+import { seriesWidth } from "../../shared/series.ts";
+import { FIGURE, type SeriesEvent } from "../../shared/types.ts";
 import { plotsOf } from "../figure/layout.ts";
 import { type SceneAxis2D, unpackScene } from "../figure/scene.ts";
 import { toNumber, toNumbers } from "../../shared/numbers.ts";
@@ -94,6 +109,7 @@ class Made {
     path: string;
     description: string;
   }[] = [];
+  readonly events: (SeriesEvent & { signal: string })[] = [];
   readonly scenes = new Map<string, string>();
   readonly log: { text: string; source: string }[] = [];
   readonly #ids = new Set<string>();
@@ -270,6 +286,41 @@ function variableCard(m: Made, c: BoardCard, v: PinnedVariable): TomlTable {
     out.parameter = v.name;
     return out;
   }
+  if (vals.kind === "series" && vals.meta) {
+    const a = vals.meta;
+    if (vals.channels.length !== seriesWidth(a.shape)) throw new Error("Missing series channels");
+    const table = m.table(c.id, toNumbers(vals.t), false);
+    if (a.dt !== null) {
+      table.entry.kind = "fixed";
+      table.entry.dt = a.dt;
+    }
+    // load_results uses the id as the Series name. Disambiguate repeated cards and reserved names.
+    const wanted = a.name && !a.name.includes("[") && !a.name.includes("]") ? a.name : slug(a.name) || slug(v.name);
+    const id = m.id(wanted === "t" ? "t_value" : wanted);
+    const signal: Signal = {
+      id,
+      table: table.id,
+      name: a.name,
+      interpolation: a.interpolation,
+      type: a.dtype,
+      path: v.name,
+    };
+    if (a.shape.length) signal.shape = a.shape.map(BigInt);
+    if (a.unit !== null) signal.unit = a.unit;
+    if (a.description !== null) signal.description = a.description;
+    if (a.labels && a.shape.length) signal.labels = a.labels;
+    if (a.start) signal.start_date = new Date(a.start);
+    m.signals.push(signal);
+    table.columns.push(...signalColumns(id, a.shape));
+    for (const ch of vals.channels)
+      table.rows.forEach((row, i) => {
+        const x = ch.values[i];
+        row.push(x === "missing" ? null : a.dtype === "bool" ? !!num(x) : a.dtype === "i64" ? BigInt(x) : num(x));
+      });
+    for (const e of a.events) m.events.push({ ...e, signal: id });
+    m.views.push({ name: v.name, mode: "time", signals: [id] });
+    return { ...out, signals: [id] };
+  }
   if (vals.kind === "series" && vals.t.length && forward(toNumbers(vals.t))) {
     const t = m.table(c.id, toNumbers(vals.t), false);
     const ids = vals.channels.map(
@@ -372,6 +423,7 @@ export async function boardResults(input: BoardResultsInput): Promise<PbrWritten
 
   const sources = (input.sources ?? []).filter((s) => !pathProblem(`sources/${s.path}`));
   const manifest: TomlTable = {
+    ...(m.events.length || m.signals.some((s) => s.labels || s.start_date) ? { kind_version: "1.1" } : {}),
     created: input.created,
     title: board.name,
     origin: {
@@ -396,7 +448,7 @@ export async function boardResults(input: BoardResultsInput): Promise<PbrWritten
   for (const p of m.parameters) await w.parameter(p);
   for (const l of m.log) await w.log({ wall: input.created, level: "warning", source: l.source, text: l.text });
   const done = await w.finish();
-  if (!m.scenes.size) return done;
+  if (!m.scenes.size && !m.events.length) return done;
   // the scenes are the extension's own parts: the container's writer adds them to the file as written
   const zip = new Uint8Array(await new Response(done.zip()).arrayBuffer());
   const parts = Object.fromEntries(
@@ -405,6 +457,14 @@ export async function boardResults(input: BoardResultsInput): Promise<PbrWritten
       { data: text, info: { type: "application/json", role: "extension" } },
     ]),
   );
+  // The kit writes run-wide events. Use its CSV and part writers for the 1.1 signal column.
+  if (m.events.length) {
+    const header = csvLine([...EVENTS_COLUMNS, "signal"]);
+    const rows = m.events
+      .sort((a, b) => num(a.t) - num(b.t))
+      .map((e) => csvLine([formatDouble(num(e.t)), e.kind, e.name, e.value, e.note, e.signal]));
+    parts["events.csv"] = { data: header + rows.join(""), info: { type: "text/csv", role: "events" } };
+  }
   return rewritePbr(await readPbr(zip), { parts, layout: RESULTS_LAYOUT });
 }
 

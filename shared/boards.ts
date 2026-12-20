@@ -2,6 +2,7 @@
 // Board must hold to be one (`readBoard`, which both the file's reader and the PUT route check with), and the name of
 // the file a Board's name makes (`boardFile`).
 
+import { validMeta, seriesWidth } from "./series.ts";
 import { isNum } from "./numbers.ts";
 import type { Values } from "./types.ts";
 
@@ -273,13 +274,16 @@ export function readPinned(v: unknown): Pinned {
             Array.isArray(values.t) &&
             values.t.every(isNumber) &&
             Array.isArray(values.channels) &&
+            (values.meta === undefined ||
+              (validMeta(values.meta) && values.channels.length === seriesWidth(values.meta.shape))) &&
             values.channels.every(
               (ch) =>
                 isObject(ch) &&
                 typeof ch.label === "string" &&
                 (ch.unit === undefined || typeof ch.unit === "string") &&
                 Array.isArray(ch.values) &&
-                ch.values.every(isNumber),
+                ch.values.length === (values.t as unknown[]).length &&
+                ch.values.every((x: unknown) => isNumber(x) || x === "missing" || x === "-0.0"),
             )));
       if (!ok) return fail(`${where}: values must be a number, a vector, a matrix or a time series`);
     }

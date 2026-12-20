@@ -48,7 +48,8 @@ export async function shownNow(
     if (c.kind === "variable") {
       const v = o.variables.get(c.name ?? "");
       if (!v) return { why: `${c.name} is gone` };
-      const values = await api.values(v.name).catch(() => null);
+      const values = await api.values(v.name, true).catch(() => null);
+      if (v.series && values?.kind !== "series") return { why: `Could not read the samples of ${v.name}.` };
       return variablePin(v, values, o.lastRun ?? new Date().toISOString());
     }
     const of = figureOf(c, o.figures);
