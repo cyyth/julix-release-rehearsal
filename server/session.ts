@@ -308,9 +308,16 @@ export class JuliaSession {
   /** Whether the session starts as soon as the workspace opens, and again after Restart (#43): the julix command's;
    *  a test's starts with its first run. */
   private eager: boolean;
+  private readonly installedOnly: boolean;
 
-  constructor(folder: Folder, control: Control, emit: (e: ServerEvent) => void, opts: { eager?: boolean } = {}) {
+  constructor(
+    folder: Folder,
+    control: Control,
+    emit: (e: ServerEvent) => void,
+    opts: { eager?: boolean; installedOnly?: boolean } = {},
+  ) {
     this.eager = opts.eager ?? false;
+    this.installedOnly = opts.installedOnly ?? false;
     this.folder = folder;
     this.control = control;
     this.emit = emit;
@@ -379,7 +386,7 @@ export class JuliaSession {
           }
           this.emit({ type: "session", state: "starting", detail, ...(once ? { once } : {}) });
         };
-      const needs = !this.folder.readOnly && !hasJulixPlot(root);
+      const needs = !this.installedOnly && !this.folder.readOnly && !hasJulixPlot(root);
       let packaged = needs && !process.env.JULIXPLOT && (await userHasJulixPlot());
       if (needs && !process.env.JULIXPLOT && !packaged) {
         step("Installing JulixPlot", true);
@@ -391,7 +398,7 @@ export class JuliaSession {
       if (needs && !packaged) {
         step("Adding JulixPlot");
         await addJulixPlot(this.control, this.folder, step);
-      } else {
+      } else if (!this.installedOnly) {
         const { own, shared } = await depsVolumes(this.control, root);
         const lacking = missing(root, own, shared);
         if (lacking.length) {
@@ -470,7 +477,9 @@ export class JuliaSession {
     return {};
   }
 
+  private generation = 0;
   private drop() {
+    this.generation++;
     const p = this.session;
     this.session = undefined;
     this.starts++;
@@ -491,9 +500,17 @@ export class JuliaSession {
   }
 
   /** Runs `code` from `source` (a workspace path, or "console") at `line`; runs go one after another. */
-  run(kind: Kind, source: string, code: string, line = 1, debug?: { breakpoints: Breakpoint[] }): Run {
+  run(
+    kind: Kind,
+    source: string,
+    code: string,
+    line = 1,
+    debug?: { breakpoints: Breakpoint[] },
+    permit?: () => boolean,
+  ): Run {
     const run: Run = {
-      id: runId(),
+      // Shared mounts and the desktop can plot in the same folder and second.
+      id: permit ? `${runId()}-${crypto.randomUUID()}` : runId(),
       kind,
       source,
       line,
@@ -502,20 +519,28 @@ export class JuliaSession {
       outputs: [],
       ...(debug ? { debug: true } : {}),
     };
+    if (permit) this.sharedRuns.add(run);
     this.runs = [...this.runs.slice(-299), run];
     const out = new RunOutput(run, this.emit, this.figures);
     out.send();
-    this.queue = this.queue.then(() => this.execute(run, out, debug));
+    const generation = this.generation;
+    const guard = () => {
+      if (permit && (generation !== this.generation || !permit()))
+        throw new Error("Run cancelled or permission withdrawn");
+    };
+    this.queue = this.queue.then(() => this.execute(run, out, guard, debug));
     return run;
   }
 
   /** A run, its turn come: in the session (started first if need be), in its file's folder, its parts one after
    *  another; then its variables, and the run as it ended. */
-  private async execute(run: Run, out: RunOutput, debug?: { breakpoints: Breakpoint[] }) {
+  private async execute(run: Run, out: RunOutput, guard: () => void, debug?: { breakpoints: Breakpoint[] }) {
     let state: "done" | "failed";
     let t0 = Date.now();
     try {
+      guard();
       const s = await this.open(); // while Julia starts the run stays queued: the page says it waits for Julia
+      guard();
       run.state = "running";
       run.started = new Date().toISOString();
       this.running = run;
@@ -527,7 +552,7 @@ export class JuliaSession {
         version: s.rt.hello?.runtime.version ?? "",
         backend: s.lease.backend,
       };
-      const result = await this.evalParts(s, run, out, debug);
+      const result = await this.evalParts(s, run, out, guard, debug);
       if (result?.data?.[FIGURE]) {
         // a run's last value: kept from `ans` (the keep prints its count, `ans` stays)
         let seq = "";
@@ -579,16 +604,52 @@ export class JuliaSession {
     s.cell = cell || source;
   }
 
+  // This token exists only while Julia evaluates one user part. Refreshing
+  // variables, storing a figure and starting the next part are separate work.
+  private evaluation?: { run: Run; session: Session; signal?: Promise<unknown> };
+  private readonly sharedRuns = new WeakSet<Run>();
+  evaluating(run: Run) {
+    return this.evaluation?.run === run;
+  }
+  interruptEvaluation(run: Run) {
+    const active = this.evaluation;
+    if (!active || active.run !== run) return false;
+    const { lease, rt } = active.session;
+    active.signal ??= this.control.call("interrupt", { lease: lease.id }).catch(() => {
+      if (this.evaluation === active) return rt.request("interrupt").catch(() => {});
+    });
+    return true;
+  }
+
   /** A run's code: a debug run as one, any other in parts at its clear() and clc() (splitAt), each at its own lines.
    *  After `clear()` the session starts afresh; after `clc()` the console is cleared. The last part's value. */
-  private async evalParts(s: Session, run: Run, out: RunOutput, debug?: { breakpoints: Breakpoint[] }) {
+  private async evalParts(
+    s: Session,
+    run: Run,
+    out: RunOutput,
+    guard: () => void,
+    debug?: { breakpoints: Breakpoint[] },
+  ) {
     const parts = debug ? [{ code: run.code, line: 1 } as ReturnType<typeof splitAt>[number]] : splitAt(run.code);
     let result: EvalResult | undefined;
     for (const part of parts) {
-      if (part.code.trim())
-        result = await this.evalPart(s, run, out, atLine(part.code, run.line + part.line - 1), debug);
+      guard();
+      if (part.code.trim()) {
+        this.evaluation = { run, session: s };
+        if (this.sharedRuns.has(run)) out.send();
+        try {
+          result = await this.evalPart(s, run, out, atLine(part.code, run.line + part.line - 1), debug);
+        } finally {
+          const active = this.evaluation;
+          this.evaluation = undefined;
+          // Never send a late fallback interrupt into the next evaluation.
+          if (active.signal) await active.signal;
+          if (this.sharedRuns.has(run)) out.send();
+        }
+      }
       if (part.then) result = undefined; // its value is the last statement's: clear() and clc() have none
       if (part.then === "clear") {
+        guard();
         await s.rt.request("reset"); // a fresh namespace: no variables
         s.source = undefined;
         await this.enterFolder(s, run.source);
