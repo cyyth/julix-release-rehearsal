@@ -12,9 +12,14 @@ type Ticket = { actor: string; request: string; version: number; run: Run; cance
 // The host explicitly grants access to the whole Julia workspace separately from editing.
 // One runtime and replay ledger per mounted folder. Never evict a nonce and then run it again.
 export function sharedRuns(folder: Folder, control: Control, notify: () => void) {
-  const runtime = new JuliaSession(folder, control, (event) => {
-    if (event.type === "run" || event.type === "variables") queueMicrotask(notify);
-  });
+  const runtime = new JuliaSession(
+    folder,
+    control,
+    (event) => {
+      if (event.type === "run" || event.type === "variables") queueMicrotask(notify);
+    },
+    { installedOnly: true },
+  );
   const orders = new Map<string, Ticket>();
   const receipts = new Map<string, string>();
   let stopped = false;

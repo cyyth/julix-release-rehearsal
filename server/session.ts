@@ -281,9 +281,16 @@ export class JuliaSession {
   /** Whether the session starts as soon as the workspace opens, and again after Restart (#43): the julix command's;
    *  a test's starts with its first run. */
   private eager: boolean;
+  private readonly installedOnly: boolean;
 
-  constructor(folder: Folder, control: Control, emit: (e: ServerEvent) => void, opts: { eager?: boolean } = {}) {
+  constructor(
+    folder: Folder,
+    control: Control,
+    emit: (e: ServerEvent) => void,
+    opts: { eager?: boolean; installedOnly?: boolean } = {},
+  ) {
     this.eager = opts.eager ?? false;
+    this.installedOnly = opts.installedOnly ?? false;
     this.folder = folder;
     this.control = control;
     this.emit = emit;
@@ -352,7 +359,7 @@ export class JuliaSession {
           }
           this.emit({ type: "session", state: "starting", detail, ...(once ? { once } : {}) });
         };
-      const needs = !this.folder.readOnly && !hasJulixPlot(root);
+      const needs = !this.installedOnly && !this.folder.readOnly && !hasJulixPlot(root);
       let packaged = needs && !process.env.JULIXPLOT && (await userHasJulixPlot());
       if (needs && !process.env.JULIXPLOT && !packaged) {
         step("Installing JulixPlot", true);
@@ -364,7 +371,7 @@ export class JuliaSession {
       if (needs && !packaged) {
         step("Adding JulixPlot");
         await addJulixPlot(this.control, this.folder, step);
-      } else {
+      } else if (!this.installedOnly) {
         const { own, shared } = await depsVolumes(this.control, root);
         const lacking = missing(root, own, shared);
         if (lacking.length) {

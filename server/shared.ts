@@ -15,7 +15,14 @@ import { sharedRuns } from "./sharedRuns.ts";
 import type { Control } from "./control.ts";
 import type { Folder } from "./folder.ts";
 
-export type Access = { session: string; name: string; color: number; files: readonly string[]; execute?: boolean };
+export type Access = {
+  actor?: string;
+  session: string;
+  name: string;
+  color: number;
+  files: readonly string[];
+  execute?: boolean;
+};
 type Client = {
   id: string;
   who: () => Access | undefined;
@@ -107,8 +114,9 @@ export function serveShared(
       const access = authorize(req);
       if (!access) return send(res, 401, {});
       if (req.method === "GET" && url.pathname === "/access")
-        return send(res, 200, { files: access.files, name: access.name });
+        return send(res, 200, { files: access.files, name: access.name, actor: access.actor });
       if (req.method === "GET" && url.pathname === "/events") {
+        if (access.actor && url.searchParams.get("actor") !== access.actor) return send(res, 403, {});
         const id = url.searchParams.get("window") ?? "";
         if (!/^[a-f0-9-]{36}$/.test(id)) return send(res, 400, {});
         const old = clients.get(id);
@@ -142,7 +150,16 @@ export function serveShared(
           .pipe(res);
         return;
       }
-      if (req.method === "GET") return file(req, res, url.pathname === "/" ? "/shared.html" : url.pathname);
+      if (req.method === "GET") {
+        if (url.pathname === "/") return file(req, res, "/shared.html");
+        if (
+          !/^\/(?:(?:shared|chunk|BoardFigure|Figure|katexHtml)-[\w-]+\.(?:js|css)|fonts\/[\w.-]+\.(?:woff2?|ttf)|marks\/julix\/rest\.webp)$/.test(
+            url.pathname,
+          )
+        )
+          return send(res, 404, {});
+        return file(req, res, url.pathname);
+      }
       if (req.method !== "POST" || !/^\/(join|steps|save|keep|leave|here|run|cancel)$/.test(url.pathname))
         return send(res, 404, {});
       const b = await json(req);

@@ -16,10 +16,12 @@ export type RuntimeView = {
   }[];
   variables?: Variable[];
 };
-export function connect(path: string, revoked: () => void, runtime: (view: RuntimeView) => void) {
+export function connect(path: string, revoked: () => void, runtime: (view: RuntimeView) => void, actor?: string) {
   let closed = false;
   const id = crypto.randomUUID();
-  const stream = new EventSource(`events?window=${id}`);
+  const query = new URLSearchParams({ window: id });
+  if (actor) query.set("actor", actor);
+  const stream = new EventSource(`events?${query}`);
   const online = () => stream.readyState === EventSource.OPEN;
   const fallback: Ask = async (route, body, keepalive) => {
     const response = await fetch(route, {

@@ -21,6 +21,11 @@ export function destination(folder: Folder, file: string) {
       : !file.endsWith(".jl") || parts.some((p) => p.startsWith(".")))
   )
     throw new Error("Invalid destination");
+  for (let i = 1; i < parts.length; i++) {
+    const dir = path.join(folder.root, ...parts.slice(0, i));
+    if (fs.existsSync(path.join(dir, ".malachite", "hub.toml")) || fs.existsSync(path.join(dir, "hub.toml")))
+      throw new Error("Nested hub");
+  }
   const abs = folder.writable(file);
   if (fs.realpathSync(abs) !== abs || !fs.statSync(abs).isFile()) throw new Error("Invalid file");
   return abs;

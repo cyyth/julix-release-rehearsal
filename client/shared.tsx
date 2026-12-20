@@ -267,7 +267,7 @@ function Queue({ connection, runtime }: { connection: Connection; runtime: Runti
     </aside>
   );
 }
-function Shared({ files }: { files: string[] }) {
+function Shared({ files, actor }: { files: string[]; actor?: string }) {
   const [path, select] = useState(
     files.find((f) => f === new URLSearchParams(location.search).get("open")) ?? files[0],
   );
@@ -277,7 +277,7 @@ function Shared({ files }: { files: string[] }) {
   const [, update] = useState(0);
   useEffect(() => {
     if (!path || revoked) return;
-    const c = connect(path, () => stop(true), showRuntime);
+    const c = connect(path, () => stop(true), showRuntime, actor);
     set(c);
     const off = c.session.subscribe(() => update((n) => n + 1));
     function unload(e: BeforeUnloadEvent) {
@@ -292,7 +292,7 @@ function Shared({ files }: { files: string[] }) {
       c.close();
       window.removeEventListener("beforeunload", unload);
     };
-  }, [path, revoked]);
+  }, [path, revoked, actor]);
   if (revoked) return <p>Access ended. Sign in again to reopen Julix.</p>;
   if (!path) return <p>No shared files available.</p>;
   if (!connection || connection.session.path !== path) return null;
@@ -302,6 +302,11 @@ function Shared({ files }: { files: string[] }) {
     <>
       <header className="live-tools">
         <strong>Julix</strong>
+        {actor && (
+          <form method="post" action="../auth/sign-out">
+            <Key type="submit">Sign out</Key>
+          </form>
+        )}
         <Select
           label="Shared file"
           disabled={s.head !== "saved" || s.away}
@@ -349,6 +354,7 @@ const root = createRoot(mount);
 void fetch("access")
   .then(async (r) => {
     if (!r.ok) throw new Error();
-    root.render(<Shared files={(await r.json()).files} />);
+    const { files, actor } = await r.json();
+    root.render(<Shared files={files} actor={actor} />);
   })
   .catch(() => root.render(<p>Shared workspace unavailable.</p>));
