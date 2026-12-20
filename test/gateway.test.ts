@@ -164,13 +164,13 @@ test("the gateway grants editing separately, with one sign-in for all three apps
   for (const key of ["F5", "ControlOrMeta+Shift+Enter", "ControlOrMeta+Enter", "ControlOrMeta+F5"])
     await page.keyboard.press(key);
   assert.equal(await page.locator(".crun").count(), 0);
-  assert.ok(
-    await page
-      .locator(".notch")
-      .getByRole("button", { name: "Run", exact: true, includeHidden: true })
-      .first()
-      .isDisabled(),
-  );
+  await page.keyboard.press("Control+.");
+  const controls = page.locator(".notch[data-open] .run-notch");
+  const run = controls.getByRole("button", { name: /^Run\b/ });
+  await run.waitFor();
+  assert.ok(await run.isDisabled());
+  assert.ok(await controls.getByRole("button", { name: "Cancel my run" }).isDisabled());
+  await page.keyboard.press("Escape");
   for (const theme of ["Dark", "Light"]) {
     await page.getByRole("menubar").getByText("View", { exact: true }).click();
     await page.locator(".menu-item").getByText(theme, { exact: true }).click();
