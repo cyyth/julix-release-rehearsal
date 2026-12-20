@@ -9,6 +9,7 @@ import { liveDocument } from "../server/liveDocument.ts";
 import { serveShared, type Access } from "../server/shared.ts";
 import { parseToml, writeBoard } from "../server/boardToml.ts";
 import { readBoard } from "../shared/boards.ts";
+import { download, twoEdits } from "./draftCopy.ts";
 import { launch, skip } from "./browser.ts";
 import { listening, portOf } from "./server.ts";
 
@@ -112,34 +113,72 @@ test("Undo after acknowledgement restores LF and new joins agree after removing 
 });
 
 for (const name of [file, board])
-  test("revocation keeps a local offline copy of " + name, { skip }, async (t) => {
-    const w = await windows();
-    t.after(() => w.close());
-    const a = await w.open("Rae", 1);
-    await a.locator(".cm-content").focus();
-    if (name === board) {
-      await chooseFile(a, board);
-      await a.getByLabel("Variable name").fill("unsent");
-    }
-    const disk = w.folder.read(name);
-    await a.context().setOffline(true);
-    await a.getByText("Disconnected").waitFor();
-    if (name === board) await a.getByText("Add variable").click();
-    else await a.keyboard.insertText("unsent");
-    w.sessions.clear();
-    await a.context().setOffline(false);
-    await a.getByText(/Access ended/).waitFor({ timeout: 15000 });
-    assert.equal(await a.locator(".cm-content").count(), 0);
-    assert.equal(await a.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))), false);
-    const getting = a.waitForEvent("download");
-    await a.getByText("Download copy").click();
-    const copy = await getting;
-    const raw = fs.readFileSync(await copy.path(), "utf8");
-    assert.ok(raw.includes("unsent"));
-    if (name === file) assert.equal(raw, start.replace("x", "unsentx"));
-    assert.equal(w.folder.read(name), disk);
-    await copy.delete();
+  for (const held of [false, true])
+    test(`two ${held ? "held" : "offline"} edits stay downloadable through revocation of ${name}`, {
+      skip,
+    }, async (t) => {
+      const w = await windows();
+      t.after(() => w.close());
+      const a = await w.open("Rae", 1);
+      await a.locator(".cm-content").focus();
+      if (name === board) {
+        await chooseFile(a, board);
+        await a.getByLabel("Variable name").waitFor();
+      }
+      const disk = w.folder.read(name);
+      if (held) fs.chmodSync(w.folder.resolve(name), 0o444);
+      else {
+        await a.context().setOffline(true);
+        await a.getByText("Disconnected").waitFor();
+      }
+      const verify = await twoEdits(a, name === file ? start : undefined, held);
+      w.sessions.clear();
+      if (!held) await a.context().setOffline(false);
+      await a.getByText(/Access ended/).waitFor({ timeout: 15000 });
+      assert.equal(await a.locator(".cm-content").count(), 0);
+      assert.equal(
+        await a.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
+        false,
+      );
+      await verify();
+      assert.equal(w.folder.read(name), disk);
+    });
+
+test("an initially identical recovery snapshot stays separate from the live download", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  const a = await w.open("Rae", 1);
+  await a.locator(".cm-content").focus();
+  await a.context().setOffline(true);
+  await a.getByText("Disconnected").waitFor();
+  await a.keyboard.insertText("first");
+  const original = Buffer.from(start.replace("x", "firstx"));
+  w.folder.write(file, "replacement");
+  let reject!: () => void;
+  const held = new Promise<void>((resolve) => {
+    reject = resolve;
   });
+  await a.route("**/keep", async (route) => {
+    await held;
+    await route.fulfill({ status: 403, json: {} });
+  });
+  const keeping = a.waitForRequest("**/keep");
+  await a.context().setOffline(false);
+  assert.deepEqual(Buffer.from((await keeping).postDataJSON().text), original);
+  const snapshot = "Download recovery 1";
+  assert.deepEqual(await download(a, snapshot), original);
+  assert.deepEqual(await download(a), original);
+  await a.locator(".cm-content").focus();
+  await a.keyboard.insertText("second");
+  const current = Buffer.from(start.replace("x", "firstsecondx"));
+  assert.deepEqual(await download(a), current);
+  assert.deepEqual(await download(a, snapshot), original);
+  reject();
+  await a.getByText(/Access ended/).waitFor();
+  assert.deepEqual(await download(a), current);
+  assert.deepEqual(await download(a, snapshot), original);
+  assert.equal(w.folder.read(file), "replacement");
+});
 
 test("a missing stream registration can rejoin without losing a draft", { skip }, async (t) => {
   const w = await windows();
