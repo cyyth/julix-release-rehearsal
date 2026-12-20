@@ -1,0 +1,5 @@
+[deps]
+JulixBase = "72d29053-f956-442a-9faf-58a0ffe5c22e"
+
+[sources]
+JulixBase = {url = "https://github.com/paperboatlab/JulixBase.jl", rev = "07a886be2873a8f8ef52ab6f6eaf350423f7735d"}

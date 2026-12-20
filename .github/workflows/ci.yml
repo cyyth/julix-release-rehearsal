@@ -25,6 +25,25 @@ jobs:
       - run: npm run build # before the tests: keys.test.ts drives the built page in Chrome
       - run: npm test
 
+  # Exercise the session snippets and reopen Board exports with the pinned Julia consumer.
+  series:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: julia-actions/setup-julia@v2
+        with: { version: "1.11" }
+      - run: julia --project=test/series -e 'using Pkg; Pkg.instantiate()'
+        env:
+          JULIA_DEPOT_PATH: "${{ runner.temp }}/series:"
+      - run: scripts/sandbox.sh -- node --test test/series.test.ts
+        env:
+          JULIX_SERIES_PROJECT: ${{ github.workspace }}/test/series
+          JULIA_DEPOT_PATH: "${{ runner.temp }}/series:"
+
   # the docs hub (docs/, a Malachite hub) as the site and the release export it, with the Malachite release pinned here:
   # --check is the docs' warnings-as-errors (a link or picture to nothing, a help id of docs/export/ no page documents),
   # and the export must read offline, as Julix ships it for F1 (scripts/docs-offline.ts)

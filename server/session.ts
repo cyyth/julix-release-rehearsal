@@ -9,6 +9,7 @@ import path from "node:path";
 import type { Control, Lease } from "./control.ts";
 import { Figures, KEEP } from "./figures.ts";
 import type { Folder } from "./folder.ts";
+import { SERIES_CHANNELS, channelLabel, validMeta, seriesWidth } from "../shared/series.ts";
 import { julia } from "./julia.ts";
 import { juliaState } from "./peek.ts";
 import { Runtime, RuntimeError } from "./runtime.ts";
@@ -33,6 +34,8 @@ import {
   type Paused,
   type Run,
   type SeriesChannel,
+  type SeriesEdit,
+  type SeriesMeta,
   type ServerEvent,
   type SessionState,
   type Values,
@@ -72,9 +75,29 @@ export function valueCode(name: string, type: string, value: Num | null | (Num |
 }
 
 /** What values.jl printed, read: s<scalar>[<tab><its text in Julia>], v<vector>, m<columns>;<rows>, or a time series as t<times> and, for each
- *  channel, a line "<label>\t<unit>" and a line of its values; null for anything else (it printed nothing). */
+ *  channel, a line "<label>\t<unit>" and a line of its values. The S form carries JSON metadata before the time and channel lines. */
 export function parseValues(text: string): Values | null {
   const list = (s: string | undefined) => (s ? s.split(",").map(readNum) : []);
+  if (text.startsWith("S")) {
+    const [json, times, ...cols] = text.slice(1).split("\n");
+    try {
+      const meta: SeriesMeta = JSON.parse(json);
+      if (
+        !validMeta(meta) ||
+        ![seriesWidth(meta.shape), Math.min(SERIES_CHANNELS, seriesWidth(meta.shape))].includes(cols.length)
+      )
+        return null;
+      const t = list(times);
+      const channels = cols.map((col, i) => ({
+        label: channelLabel(meta, i),
+        unit: meta.unit ?? undefined,
+        values: col ? col.split(",").map((x) => (x === "missing" || x === "-0.0" ? x : readNum(x))) : [],
+      }));
+      return channels.every((c) => c.values.length === t.length) ? { kind: "series", meta, t, channels } : null;
+    } catch {
+      return null;
+    }
+  }
   if (text.startsWith("s")) {
     const [value, shown] = text.slice(1).split("\t"); // the number, then Julia's own text for it
     return { kind: "scalar", value: readNum(value), ...(shown ? { text: shown } : {}) };
@@ -115,6 +138,10 @@ type Session = { lease: Lease; rt: Runtime; source?: string; cell?: string };
 const jl = (s: string) => JSON.stringify(s).replaceAll("$", "\\$");
 /** A variable of the session's namespace, by name. */
 const ref = (name: string) => `getfield(@__MODULE__, Symbol(${jl(name)}))`;
+
+export function seriesCode(name: string, patch: SeriesEdit) {
+  return julia("series-edit", { NAME: jl(name), PATCH: jl(JSON.stringify(patch)) });
+}
 
 const INTERRUPT_GRACE_MS = 3000;
 /** How often a run's new output goes to the page (heavy printing: a few events a second, not one per chunk). */
@@ -621,6 +648,22 @@ export class JuliaSession {
     } catch {
       return;
     }
+    const series = this.variables.filter((v) => /^(JulixBase\.)?Series\b/.test(v.type));
+    if (series.length) {
+      const code = julia("series-info", { VARIABLES: series.map((v) => ref(v.name)).join(",") });
+      let text = "";
+      try {
+        await s.rt.request("eval", { code, cell: "julix: series" }, (n) => {
+          if (n.type === "stream" && n.name === "stdout") text += n.text;
+        });
+        for (const line of text.trim().split("\n")) {
+          const [i, json] = line.split("\t");
+          if (series[Number(i) - 1]) series[Number(i) - 1].series = JSON.parse(json);
+        }
+      } catch {
+        /* Older packages still have their summary. */
+      }
+    }
     this.variables.sort((a, b) => a.name.localeCompare(b.name));
     this.emit({ type: "variables", variables: this.variables });
   }
@@ -655,12 +698,23 @@ export class JuliaSession {
   } // only a name the session listed
 
   /** A variable's numbers (the Workspace panel, a Board's card, the variable editor): a real scalar, vector (up to
-   *  100 000) or matrix (up to 400 × 400), or one of JulixBase's time series (up to 100 000 times, 8 channels); null
+   *  100 000) or matrix (up to 400 × 400), or one of JulixBase's time series (16 channels, all for pin and export); null
    *  for anything else. */
-  async values(name: string): Promise<Values | null> {
+  async values(name: string, full = false): Promise<Values | null> {
     if (!this.known(name)) return null;
-    const text = await this.quiet(julia("values", { VARIABLE: ref(name) }), "workspace", false).catch(() => "");
+    const text = await this.quiet(
+      julia("values", { VARIABLE: ref(name), LIMIT: full ? "typemax(Int)" : SERIES_CHANNELS }),
+      "workspace",
+      false,
+    ).catch(() => "");
     return parseValues(text);
+  }
+
+  async editSeries(name: string, patch: SeriesEdit) {
+    if (!this.known(name)) throw new Error(`${name} isn't a variable of the session`);
+    const result = await this.quiet(seriesCode(name, patch), "edit series");
+    if (result !== "ok") throw new Error("The series couldn't be updated");
+    await this.refreshVariables();
   }
 
   /** The session's variables another app can take (Julix's shared variables, read by Simplicial): a real number, a

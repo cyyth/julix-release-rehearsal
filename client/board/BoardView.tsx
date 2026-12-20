@@ -173,7 +173,8 @@ export const BoardView = memo(function BoardView({
     if (c.kind === "variable") {
       const v = vars.get(c.name ?? "");
       if (!v) return;
-      const values = await api.values(v.name).catch(() => null);
+      const values = await api.values(v.name, true).catch(() => null);
+      if (v.series && values?.kind !== "series") return fail(new Error(`Could not read the samples of ${v.name}.`));
       const time = lastRun ?? new Date().toISOString();
       pins.keep(c.id, time, variablePin(v, values, time));
       boards.change(file, (b) => withPin(b, c.id, time));

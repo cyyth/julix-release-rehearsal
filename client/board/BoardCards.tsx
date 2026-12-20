@@ -13,6 +13,7 @@ import { baseName } from "@paperboatlab/ui/workspace";
 import { type CSSProperties, Suspense, lazy, memo, useCallback, useEffect, useState } from "react";
 import { api, type Figure, type Values, type Variable } from "../api.ts";
 import { finiteSamples } from "../../shared/numbers.ts";
+import { SeriesGraph } from "../SeriesGraph.tsx";
 import { arraySize, ValuesTable } from "../ValuesTable.tsx";
 import type { BoardCard, Pinned, PinnedFigure } from "../../shared/boards.ts";
 import type { FigureSource } from "./BoardFigure.tsx";
@@ -111,10 +112,9 @@ export const FigureFace = memo(function FigureFace({
   );
 });
 
-/** A variable's numbers, read again whenever the variable changes (its type or summary): null when it holds none. */
+/** Read on each fresh variable list. Editing samples can leave both the type and summary unchanged. */
 function useValues(v: Variable | undefined): Values | null | undefined {
   const [vals, setVals] = useState<Values | null | undefined>(undefined);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the variable changes (its type and summary are the triggers)
   useEffect(() => {
     if (!v) return setVals(undefined);
     let live = true;
@@ -125,7 +125,7 @@ function useValues(v: Variable | undefined): Values | null | undefined {
     return () => {
       live = false;
     };
-  }, [v?.name, v?.type, v?.summary]);
+  }, [v]);
   return vals;
 }
 
@@ -162,6 +162,17 @@ export const VariableFace = memo(function VariableFace({
   const detail = kept ? `${variable.type} · pinned ${runTime(kept.time)}` : variable.type;
   const show = showOf(card, vals?.kind);
   if (show === "plot" && vals?.kind === "series") {
+    if (vals.meta)
+      return (
+        <Instrument
+          name={name}
+          detail={`Series · ${vals.meta.interpolation}${kept ? ` · pinned ${runTime(kept.time)}` : ""}`}
+          className="board-series"
+          value={vals.meta.name}
+        >
+          <SeriesGraph s={vals} compact />
+        </Instrument>
+      );
     const units = new Set(vals.channels.map((c) => c.unit));
     return (
       <GraphInstrument
