@@ -10,8 +10,31 @@ import { Folder } from "../server/folder.ts";
 import { Control } from "../server/control.ts";
 import { JuliaSession } from "../server/session.ts";
 import { RuntimeError } from "../server/runtime.ts";
-import { sharedRuns } from "../server/sharedRuns.ts";
+import { sharedOutputs, sharedRuns } from "../server/sharedRuns.ts";
 import { liveDocument } from "../server/liveDocument.ts";
+
+test("shared Console preserves long text, plot order and errors without host details", () => {
+  const text = "a".repeat(3000);
+  assert.deepEqual(
+    sharedOutputs([
+      { type: "stream", name: "stdout", text },
+      { type: "figure", n: 1, mime: "image/png" },
+      { type: "result", data: { "text/plain": "42", "text/html": "private" } },
+      { type: "error", error: { type: "ArgumentError", message: "bad", traceback: "private" } },
+    ]),
+    [
+      { type: "stream", name: "stdout", text },
+      { type: "figure", n: 1, mime: "image/png" },
+      { type: "result", data: { "text/plain": "42" } },
+      { type: "error", error: { type: "ArgumentError", message: "bad" } },
+    ],
+  );
+  assert.deepEqual(sharedOutputs([{ type: "stream", name: "stdout", text: "x".repeat(70000) }]).at(0), {
+    type: "stream",
+    name: "stderr",
+    text: "Shared output truncated.",
+  });
+});
 
 function fixture(t: TestContext) {
   const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "tickets-")));
@@ -38,7 +61,7 @@ function queue(t: TestContext) {
       200,
     );
   const list = () => q.list(user).runs;
-  return { submit, list, cancel: (id: string) => q.cancel(user, id), interrupts };
+  return { submit, list, user, q, cancel: (id: string) => q.cancel(user, id), interrupts };
 }
 function latch() {
   let release!: () => void;
@@ -186,4 +209,63 @@ test("same-second desktop and shared figures and records survive reopening", asy
       assert.equal(JSON.parse(fs.readFileSync(path.join(reopened.dir(id), "run.json"), "utf8")).code, kind);
     }
   }
+});
+
+test("variable writes recheck the grant and snapshot inside the run queue, including concurrent retries", async (t) => {
+  const { user, q, submit, list } = queue(t);
+  const gate = latch(),
+    started = latch();
+  let hold = false,
+    writes = 0;
+  const session = {
+    source: "a.jl",
+    lease: { id: "lease" },
+    rt: {
+      async request(op: string, args: { cell: string }, note: (e: object) => void) {
+        if (op === "variables") return [{ name: "a", type: "Int64", summary: "1" }];
+        if (args.cell === "julix: workspace") {
+          if (hold) {
+            started.release();
+            await gate.wait;
+          }
+          note({ type: "stream", text: "s1" });
+        }
+        if (args.cell === "julix: variable editor") writes++;
+        return {};
+      },
+    },
+  };
+  t.mock.method(
+    JuliaSession.prototype as unknown as { open: () => unknown },
+    "open",
+    async function (this: JuliaSession) {
+      Object.assign(this, { session: Promise.resolve(session) });
+      return session;
+    },
+  );
+  submit();
+  await until(() => list()[0]?.state === "done");
+  const read = () => q.values(() => user, "a.jl", { name: "a" }, false);
+  const write = (body: object) => q.values(() => user, "a.jl", { name: "a", ...body }, true);
+  const { stamp } = await read();
+  const first = { request: crypto.randomUUID(), value: 1, stamp };
+  const [one, two] = await Promise.all([write(first), write(first)]);
+  assert.deepEqual(one, two);
+  assert.equal(one.status, 200);
+  assert.equal(writes, 1);
+  assert.equal((await write({ ...first, value: 4 })).status, 409);
+  assert.equal((await write({ ...first, request: crypto.randomUUID() })).status, 409);
+  for (const value of ["0;error()", [[1], [1, 2]], ["text"], [1, [1]], null]) {
+    assert.equal((await write({ value, stamp: one.stamp, request: crypto.randomUUID() })).status, 400);
+  }
+  hold = true;
+  const revoked = write({ value: 2, stamp: one.stamp, request: crypto.randomUUID() });
+  await started.wait;
+  user.execute = false;
+  gate.release();
+  assert.equal((await revoked).status, 403);
+  assert.equal((await read()).status, 403);
+  assert.equal(writes, 1);
+  user.execute = true;
+  assert.equal((await read()).status, 200);
 });

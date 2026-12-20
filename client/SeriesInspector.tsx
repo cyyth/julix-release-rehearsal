@@ -1,12 +1,12 @@
 import { Key, Segmented, Tabs, VariableEditor, type ValueGridValue } from "@paperboatlab/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { readNum, toNumber, type Num } from "../shared/numbers.ts";
 import { SERIES_CHANNELS, seriesWidth } from "../shared/series.ts";
 import type { SeriesValues, SeriesEdit, SeriesMeta } from "../shared/types.ts";
-import { api } from "./api.ts";
 import { SeriesGraph } from "./SeriesGraph.tsx";
 
 function Field({ label, value, save }: { label: string; value: string; save: (next: string) => void }) {
+  const commit = useRef(save);
   return (
     <label>
       {label}
@@ -14,12 +14,15 @@ function Field({ label, value, save }: { label: string; value: string; save: (ne
         className="well"
         aria-label={label}
         defaultValue={value}
+        onFocus={() => {
+          commit.current = save;
+        }}
         onKeyDown={(e) => {
           if (e.key === "Escape") e.currentTarget.value = value;
           if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
         }}
         onBlur={(e) => {
-          if (e.currentTarget.value !== value) save(e.currentTarget.value);
+          if (e.currentTarget.value !== value) commit.current(e.currentTarget.value);
         }}
       />
     </label>
@@ -34,12 +37,14 @@ function cellValue(x: number): Num {
 }
 
 export function SeriesInspector({
+  edit,
   name,
   s,
   meta,
   initialSamples,
   onError,
 }: {
+  edit: (patch: SeriesEdit) => Promise<unknown>;
   name: string;
   s: SeriesValues;
   meta: SeriesMeta;
@@ -47,19 +52,23 @@ export function SeriesInspector({
   onError: (e: unknown) => void;
 }) {
   const [view, setView] = useState<"Graph" | "Samples" | "Time">(initialSamples ? "Samples" : "Graph");
-  const [editing, setEditing] = useState(initialSamples);
   const [offset, setOffset] = useState(0);
   const [reset, setReset] = useState(0);
-  const save = (patch: SeriesEdit) =>
-    api.editSeries(name, patch).catch((e) => {
-      setReset((n) => n + 1);
-      onError(e);
-    });
   const start = offset < s.t.length ? offset : 0;
   const columns = ["t (s)", ...s.channels.map((c) => c.label)];
   const rows = s.t.slice(start, start + PAGE).map((t, i) => [t, ...s.channels.map((c) => c.values[start + i])]);
-  const grid = rows.map((r) => r.map(toNumber));
+  // The modal keeps the revision it opened, even when a peer changes another cell.
+  const snapshot = () => ({ grid: rows.map((r) => r.map(toNumber)), edit });
+  const [editing, setEditing] = useState(() => (initialSamples ? snapshot() : null));
+  const save = (patch: SeriesEdit) =>
+    (editing?.edit ?? edit)(patch).catch((e) => {
+      setEditing(null);
+      setReset((n) => n + 1);
+      onError(e);
+    });
   const change = (value: ValueGridValue) => {
+    if (!editing) return;
+    const { grid } = editing;
     const next = value as number[][];
     if (next.length !== grid.length || next.some((r) => r.length !== columns.length)) {
       setReset((n) => n + 1);
@@ -72,7 +81,10 @@ export function SeriesInspector({
         if (!Object.is(x, grid[i][j])) cells.push([start + i + 1, j, cellValue(x)]);
       });
     });
-    if (cells.length) save({ cells });
+    if (cells.length) {
+      setEditing({ ...editing, grid: next });
+      save({ cells });
+    }
   };
   return (
     <div className="insp">
@@ -138,7 +150,7 @@ export function SeriesInspector({
                 </Key>
               </>
             )}
-            <Key size="sm" disabled={!rows.length} onClick={() => setEditing(true)}>
+            <Key size="sm" disabled={!rows.length} onClick={() => setEditing(snapshot())}>
               Open…
             </Key>
           </div>
@@ -192,10 +204,10 @@ export function SeriesInspector({
           key={reset}
           name={`${name} · Samples`}
           type="Series"
-          value={grid}
+          value={editing.grid}
           tags={columns}
           onChange={change}
-          onClose={() => setEditing(false)}
+          onClose={() => setEditing(null)}
         />
       )}
     </div>

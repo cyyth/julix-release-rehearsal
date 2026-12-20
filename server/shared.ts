@@ -160,13 +160,24 @@ export function serveShared(
           return send(res, 404, {});
         return file(req, res, url.pathname);
       }
-      if (req.method !== "POST" || !/^\/(join|steps|save|keep|leave|here|run|variable|cancel)$/.test(url.pathname))
+      if (
+        req.method !== "POST" ||
+        !/^\/(join|steps|save|keep|leave|here|run|variable|cancel|values|edit)$/.test(url.pathname)
+      )
         return send(res, 404, {});
       const b = await json(req);
       const c = clients.get(b.window);
       if (!c && authorize(req)?.session === access.session) return send(res, 409, { missingWindow: true });
       if (!c || c.who()?.session !== access.session || authorize(req)?.session !== access.session)
         return send(res, 403, {});
+      if (url.pathname === "/values" || url.pathname === "/edit") {
+        if (!runs || !c.path || !access.execute) return send(res, 403, {});
+        const path = c.path;
+        const who = () => (authorize(req)?.session === access.session ? c.who() : undefined);
+        const result = await runs.values(who, path, b, url.pathname === "/edit");
+        if (!who()?.execute || !who()?.files.includes(path)) return send(res, 403, {});
+        return send(res, result.status, result);
+      }
       if (url.pathname === "/run" || url.pathname === "/variable" || url.pathname === "/cancel") {
         const user = c.who();
         if (!runs || !user?.execute || !c.path) return send(res, 403, {});

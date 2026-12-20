@@ -1,4 +1,4 @@
-import type { Variable } from "../shared/types.ts";
+import type { Output, Variable } from "../shared/types.ts";
 export type RuntimeView = {
   runs?: {
     id: string;
@@ -7,8 +7,7 @@ export type RuntimeView = {
     state: string;
     mine: boolean;
     cancellable: boolean;
-    output: string;
-    figures: { n: number; mime: string }[];
+    outputs: Output[];
     version: number;
     path: string;
     request?: string;

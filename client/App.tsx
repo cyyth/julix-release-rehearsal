@@ -121,7 +121,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     },
     [editor, set],
   );
-  const guest = useGuest(access, () => setEditor({ ...editor, wrap: !editor.wrap }));
+  const guest = useGuest(access, () => setEditor({ ...editor, wrap: !editor.wrap }), figureMade);
   // what Julix works in: a folder, a hub, or nothing (the Start page); undefined till the server says
   const [info, setInfo] = useState<{
     workspace: Workspace | null;
@@ -271,6 +271,11 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
   // the Figure's key (Ctrl Alt F, View, the Panels key): away it shows the figure last shown, if any; shown it hides;
   // folded for want of room it opens as any panel does
   const lastMade = useRef<string | null>(null); // the run whose plot opened the pane: its later news doesn't open it again
+  function figureMade(run: string) {
+    if (lastMade.current === run) return;
+    lastMade.current = run;
+    openFigure();
+  }
   const shownFigure = shown && figures.find((f) => f.run === shown.run && f.n === shown.n);
   const panelToggle = (id: string, hide?: boolean) => {
     setOnBoard(false); // a panel is the work's: the Board makes way for it
@@ -347,30 +352,69 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     requestAnimationFrame(() => setLanded(id));
   };
   const viewingBefore = useRef<string | null>(null);
+  const guestNow = useRef(guest);
+  guestNow.current = guest;
+  // A shared drop leaves its Board only after the connector confirms the write.
+  // If it fails, keep the Board in view with Save and Download copy.
+  const [returnAfterDrop, back] = useState<string>();
+  const [takeBack, removeDrop] = useState<{ file: string; id: string }>();
+  useEffect(() => {
+    if (!guest) return;
+    if (returnAfterDrop) {
+      const status = guest.connection?.session.status();
+      if (guest.canvas?.shown.file !== returnAfterDrop || status?.away || status?.off || status?.head === "not saved")
+        back(undefined);
+      else if (status?.head === "saved") {
+        back(undefined);
+        guest.toggle(false);
+      }
+    }
+    if (takeBack && guest.canvas?.shown.file === takeBack.file) {
+      removeDrop(undefined);
+      guest.canvas.change(takeBack.file, (b) => withoutCard(b, takeBack.id));
+    }
+  }, [guest, returnAfterDrop, takeBack]);
   const boardDrag = useBoardDrag({
     onStart: () => {
+      if (guest) return;
       viewingBefore.current = viewing;
       setViewing((shownBoard ?? boards.open()).file);
     },
     onSwitch: () => setOnBoard(true),
-    onPeek: (file) => setViewing(file ?? boards.makeSpare().file),
+    onPeek: (file) => {
+      if (guest) {
+        if (file) void guest.open(file);
+        return;
+      }
+      setViewing(file ?? boards.makeSpare().file);
+    },
     onDrop: (item, file, at) => {
-      const to = boards.list.find((b) => b.file === file) ?? [boards.draft, boards.spare].find((b) => b?.file === file);
-      if (!to) return;
+      const to = guest
+        ? guest.canvas?.shown
+        : (boards.list.find((b) => b.file === file) ?? [boards.draft, boards.spare].find((b) => b?.file === file));
+      if (!to || to.file !== file) return;
       // the Board's file now: renamed since the drop, it is in another
       const goShow = (id: string) => () => {
+        if (guestNow.current) {
+          void guestNow.current.open(file);
+          land(id);
+          return;
+        }
         const at = boardsNow.current.fileOf(file);
         setViewing(at);
         boardsNow.current.setLast(at);
         setOnBoard(true);
         land(id);
       };
-      boards.setLast(file);
-      setViewing(file);
-      setOnBoard(false);
+      if (!guest) {
+        boards.setLast(file);
+        setViewing(file);
+        setOnBoard(false);
+      }
       // what is on the Board already isn't added again: the note shows where it is
       const there = cardFor(to.board, item);
       if (there) {
+        if (guest) guest.toggle(false);
         dropNote({
           title: say("julix.msg.board-card-there", { card: draggedName(item), board: to.board.name }).title,
           actions: [{ label: "Show", run: goShow(there.id) }],
@@ -380,11 +424,13 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
       const fresh = !boards.list.some((b) => b.file === file);
       // the card is made on the Board as it is when the change is made (again, when another page changed it meanwhile)
       let id = cardOf(item, to.board).id;
-      boards.change(file, (b) => {
+      (guest?.canvas ?? boards).change(file, (b) => {
         const card = cardOf(item, b);
+        if (guest) card.id = crypto.randomUUID();
         id = card.id;
         return withDropped(b, card, at);
       });
+      if (guest) back(file);
       setLanded(id);
       dropNote({
         title: say("julix.msg.board-card-added", { card: draggedName(item), board: to.board.name }).title,
@@ -396,6 +442,12 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
             primary: true,
             // only this card comes off; the Board this drop made goes too while nothing else is on it
             run: () => {
+              if (guestNow.current) {
+                void guestNow.current.open(file).then((ok) => {
+                  if (ok) removeDrop({ file, id });
+                });
+                return;
+              }
               const b = boardsNow.current;
               const at = b.fileOf(file);
               const now = b.list.find((x) => x.file === at)?.board;
@@ -411,7 +463,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
         setOnBoard(false);
         setViewing(viewingBefore.current);
       }
-      boards.dropSpare();
+      if (!guest) boards.dropSpare();
     },
   });
   const backTo = current ? baseName(current) : "the script";
@@ -638,11 +690,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     reload,
     reread,
     reloadFigures,
-    figureMade: (run) => {
-      if (lastMade.current === run) return;
-      lastMade.current = run;
-      openFigure();
-    },
+    figureMade,
     stopped,
     notStarted,
     cleared,
@@ -1058,8 +1106,8 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
             className="ws-switch"
             showBoard={onBoard}
             board={
-              (onBoard || boards.list.length > 0 || boardDragging) &&
-              shownBoard && (
+              guest?.missingBoard ||
+              ((onBoard || boards.list.length > 0 || boardDragging) && shownBoard && (
                 <div className="ws board-ws">
                   <Panel
                     name="Files"
@@ -1113,7 +1161,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
                     }}
                   />
                 </div>
-              )
+              ))
             }
           >
             <main className="ws">
@@ -1251,7 +1299,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
                   shown={figureOpen ? shown : null}
                   onCopy={copy}
                   onError={fail}
-                  onDragOut={!guest && ws ? boardDrag.start : undefined}
+                  onDragOut={(!guest || guest.drag) && ws ? boardDrag.start : undefined}
                   onShow={(f) => {
                     // the card that is selected, clicked again: deselected, and the pane next to the script closes
                     if (figureOpen && fit.shown("f") && shown?.run === f.run && shown.n === f.n) closeFigure();

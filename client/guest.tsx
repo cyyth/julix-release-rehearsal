@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Key, type Command } from "@paperboatlab/ui";
 import { guestBoard } from "./board/guestBoard.tsx";
 import { isBoard } from "../shared/live.ts";
@@ -7,6 +7,8 @@ import type { Entry, Workspace } from "./api.ts";
 import type { RuntimeView } from "./runtimeView.ts";
 import { connect, type Connection } from "./live.ts";
 import { usePage } from "./state/page.tsx";
+import { lastFigure } from "./state/figures.ts";
+import type { Run } from "../shared/types.ts";
 import { tabsReducer } from "./state/tabs.ts";
 
 export type Access = { files: string[]; actor?: string; name: string };
@@ -37,14 +39,15 @@ function sharedFiles(files: string[]): Entry[] {
 
 // One live document owns the visible editor. A tab or Board switch first
 // waits for the host to confirm leave, with local downloads still available.
-export function useGuest(access: Access | undefined, wrap: () => void) {
+export function useGuest(access: Access | undefined, wrap: () => void, figureMade: (run: string) => void) {
   const {
     state: { tabs },
     dispatch,
   } = usePage();
-  const [path, select] = useState<string | null>(
-    () => access?.files.find((f) => f === new URLSearchParams(location.search).get("open")) ?? access?.files[0] ?? null,
-  );
+  const [target, select] = useState(() => ({
+    path: access?.files.find((f) => f === new URLSearchParams(location.search).get("open")) ?? access?.files[0] ?? null,
+  }));
+  const { path } = target;
   const [tree] = useState(() => ({
     files: sharedFiles(access?.files ?? []),
   }));
@@ -54,6 +57,7 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
   const [, update] = useState(0);
   const leaving = useRef(false);
   useEffect(() => {
+    const { path } = target;
     if (!access || !path || revoked) return;
     if (!isBoard(path)) dispatch({ type: "tabs/open", path, keep: true });
     const c = connect<RuntimeView>(path, () => stop(true), showRuntime, access.actor);
@@ -66,7 +70,7 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
       unwatch();
       c.close();
     };
-  }, [access, path, revoked, dispatch]);
+  }, [access, target, revoked, dispatch]);
   useEffect(() => {
     if (!connection) return;
     const c = connection;
@@ -80,43 +84,57 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
     return () => window.removeEventListener("beforeunload", unload);
   }, [connection]);
 
+  const previousPlot = useRef<string | null | undefined>(undefined);
+  const onFigure = useEffectEvent(figureMade);
   useEffect(() => {
     if (!access) return;
     const tickets = runtime.runs ?? [];
     dispatch({ type: "variables", variables: runtime.variables ?? [] });
-    dispatch({
-      type: "runs",
-      runs: tickets.map((r) => ({
-        id: r.id,
-        kind: r.variable ? "console" : "file",
-        source: r.path,
-        code: "",
-        line: 1,
-        started: r.started,
-        ms: r.ms,
-        state:
-          r.state === "queued" || r.state === "running" || r.state === "done"
-            ? r.state
-            : r.state === "cancelling"
-              ? "running"
-              : "failed",
-        outputs: [
-          ...(r.output
-            ? [{ type: "stream" as const, name: r.state === "failed" ? "stderr" : "stdout", text: r.output }]
-            : []),
-          ...r.figures.map((f) => ({ ...f, type: "figure" as const })),
-        ],
-      })),
-    });
+    const runs = tickets.map<Run>((r) => ({
+      id: r.id,
+      kind: r.variable ? "console" : "file",
+      source: r.path,
+      code: "",
+      line: 1,
+      started: r.started,
+      ms: r.ms,
+      state:
+        r.state === "queued" || r.state === "running" || r.state === "done"
+          ? r.state
+          : r.state === "cancelling"
+            ? "running"
+            : "failed",
+      outputs: r.outputs,
+    }));
+    dispatch({ type: "runs", runs });
     dispatch({
       type: "figures/list",
       list: tickets
         .slice()
         .reverse()
         .flatMap((r) =>
-          r.figures.map((f) => ({ ...f, run: r.id, source: r.path, kind: "file" as const, time: r.started ?? "" })),
+          r.outputs
+            .filter((f) => f.type === "figure")
+            .map((f) => ({
+              n: f.n,
+              mime: f.mime,
+              run: r.id,
+              source: r.path,
+              kind: "file" as const,
+              time: r.started ?? "",
+            })),
         ),
     });
+    // The first snapshot is history. Only a new completed plot should open
+    // the pane, even when a reconnect or variable edit resends every run.
+    if (runtime.runs) {
+      const latest = runs.map(lastFigure).findLast((figure) => figure !== null);
+      if (latest && previousPlot.current !== undefined && previousPlot.current !== latest.run) {
+        dispatch({ type: "figures/show", shown: latest });
+        onFigure(latest.run);
+      }
+      previousPlot.current = latest?.run ?? null;
+    }
   }, [access, runtime, dispatch]);
   const queue = useQueue(connection, runtime);
   if (!access) return;
@@ -126,6 +144,9 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
   const s = session?.status();
   const board = files.find(isBoard);
   const onBoard = !!path && isBoard(path);
+  // There is no document to leave when the first join failed. Never bypass
+  // checked leave for a Board that has already accepted local changes.
+  const refused = onBoard && s?.off && !s.joined;
   const visible = s?.joined && !s.off;
   const doc: Doc | null = visible && session && !onBoard ? { path: session.path, hash: "", text: session.text } : null;
   async function change(next: string | null, close?: string) {
@@ -133,6 +154,7 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
     if (path !== next) {
       if (
         path &&
+        !refused &&
         (!active ||
           !s?.joined ||
           s.off ||
@@ -147,19 +169,20 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
       const root = document.getElementById("root");
       if (root) root.inert = true;
       try {
-        if (active && !(await active.depart())) return;
+        if (active && !refused && !(await active.depart())) return;
         set(undefined);
-        showRuntime({});
-        select(next);
+        if (!next) showRuntime({});
+        select({ path: next });
       } finally {
         if (root) root.inert = false;
         leaving.current = false;
       }
     }
     if (close) dispatch({ type: "tabs/close", paths: [close] });
+    return true;
   }
   function open(p: string) {
-    void change(p);
+    return change(p);
   }
   function close(p: string) {
     const next = tabsReducer(tabs, { type: "tabs/close", paths: [p] }).current;
@@ -169,13 +192,32 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
     if (on === onBoard) return;
     void change(on ? (board ?? null) : (tabs.current ?? files.find((p) => !isBoard(p)) ?? null));
   }
+  const missingBoard = onBoard && !visible && (
+    <div className="board-view">
+      {refused ? (
+        <div className="board-bad" role="alert">
+          <p>Cannot open {path}. Ask the host to check the file and its Board name, then retry.</p>
+          <Key onClick={() => select({ path })}>Retry Board</Key>
+        </div>
+      ) : (
+        <p role="status">
+          {s?.off
+            ? "Editing stopped. Download any changes and reload Julix."
+            : s?.away
+              ? "Disconnected. Waiting to reconnect."
+              : "Opening Board…"}
+        </p>
+      )}
+      {refused && files.some((f) => !isBoard(f)) && <Key onClick={() => toggle(false)}>Back to script</Key>}
+    </div>
+  );
   const save = () => {
     if (s?.joined && !s.away && !s.off) void session?.save();
   };
   const tools = (
     <div className="live-tools">
       {actor && <SignOut connection={active} stop={() => stop(true)} />}
-      {active && s && (
+      {active && s && !refused && (
         <>
           <span role="status">
             {s.off
@@ -184,9 +226,11 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
                 ? "Disconnected"
                 : (s.why ?? s.head)}
           </span>
-          <Key size="sm" onClick={save} disabled={!s.joined || s.away || s.off}>
-            Save
-          </Key>
+          {s.joined && !s.off && s.head === "not saved" && (
+            <Key size="sm" onClick={save} disabled={s.away}>
+              Retry save
+            </Key>
+          )}
           <Drafts connection={active} />
         </>
       )}
@@ -214,6 +258,8 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
     toggle,
     board,
     onBoard,
+    missingBoard,
+    drag: !!runtime.runs && !!board && files.some((f) => !isBoard(f)),
     runtime,
     ...queue,
   };
@@ -227,8 +273,23 @@ export function guestCommand(c: Command, guest: Guest): Command {
     return { ...c, enabled: !!state?.joined && !state.away && !state.off, run: guest.save };
   }
   if (c.id === "file.close" && guest.onBoard) return { ...c, enabled: false, why: "Return to the script first." };
-  if (c.id === "edit.undo" && guest.canvas) return { ...c, enabled: true, run: guest.canvas.undo };
+  if (c.id === "edit.undo" && guest.onBoard)
+    return {
+      ...c,
+      label: "Undo Board change",
+      enabled: !!guest.canvas?.canUndo,
+      why: "No Board change of yours to undo.",
+      run: () => guest.canvas?.undo(),
+    };
   if (c.id === "kernel.run") return { ...c, enabled: guest.ready, why: guest.reason, run: guest.run };
+  if (c.id === "kernel.interrupt")
+    return {
+      ...c,
+      label: "Cancel my run",
+      enabled: !!guest.interrupt,
+      why: "No run of yours to cancel.",
+      run: () => guest.interrupt?.(),
+    };
   if (c.id === "view.board" && !guest.board) return { ...c, enabled: false, why: "No Board shared." };
   if (
     [
@@ -244,7 +305,8 @@ export function guestCommand(c: Command, guest: Guest): Command {
       "view.board",
       "kernel.controls",
     ].includes(c.id) ||
-    c.id.startsWith("view.theme.")
+    c.id.startsWith("view.theme.") ||
+    c.id.startsWith("editor.keys.")
   )
     return c;
   return { ...c, enabled: false, why: "Available in desktop Julix.", run: () => {} };
@@ -366,13 +428,16 @@ function useQueue(connection: Connection | undefined, runtime: RuntimeView) {
       )}
     </>
   );
+  const own = runtime.runs?.find((ticket) => ticket.mine && ticket.cancellable);
+  const cancel = (id: string) => void send("cancel", { id });
   return {
     ready,
     reason,
     create,
     notice,
     run: () => submit(false),
-    cancel: (id: string) => void send("cancel", { id }),
+    cancel,
+    interrupt: own ? () => cancel(own.id) : undefined,
   };
 }
 function Drafts({ connection }: { connection: Connection }) {

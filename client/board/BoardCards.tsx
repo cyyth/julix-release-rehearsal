@@ -11,7 +11,8 @@ import { BoardGone } from "@paperboatlab/ui/board";
 import { GraphInstrument, Instrument, TexText } from "@paperboatlab/ui/plot";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { type CSSProperties, Suspense, lazy, memo, useCallback, useEffect, useState } from "react";
-import { api, guestMode, type Figure, type Values, type Variable } from "../api.ts";
+import { readVariable } from "../variableAccess.ts";
+import { guestMode, type Figure, type Values, type Variable } from "../api.ts";
 import { finiteSamples } from "../../shared/numbers.ts";
 import { SeriesGraph } from "../SeriesGraph.tsx";
 import { arraySize, ValuesTable } from "../ValuesTable.tsx";
@@ -115,19 +116,19 @@ export const FigureFace = memo(function FigureFace({
 });
 
 /** Read on each fresh variable list. Editing samples can leave both the type and summary unchanged. */
-function useValues(v: Variable | undefined): Values | null | undefined {
+function useValues(v: Variable | undefined, windowId?: string): Values | null | undefined {
   const [vals, setVals] = useState<Values | null | undefined>(undefined);
   useEffect(() => {
-    if (!v || guestMode) return setVals(undefined);
+    if (!v) return setVals(undefined);
     let live = true;
-    api.values(v.name).then(
-      (r) => live && setVals(r),
+    readVariable(v.name, windowId).then(
+      (r) => live && setVals(r.value),
       () => live && setVals(null),
     );
     return () => {
       live = false;
     };
-  }, [v]);
+  }, [v, windowId]);
   return vals;
 }
 
@@ -136,17 +137,19 @@ function useValues(v: Variable | undefined): Values | null | undefined {
 export const VariableFace = memo(function VariableFace({
   card,
   variable: now,
+  windowId,
   pin,
   file,
   place,
 }: {
   card: BoardCard;
   variable: Variable | undefined;
+  windowId?: string;
   pin: Pinned | null | undefined;
   file: string;
   place: Placed;
 }) {
-  const read = useValues(card.pinned ? undefined : now);
+  const read = useValues(card.pinned ? undefined : now, windowId);
   const name = cardName(card);
   if (guestMode && card.pinned) return <BoardGone name={name} why="Pinned copies are available in desktop Julix." />;
   if (card.pinned && pin === undefined) return <Instrument name={name} value={<RunTime time={card.pinned} pinned />} />;
@@ -158,7 +161,11 @@ export const VariableFace = memo(function VariableFace({
     return (
       <BoardGone
         name={name}
-        why={`${name} is gone: cleared, or not made by the last run. Run the script that makes it (F5); the card fills again`}
+        why={
+          guestMode
+            ? `No shared value for ${name}. The host must allow Julia and the script must define it.`
+            : `${name} is gone: cleared, or not made by the last run. Run the script that makes it (F5); the card fills again`
+        }
       />
     );
   // the kit's variable faces take words only: the pin is said in them

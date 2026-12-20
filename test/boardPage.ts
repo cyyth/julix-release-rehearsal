@@ -142,3 +142,12 @@ export async function letGoAt(page: Page, p: Point) {
   await page.mouse.up();
   await page.waitForTimeout(GLIDE);
 }
+
+export async function drop(p: Page, from: Locator, col = 0, r = 0) {
+  await from.waitFor();
+  await out(p, from);
+  const empty = p.locator(".board-layer-board .board-empty");
+  if (await empty.isVisible()) await moveTo(p, await centre(empty));
+  await letGoAt(p, await cell(p, col, r));
+  await p.locator(".ed .cm-content").waitFor();
+}

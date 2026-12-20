@@ -83,7 +83,7 @@ export function connect<T>(path: string, revoked: () => void, runtime?: (event: 
   });
   const options: LiveOptions = { path, window: id, ask: socket.ask, connected: online, text: "" };
   // A refused Board gesture cannot be fixed by retrying the same payload.
-  if (isBoard(path)) options.refusal = (r) => (r.status === 422 ? "off" : undefined);
+  if (isBoard(path)) options.refusal = (r) => (r.status === 404 || r.status === 422 ? "off" : undefined);
   const session = isBoard(path)
     ? new BoardSession({ ...options, text: boardText({ name: "Board", columns: 6, cards: [] }) }, boardAdapter)
     : new ScriptSession(options, script);
