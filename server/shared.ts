@@ -89,7 +89,7 @@ export function serveShared(
     if (!doc || c.path !== path) return { status: 409, body: null };
     const scope = { workspace: folder.root, window: c.id, actor: user.session, document: path };
     const answer = doc.handle(scope, route, b);
-    if (route === "leave") {
+    if (route === "leave" && answer.status === 200 && answer.body?.saved !== false) {
       relay.clear(c.id);
       c.path = undefined;
     }
