@@ -6,8 +6,7 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
 }
-.live-tools input,
-.live-tools select {
+.live-tools input {
   color: inherit;
   font: inherit;
   background: transparent;
