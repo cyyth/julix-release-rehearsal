@@ -551,3 +551,150 @@ test("installed text pointers follow the local line and keep their names in both
   await b.getByText("Sign out", { exact: true }).click();
   await a.locator(".pb-pointer-name,.pb-text-pointer,.peer-caret").first().waitFor({ state: "detached" });
 });
+
+test("two moving names stay attached through crossing, clipping and zoom reset", options, async (t) => {
+  const w = await fixture(t, false);
+  const text = Array.from({ length: 100 }, (_, i) =>
+    i === 32
+      ? "energy = sum(abs2, velocity) / 2  # kinetic energy per unit mass"
+      : `velocity[${i + 1}] = initial_speed * cos(frequency * times[${i + 1}]) * exp(-damping * times[${i + 1}])`,
+  ).join("\n");
+  fs.writeFileSync(w.here(script), text);
+  const [{ page: a }, { page: b }, { page: reader }] = await Promise.all(
+    ["Rae", "Sam", "Pat"].map((name) => w.signIn(name)),
+  );
+  const line = (p: Page) => p.locator(".cm-line").filter({ hasText: "energy =" });
+  for (const p of [a, b, reader]) {
+    await p.evaluate(() => document.fonts.ready.then(() => {}));
+    await p.locator(".cm-scroller").evaluate((el) => {
+      el.scrollTop = 470;
+    });
+    await line(p).waitFor();
+  }
+  async function move(page: Page, fraction: number) {
+    const point = await line(page).evaluate((el, f) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const box = r.getBoundingClientRect();
+      return { x: box.left + f * box.width, y: box.top + box.height / 2 };
+    }, fraction);
+    await page.mouse.move(point.x, point.y);
+  }
+  const scroller = reader.locator(".cm-scroller");
+  for (const zoom of [1, 1.15, 1]) {
+    await reader.evaluate((factor) => {
+      document.documentElement.style.zoom = String(factor);
+    }, zoom);
+    const right = await line(reader).evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return r.getBoundingClientRect().right;
+    });
+    await reader.setViewportSize({ width: Math.ceil(right + 42 * zoom), height: 625 });
+    await line(reader).evaluate((el) => el.scrollIntoView({ block: "center", inline: "start" }));
+    await scroller.evaluate((el) => {
+      el.scrollLeft = 0;
+    });
+    for (const fraction of [0.41, 0.5, 0.59]) {
+      await Promise.all([move(a, fraction), move(b, 1 - fraction)]);
+      await reader.waitForFunction((target) => {
+        const x = (name: string) =>
+          document.querySelector(`.pb-text-pointer[data-name="${name}"]`)?.getBoundingClientRect().x;
+        const rae = x("Rae"),
+          sam = x("Sam");
+        if (rae === undefined || sam === undefined) return false;
+        return target === 0.5 ? Math.abs(rae - sam) < 1 : (target < 0.5 ? sam - rae : rae - sam) > 70;
+      }, fraction);
+      await checkNames();
+    }
+    const position = await scroller.evaluate((el) => el.scrollTop);
+    // Keep the text midpoint visible but clip the whole dot below the viewport.
+    await line(reader).evaluate((el, factor) => {
+      const view = el.closest(".cm-scroller")!;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      view.scrollTop += (range.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom - 3) / factor;
+    }, zoom);
+    await reader.locator(".pb-text-pointer,.pb-pointer-name").first().waitFor({ state: "detached" });
+    await scroller.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await reader.waitForFunction(() => {
+      const line = [...document.querySelectorAll(".cm-line")].find((el) => el.textContent?.startsWith("energy ="));
+      return !line || line.getBoundingClientRect().top > innerHeight;
+    });
+    assert.equal(await reader.locator(".pb-text-pointer,.pb-pointer-name").count(), 0);
+    await scroller.evaluate((el, y) => {
+      el.scrollTop = y;
+    }, position);
+    await checkNames();
+  }
+
+  // Drag across a badge and repeat with the peers out of the editor.
+  const badge = reader.locator('.pb-text-pointer[data-name="Rae"] .pb-pointer-name');
+  await reader.waitForFunction(() =>
+    [...document.querySelectorAll(".pb-pointer-trail")].every((el) => el.getBoundingClientRect().width === 0),
+  );
+  const rect = await badge.boundingBox();
+  assert.ok(rect);
+  const x = rect.x + rect.width / 2,
+    y = rect.y + rect.height / 2;
+  async function select() {
+    await reader.mouse.click(x, y);
+    await reader.locator(".cm-content:focus").waitFor();
+    await reader.mouse.move(x - 15, y);
+    await reader.mouse.down();
+    await reader.mouse.move(x + 25, y, { steps: 6 });
+    await reader.mouse.up();
+    return reader.evaluate(() => {
+      const selection = document.getSelection()!;
+      return [selection.anchorOffset, selection.focusOffset, selection.toString()];
+    });
+  }
+  const through = await select();
+  assert.ok(through[2]);
+  await Promise.all([a.mouse.move(2, 2), b.mouse.move(2, 2)]);
+  await badge.waitFor({ state: "detached" });
+  assert.deepEqual(await select(), through);
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), text);
+
+  async function checkNames() {
+    await reader.waitForFunction(() => {
+      const badges = [...document.querySelectorAll<HTMLElement>(".pb-pointer-name")];
+      return badges.length === 2 && badges.every((el) => !el.hidden && Number(getComputedStyle(el).opacity) > 0.95);
+    });
+    const placements = await reader.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(
+        [...document.querySelectorAll(".cm-line")].find((el) => el.textContent?.startsWith("energy ="))!,
+      );
+      const bottom = range.getBoundingClientRect().bottom;
+      return [...document.querySelectorAll<HTMLElement>(".pb-pointer-name")].map((badge) => {
+        const name = badge.textContent;
+        const dot = badge.closest<HTMLElement>(".pb-text-pointer")!;
+        const trail = dot.querySelector(".pb-pointer-trail")!.getBoundingClientRect();
+        const box = badge.getBoundingClientRect(),
+          point = dot.getBoundingClientRect();
+        const distance = Math.hypot(
+          Math.max(0, box.left - point.right, point.left - box.right),
+          Math.max(0, box.top - point.bottom, point.top - box.bottom),
+        );
+        const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return {
+          name,
+          owner: dot.dataset.name,
+          distance,
+          editable: !!target?.closest(".cm-content"),
+          below: Math.min(point.top, trail.top) >= bottom - 1,
+        };
+      });
+    });
+    assert.deepEqual(placements.map((p) => p.name).sort(), ["Rae", "Sam"]);
+    for (const p of placements) {
+      assert.equal(p.owner, p.name);
+      assert.ok(p.distance < 4, JSON.stringify(p));
+      assert.ok(p.below, JSON.stringify(p));
+      assert.ok(p.editable);
+    }
+  }
+});
