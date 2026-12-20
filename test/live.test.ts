@@ -603,7 +603,7 @@ test("real shared Julia queue pins code, checks grants, and survives a lost repl
       .filter({ hasText: /^saved$/ })
       .waitFor();
   };
-  const run = async (p: typeof a) => p.getByText("Run file", { exact: true }).click();
+  const run = async (p: typeof a) => p.keyboard.press("F5");
   await edit(a, 'write("started.txt","start")\nsleep(4)\nx = 40\nopen("once.txt","a") do io\n print(io, "1")\nend');
   assert.equal(await b.locator(".crun pre").count(), 0);
   let original: Record<string, unknown> = {};
@@ -700,7 +700,10 @@ test("peer anchors follow both views across wrapping, scroll, expiry, switches a
   const b = await w.open("Sam", 2);
   await a.setViewportSize({ width: 950, height: 850 });
   await b.setViewportSize({ width: 1710, height: 840 });
-  await a.getByText("Wrap lines").click();
+  await a.keyboard.press("ControlOrMeta+,");
+  await a.getByText("Editor", { exact: true }).last().click();
+  await a.getByRole("switch", { name: "Wrap lines" }).click();
+  await a.keyboard.press("Escape");
   for (const p of [a, b]) {
     await p.locator(".cm-content").waitFor();
     await p.evaluate(() => document.fonts.ready.then(() => {}));

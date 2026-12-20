@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cellAround, cellAt, cells, isHead } from "../client/cells.ts";
+import { cellAround, cellAt, cells, isHead } from "../shared/cells.ts";
 import { atLine, enter, splitAt } from "../server/session.ts";
 import { ours } from "../client/traceback.ts";
 

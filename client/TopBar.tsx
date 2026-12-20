@@ -11,7 +11,7 @@ import {
   type MenuEntry,
   type useToasts,
 } from "@paperboatlab/ui";
-import { WorkspaceWell, type Opening } from "@paperboatlab/ui/workspace";
+import { HubPeople, WorkspaceWell, type Opening } from "@paperboatlab/ui/workspace";
 import type { Ref } from "react";
 import type { HubInfo, Workspace } from "./api.ts";
 import { BOARD_KEYS, GROUP_TITLES, MENUS, PANELS } from "./commands.ts";
@@ -43,7 +43,7 @@ export function TopBar({
   board,
 }: {
   /** The kit's useBarFit: icons only in a window too narrow for the keys. */
-  guest?: React.ReactNode;
+  guest?: import("./guest.tsx").Guest;
   barRef: Ref<HTMLElement>;
   running: boolean;
   commands: Command[];
@@ -75,25 +75,27 @@ export function TopBar({
         <span className="wm">Julix</span>
       </span>
       <MenuBar commands={commands} menus={MENUS} groupTitles={GROUP_TITLES} />
-      {guest ??
-        (ws && (
-          <WorkspaceWell
-            workspace={ws}
-            home={home}
-            recent={recent}
-            hubs={hubs.map(kitHub)}
-            opening={opening}
-            onOpenFolder={onOpenFolder}
-            onConnect={onConnect}
-            onClose={onCloseWorkspace}
-            onSwitchHub={onSwitchHub}
-            onNewHub={onNewHub}
-            onUseFolder={onOpenFolder}
-            onFiles={onFiles}
-            onOpenInMalachite={onOpenInMalachite}
-          />
-        ))}
+      {ws && (
+        <WorkspaceWell
+          workspace={ws}
+          home={home}
+          recent={recent}
+          hubs={hubs.map(kitHub)}
+          opening={opening}
+          onOpenFolder={onOpenFolder}
+          onConnect={onConnect}
+          onClose={onCloseWorkspace}
+          onSwitchHub={onSwitchHub}
+          onNewHub={onNewHub}
+          onUseFolder={onOpenFolder}
+          onHubFiles={guest ? onFiles : undefined}
+          onFiles={onFiles}
+          onOpenInMalachite={onOpenInMalachite}
+        />
+      )}
+      {guest?.tools}
       <span className="bend">
+        {guest?.hub && <HubPeople hub={guest.hub} open={guest.open} />}
         {!guest && <JuliaRuntimes running={running} starting={session === "starting"} version={peekVersion} />}
         <Notifications {...notes} />
         {board && (

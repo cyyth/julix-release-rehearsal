@@ -30,6 +30,7 @@ function FolderGlyph() {
 
 export function FilesPanel({
   files: tree,
+  people,
   readOnly,
   onNewScript,
   onNewFolder,
@@ -64,6 +65,7 @@ export function FilesPanel({
   /** Reveal in Files (a tab's menu): the tree goes to it. */
   reveal?: { path: string };
   /** The kit's tree, shared with the file actions (a rename keeps its open folders open). */
+  people?: import("@paperboatlab/ui/workspace").SharedHub["files"];
   treeView?: RefObject<FileTreeHandle | null>;
 }) {
   const { current } = usePage().state.tabs;
@@ -96,7 +98,7 @@ export function FilesPanel({
     >
       <FileTree
         ref={ref}
-        entries={rows(tree)}
+        entries={rows(tree).map((row) => (people?.[row.path] ? { ...row, people: people[row.path] } : row))}
         keep={ws.hub ?? ws.root}
         rootName={ws.name}
         active={current ?? undefined}

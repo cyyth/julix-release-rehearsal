@@ -2,6 +2,8 @@ import type { Output, Variable } from "../shared/types.ts";
 export type RuntimeView = {
   runs?: {
     id: string;
+    kind?: "cell" | "file" | "line" | "console";
+    line?: number;
     started?: string;
     ms?: number;
     state: string;

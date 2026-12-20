@@ -19,6 +19,7 @@ import { EDITOR_KEYS, MENUS, PACKAGES } from "./commands.ts";
 type General = ComponentProps<typeof GeneralSettings>;
 
 export function SettingsDialog({
+  localOnly,
   page,
   onClose,
   shared,
@@ -34,6 +35,7 @@ export function SettingsDialog({
   onCloseHub,
 }: {
   /** The page it opens on (Help › Keyboard shortcuts: "shortcuts"). */
+  localOnly?: boolean;
   page?: string;
   onClose: () => void;
   shared: General["settings"];
@@ -60,19 +62,23 @@ export function SettingsDialog({
           icon: "a-settings",
           body: <GeneralSettings settings={shared} set={set} preview />,
         },
-        {
-          id: "julix",
-          label: "Julix",
-          icon: "mark-julix",
-          body: <JuliaSettings ws={ws} home={home} julia={julia} />,
-        },
+        ...(localOnly
+          ? []
+          : [
+              {
+                id: "julix",
+                label: "Julix",
+                icon: "mark-julix" as const,
+                body: <JuliaSettings ws={ws} home={home} julia={julia} />,
+              },
+            ]),
         {
           id: "editor",
           label: "Editor",
           icon: "file-code",
           body: <EditorSettingsPane settings={editor} onSettings={setEditor} lintNote="Julia's parser" />,
         },
-        ...(ws?.kind === "hub"
+        ...(!localOnly && ws?.kind === "hub"
           ? [
               {
                 id: "hub",

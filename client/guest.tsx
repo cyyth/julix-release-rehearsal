@@ -1,4 +1,6 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { editorText } from "./scriptText.ts";
+import { useSharedHub } from "@paperboatlab/ui/workspace";
+import { useMemo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Key, type Command } from "@paperboatlab/ui";
 import { guestBoard } from "./board/guestBoard.tsx";
 import { isBoard } from "../shared/live.ts";
@@ -11,8 +13,9 @@ import { lastFigure } from "./state/figures.ts";
 import type { Run } from "../shared/types.ts";
 import { tabsReducer } from "./state/tabs.ts";
 
+type HubEntry = Omit<Entry, "children"> & { minor?: boolean; children?: HubEntry[] };
 export type Access = { files: string[]; actor?: string; name: string };
-const workspace: Workspace = { kind: "folder", root: "Shared files", name: "Shared files" };
+const fallback: Workspace = { kind: "folder", root: "Shared files", name: "Shared files" };
 
 // Build only the ancestors of granted scripts. Board files are reached through Board.
 function sharedFiles(files: string[]): Entry[] {
@@ -39,7 +42,7 @@ function sharedFiles(files: string[]): Entry[] {
 
 // One live document owns the visible editor. A tab or Board switch first
 // waits for the host to confirm leave, with local downloads still available.
-export function useGuest(access: Access | undefined, wrap: () => void, figureMade: (run: string) => void) {
+export function useGuest(access: Access | undefined, figureMade: (run: string) => void) {
   const {
     state: { tabs },
     dispatch,
@@ -48,12 +51,53 @@ export function useGuest(access: Access | undefined, wrap: () => void, figureMad
     path: access?.files.find((f) => f === new URLSearchParams(location.search).get("open")) ?? access?.files[0] ?? null,
   }));
   const { path } = target;
-  const [tree] = useState(() => ({
-    files: sharedFiles(access?.files ?? []),
-  }));
+  const [revoked, stop] = useState(false);
+  const hub = useSharedHub(access ? "julix" : undefined, path);
+  const [listed, setListed] = useState<HubEntry[]>([]);
+  // Reuse the authenticated hub tree. The Julia grant remains the sole
+  // source of scripts and Boards that can enter the editing connection.
+  const hubId = hub?.id;
+  useEffect(() => {
+    if (!hubId || revoked) return;
+    const controller = new AbortController();
+    async function read() {
+      try {
+        const r = await fetch("../malachite/api/tree", { signal: controller.signal });
+        if (r.ok) setListed(await r.json());
+        else setListed([]);
+      } catch {
+        if (!controller.signal.aborted) setListed([]);
+      }
+    }
+    void read();
+    window.addEventListener("focus", read);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", read);
+    };
+  }, [hubId, revoked]);
+  const tree = useMemo(() => {
+    const paths = new Set(access?.files ?? []);
+    function add(entries: HubEntry[]) {
+      for (const entry of entries) {
+        if (entry.kind === "dir") add(entry.children ?? []);
+        else if (
+          !entry.minor &&
+          !/\.jl$/i.test(entry.path) &&
+          !entry.path.split("/").some((part) => part.startsWith("."))
+        )
+          paths.add(entry.path);
+      }
+    }
+    add(listed);
+    return { files: sharedFiles([...paths]) };
+  }, [access, listed]);
+  const workspace: Workspace = useMemo(
+    () => (hubId && hub?.name ? { kind: "hub", root: hub.name, name: hub.name, hub: hubId } : fallback),
+    [hubId, hub?.name],
+  );
   const [runtime, showRuntime] = useState<RuntimeView>({});
   const [connection, set] = useState<Connection>();
-  const [revoked, stop] = useState(false);
   const [, update] = useState(0);
   const leaving = useRef(false);
   useEffect(() => {
@@ -92,10 +136,10 @@ export function useGuest(access: Access | undefined, wrap: () => void, figureMad
     dispatch({ type: "variables", variables: runtime.variables ?? [] });
     const runs = tickets.map<Run>((r) => ({
       id: r.id,
-      kind: r.variable ? "console" : "file",
+      kind: r.kind ?? (r.variable ? "console" : "file"),
       source: r.path,
       code: "",
-      line: 1,
+      line: r.line ?? 1,
       started: r.started,
       ms: r.ms,
       state:
@@ -120,7 +164,7 @@ export function useGuest(access: Access | undefined, wrap: () => void, figureMad
               mime: f.mime,
               run: r.id,
               source: r.path,
-              kind: "file" as const,
+              kind: r.kind ?? ("file" as const),
               time: r.started ?? "",
             })),
         ),
@@ -148,7 +192,8 @@ export function useGuest(access: Access | undefined, wrap: () => void, figureMad
   // checked leave for a Board that has already accepted local changes.
   const refused = onBoard && s?.off && !s.joined;
   const visible = s?.joined && !s.off;
-  const doc: Doc | null = visible && session && !onBoard ? { path: session.path, hash: "", text: session.text } : null;
+  const doc: Doc | null =
+    visible && session && !onBoard ? { path: session.path, hash: "", text: editorText(session.text) } : null;
   async function change(next: string | null, close?: string) {
     if (leaving.current || revoked || (next && !files.includes(next))) return;
     if (path !== next) {
@@ -181,7 +226,12 @@ export function useGuest(access: Access | undefined, wrap: () => void, figureMad
     if (close) dispatch({ type: "tabs/close", paths: [close] });
     return true;
   }
+  async function navigate(url: string) {
+    if (await change(null)) location.assign(url);
+  }
   function open(p: string) {
+    const target = hub?.destination(p);
+    if (target) return navigate(target);
     return change(p);
   }
   function close(p: string) {
@@ -243,8 +293,9 @@ export function useGuest(access: Access | undefined, wrap: () => void, figureMad
     </main>
   );
   const guest = {
-    wrap,
     workspace,
+    hub,
+    navigate,
     tree,
     files,
     connection: active,
@@ -281,7 +332,7 @@ export function guestCommand(c: Command, guest: Guest): Command {
       why: "No Board change of yours to undo.",
       run: () => guest.canvas?.undo(),
     };
-  if (c.id === "kernel.run") return { ...c, enabled: guest.ready, why: guest.reason, run: guest.run };
+  if (c.id === "kernel.run" || c.id === "kernel.cell") return { ...c, enabled: guest.ready, why: guest.reason };
   if (c.id === "kernel.interrupt")
     return {
       ...c,
@@ -290,9 +341,15 @@ export function guestCommand(c: Command, guest: Guest): Command {
       why: "No run of yours to cancel.",
       run: () => guest.interrupt?.(),
     };
+  if (c.id === "hub.switch" && !guest.hub?.targets.length)
+    return { ...c, enabled: false, why: "No other shared app available." };
   if (c.id === "view.board" && !guest.board) return { ...c, enabled: false, why: "No Board shared." };
   if (
     [
+      "view.search",
+      "hub.files",
+      "hub.switch",
+      "file.settings",
       "file.close",
       "edit.undo",
       "edit.redo",
@@ -379,11 +436,15 @@ function useQueue(connection: Connection | undefined, runtime: RuntimeView) {
       setMessage("Reply unavailable. Retry the same request or check the queue.");
     }
   }
-  function submit(variable: boolean) {
+  function submit(
+    variable: boolean,
+    segment?: { kind: "cell" | "line"; line: number; offset?: number; length?: number },
+  ) {
     if (!ready || !session) return;
     const base = session.presenceBase;
     if (!base || session.status().head !== "saved") return;
-    void send(variable ? "variable" : "run", {
+    void send(variable ? "variable" : segment ? "segment" : "run", {
+      ...segment,
       ...base,
       request: crypto.randomUUID(),
       ...(variable && { name, value: Number(value) }),
@@ -435,7 +496,16 @@ function useQueue(connection: Connection | undefined, runtime: RuntimeView) {
     reason,
     create,
     notice,
-    run: () => submit(false),
+    run: (kind: "cell" | "line" | "file" = "file", code?: string, line = 1, offset?: number) => {
+      if (kind === "file") return submit(false);
+      if (!session || code === undefined) return;
+      if (
+        kind === "line" &&
+        (offset === undefined || editorText(session.text).slice(offset, offset + code.length) !== code)
+      )
+        return;
+      submit(false, { kind, line, offset, length: code.length });
+    },
     cancel,
     interrupt: own ? () => cancel(own.id) : undefined,
   };

@@ -6,7 +6,7 @@ import { extOf } from "@paperboatlab/ui/files";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef } from "react";
 import { api, type Breakpoint, type DebugCommand } from "./api.ts";
-import { cellAt } from "./cells.ts";
+import { cellAt } from "../shared/cells.ts";
 import type { PanelId } from "./commands.ts";
 import { HELP, f1 } from "./help.ts";
 import { usePage } from "./state/page.tsx";
@@ -17,6 +17,7 @@ type Toasts = ReturnType<typeof useToasts>;
 
 /** What runs need of the window. */
 export type RunsOf = {
+  submit?: (kind: "file" | "cell" | "line", code?: string, line?: number, offset?: number) => void;
   /** A change on disk waits for an answer: nothing runs till then. */
   asking: () => boolean;
   draftRef: RefObject<string | null>;
@@ -63,9 +64,14 @@ export function useRuns(o: RunsOf) {
   );
   // the run notch: Kernel › Run controls opens or closes it, as Ctrl . does (hover, focus and its key open it too)
   const notch = useRef<NotchHandle>(null);
+  const { submit } = o;
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it, and the listed value is a trigger
   const run = useCallback(
-    (kind: "file" | "cell" | "line", code?: string, line = 1, debug = false) => {
+    (kind: "file" | "cell" | "line", code?: string, line = 1, debug = false, offset?: number) => {
+      if (submit) {
+        if (!debug) submit(kind, code, line, offset);
+        return;
+      }
       if (kind === "file" && paused && !debug) return command("continue"); // F5 while a debug run waits goes on
       if (!current || extOf(current) !== "jl") return; // as the Run key: off, and its hover says why
       if (doc?.notText && doc.path === current) return; // no text to run: its tab says so
@@ -79,7 +85,7 @@ export function useRuns(o: RunsOf) {
         .catch(fail);
       setHidden((h) => (h.b ? { ...h, b: false } : h));
     },
-    [current, doc, save, show, fail, paused, command, breakpointsByFile, asking, keep],
+    [current, doc, save, show, fail, paused, command, breakpointsByFile, asking, keep, submit],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   const setBreakpoints = useCallback(
