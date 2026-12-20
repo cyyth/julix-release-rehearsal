@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Key, Select } from "@paperboatlab/ui";
 import { Editor, DEFAULT_EDITOR_SETTINGS, languageFor } from "@paperboatlab/ui/editor";
 import { Board } from "@paperboatlab/ui/board";
-import { EditorView } from "@codemirror/view";
+import { scriptHistory } from "./scriptHistory.ts";
+import type { EditorView } from "@codemirror/view";
 import { Transaction } from "@codemirror/state";
 import type { DocumentSession } from "@paperboatlab/collab/session";
 import type { CodeChange } from "@paperboatlab/collab/code";
@@ -19,13 +20,7 @@ function ScriptView({ session }: { session: DocumentSession<Script, CodeChange> 
   const view = useRef<EditorView | null>(null);
   const [generation, reset] = useState(0);
   const [wrap, setWrap] = useState(false);
-  const extra = useMemo(
-    () =>
-      EditorView.updateListener.of((u) => {
-        if (u.docChanged && !u.transactions.some((t) => t.annotation(Transaction.remote))) session.edit(u.changes);
-      }),
-    [session],
-  );
+  const extra = useMemo(() => scriptHistory(session), [session]);
   useEffect(
     () =>
       session.watch(() => {
@@ -173,6 +168,7 @@ function Shared({ files }: { files: string[] }) {
     files.find((f) => f === new URLSearchParams(location.search).get("open")) ?? files[0],
   );
   const [connection, set] = useState<Connection>();
+  const [leaving, leave] = useState(false);
   const [revoked, stop] = useState(false);
   const [, update] = useState(0);
   useEffect(() => {
@@ -180,20 +176,30 @@ function Shared({ files }: { files: string[] }) {
     const c = connect(path, () => stop(true));
     set(c);
     const off = c.session.subscribe(() => update((n) => n + 1));
+    return () => {
+      off();
+      c.close();
+    };
+  }, [path, revoked]);
+  useEffect(() => {
+    if (!connection) return;
+    const c = connection;
     function unload(e: BeforeUnloadEvent) {
-      if (c.session.status().head !== "saved") {
+      if (c.recovery.size || (c.session.status().joined && c.session.status().head !== "saved")) {
         e.preventDefault();
         e.returnValue = true;
       }
     }
     window.addEventListener("beforeunload", unload);
-    return () => {
-      off();
-      c.close();
-      window.removeEventListener("beforeunload", unload);
-    };
-  }, [path, revoked]);
-  if (revoked) return <p>Access ended. Sign in again to reopen Julix.</p>;
+    return () => window.removeEventListener("beforeunload", unload);
+  }, [connection]);
+  if (revoked)
+    return (
+      <>
+        <p>Access ended. Sign in again to reopen Julix.</p>
+        {connection && <Drafts connection={connection} />}
+      </>
+    );
   if (!path) return <p>No shared files available.</p>;
   if (!connection || connection.session.path !== path) return null;
   const { session } = connection,
@@ -204,31 +210,29 @@ function Shared({ files }: { files: string[] }) {
         <strong>Julix</strong>
         <Select
           label="Shared file"
-          disabled={s.head !== "saved" || s.away}
+          disabled={!s.joined || session.pending || s.head === "not saved" || s.off || s.gone || s.away || leaving}
           value={path}
           options={files.map((value) => ({ value, label: value }))}
-          onChange={select}
+          onChange={async (next) => {
+            if (leaving || next === path) return;
+            leave(true);
+            const root = document.getElementById("root");
+            if (root) root.inert = true;
+            try {
+              if (await connection.depart()) select(next);
+            } finally {
+              if (root) root.inert = false;
+              leave(false);
+            }
+          }}
         />
         <span role="status">
           {s.off ? "Download a copy and refresh Julix to resume editing." : s.away ? "Disconnected" : (s.why ?? s.head)}
         </span>
-        <Key onClick={() => void session.save()} disabled={!s.joined || s.away || s.off}>
+        <Key onClick={() => void session.save()} disabled={leaving || !s.joined || s.away || s.off}>
           Save
         </Key>
-        {s.head !== "saved" && s.joined && (
-          <Key
-            onClick={() => {
-              const url = URL.createObjectURL(new Blob([session.text]));
-              const link = document.createElement("a");
-              link.download = isBoard(path) ? "board.json" : (path.split("/").pop() ?? "draft.jl");
-              link.href = url;
-              link.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }}
-          >
-            Download copy
-          </Key>
-        )}
+        <Drafts connection={connection} />
       </header>
       {s.joined &&
         !s.off &&
@@ -249,3 +253,28 @@ void fetch("access")
     root.render(<Shared files={(await r.json()).files} />);
   })
   .catch(() => root.render(<p>Shared workspace unavailable.</p>));
+
+function Drafts({ connection }: { connection: Connection }) {
+  const { session, recovery } = connection;
+  const drafts = new Set(recovery);
+  if (session.status().joined && session.status().head !== "saved") drafts.add(session.text);
+  return (
+    <>
+      {[...drafts].map((text, index) => (
+        <Key
+          key={text}
+          onClick={() => {
+            const url = URL.createObjectURL(new Blob([text]));
+            const link = document.createElement("a");
+            link.download = isBoard(session.path) ? "board.json" : (session.path.split("/").pop() ?? "draft.jl");
+            link.href = url;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }}
+        >
+          {drafts.size === 1 ? "Download copy" : "Download copy " + (index + 1)}
+        </Key>
+      ))}
+    </>
+  );
+}

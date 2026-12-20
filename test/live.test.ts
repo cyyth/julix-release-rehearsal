@@ -23,6 +23,205 @@ function fixture() {
   return folder;
 }
 
+test("mixed separators survive a joined empty line and a fresh editor", (t) => {
+  const folder = fixture();
+  t.after(() => fs.rmSync(folder.root, { recursive: true, force: true }));
+  const scope = { workspace: folder.root, window: "one", actor: "first", document: file };
+  for (const bom of ["", "\ufeff"])
+    for (const tail of ["", "\r\n"]) {
+      folder.write(file, bom + "a\rb\nc" + tail);
+      const doc = liveDocument(
+        folder,
+        file,
+        () => true,
+        () => {},
+      );
+      function edit(from: number, to: number, insert: string, length: number) {
+        const change = ChangeSet.of({ from, to, insert }, length);
+        assert.equal(doc.handle(scope, "steps", { ...doc.head(), steps: [change.toJSON()] }).status, 200);
+        assert.equal(doc.head().saved, true);
+      }
+      edit(2, 3, "", doc.size());
+      const raw = folder.read(file);
+      assert.equal(raw, bom + "a\r\n\nc" + tail);
+      const reopened = liveDocument(
+        folder,
+        file,
+        () => true,
+        () => {},
+      );
+      assert.equal(reopened.size(), doc.size());
+      edit(2, 2, "x", reopened.size());
+      assert.equal(folder.read(file), bom + "a\r\nx\nc" + tail);
+    }
+});
+
+test("Undo after acknowledgement restores LF and new joins agree after removing CRLF", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  const original = "\ufeffa\r\nb\nc";
+  w.folder.write(file, original);
+  const a = await w.open("Rae", 1);
+  const saved = async (p: typeof a) => p.getByText("saved", { exact: true }).waitFor();
+  await a.locator(".cm-content").focus();
+  await a.keyboard.press("ControlOrMeta+End");
+  await a.keyboard.press("ArrowLeft");
+  await a.keyboard.press("Backspace");
+  await saved(a);
+  assert.equal(w.folder.read(file), "\ufeffa\r\nbc");
+  await a.keyboard.press("ControlOrMeta+z");
+  await saved(a);
+  assert.equal(w.folder.read(file), original);
+  await a.keyboard.press("ControlOrMeta+Home");
+  await a.keyboard.press("End");
+  await a.keyboard.press("Delete");
+  await saved(a);
+  const b = await w.open("Sam", 2);
+  await b.locator(".cm-content").focus();
+  await b.keyboard.press("ControlOrMeta+End");
+  await b.keyboard.press("Enter");
+  await saved(b);
+  assert.equal(w.folder.read(file), "\ufeffab\nc\n");
+  await a.reload();
+  await a.locator(".cm-line").nth(2).waitFor();
+});
+
+for (const name of [file, board])
+  test("revocation keeps a local offline copy of " + name, { skip }, async (t) => {
+    const w = await windows();
+    t.after(() => w.close());
+    const a = await w.open("Rae", 1);
+    await a.locator(".cm-content").focus();
+    if (name === board) {
+      await chooseFile(a, board);
+      await a.getByLabel("Variable name").fill("unsent");
+    }
+    const disk = w.folder.read(name);
+    await a.context().setOffline(true);
+    await a.getByText("Disconnected").waitFor();
+    if (name === board) await a.getByText("Add variable").click();
+    else await a.keyboard.insertText("unsent");
+    w.sessions.clear();
+    await a.context().setOffline(false);
+    await a.getByText(/Access ended/).waitFor({ timeout: 15000 });
+    assert.equal(await a.locator(".cm-content").count(), 0);
+    assert.equal(await a.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))), false);
+    const getting = a.waitForEvent("download");
+    await a.getByText("Download copy").click();
+    const copy = await getting;
+    const raw = fs.readFileSync(await copy.path(), "utf8");
+    assert.ok(raw.includes("unsent"));
+    if (name === file) assert.equal(raw, start.replace("x", "unsentx"));
+    assert.equal(w.folder.read(name), disk);
+    await copy.delete();
+  });
+
+test("a missing stream registration can rejoin without losing a draft", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  const a = await w.open("Rae", 1);
+  await a.locator(".cm-content").focus();
+  await a.route(
+    "**/save",
+    async (route) => {
+      const response = await route.fetch({
+        postData: { ...route.request().postDataJSON(), window: crypto.randomUUID() },
+      });
+      assert.equal(response.status(), 409);
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const joined = a.waitForResponse("**/join");
+  await a.getByText("Save", { exact: true }).click();
+  await joined;
+  await a.locator(".cm-content").focus();
+  await a.keyboard.insertText("back");
+  await a.getByText("saved", { exact: true }).waitFor();
+  assert.equal(w.folder.read(file), start.replace("x", "backx"));
+});
+
+for (const outcome of ["success", "retry", "newer"])
+  test("switch waits for checked leave and reconciles " + outcome, { skip, timeout: 30000 }, async (t) => {
+    const w = await windows();
+    t.after(() => w.close());
+    const a = await w.open("Rae", 1),
+      b = await w.open("Sam", 2);
+    let deliver: (() => void) | undefined;
+    await b.routeWebSocket("**/socket?*", (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((msg) => {
+        if (typeof msg === "string" && msg.includes('"live-held"') && !deliver) deliver = () => ws.send(msg);
+        else if (outcome !== "success" || typeof msg !== "string" || !msg.includes('"live-saved"')) ws.send(msg);
+      });
+    });
+    const connected = b.waitForEvent("websocket");
+    await b.reload();
+    await connected;
+    await b.getByText("saved", { exact: true }).waitFor();
+    const target = w.folder.resolve(file);
+    fs.chmodSync(target, 0o444);
+    await a.locator(".cm-content").focus();
+    await a.keyboard.insertText("held");
+    await a.getByText(/Write failed/).waitFor();
+    await b.getByText("saving", { exact: true }).waitFor();
+    if (outcome === "success") fs.chmodSync(target, 0o644);
+    const leaves: boolean[] = [];
+    let release!: () => void;
+    const wait = new Promise<void>((r) => {
+      release = r;
+    });
+    let delayed!: (ok: boolean) => void;
+    const pending = new Promise<boolean>((r) => {
+      delayed = r;
+    });
+    await b.route("**/leave", async (route) => {
+      leaves.push(route.request().postDataJSON().flush);
+      const response = await route.fetch();
+      if (leaves.length === 1) {
+        delayed((await response.json()).saved);
+        await wait;
+      }
+      await route.fulfill({ response });
+    });
+    await chooseFile(b, "other.jl");
+    try {
+      assert.equal(await pending, outcome === "success");
+      await b.locator(".cm-line").filter({ hasText: "held" }).waitFor();
+      assert.ok(deliver);
+      deliver();
+      await b.getByText(/Write failed/).waitFor();
+      if (outcome !== "success") {
+        fs.chmodSync(target, 0o644);
+        await a.getByText("Save", { exact: true }).click();
+        await b.getByText("saved", { exact: true }).waitFor();
+        if (outcome === "newer") {
+          fs.chmodSync(target, 0o444);
+          await a.locator(".cm-content").focus();
+          await a.keyboard.insertText("next");
+          await b.getByText(/Write failed/).waitFor();
+        }
+      }
+    } finally {
+      release();
+    }
+    const disk = start.replace("x", "heldx");
+    if (outcome === "newer") {
+      await b.getByText("Save", { exact: true }).click();
+      await b.getByText(/Write failed/).waitFor();
+      assert.equal(w.folder.read(file), disk);
+      await b.getByText("Download copy").waitFor();
+      fs.chmodSync(target, 0o644);
+      await b.getByText("Save", { exact: true }).click();
+      await b.getByText("saved", { exact: true }).waitFor();
+      await chooseFile(b, "other.jl");
+    }
+    await b.locator(".cm-line").filter({ hasText: "a = 3" }).waitFor();
+    assert.deepEqual(leaves, [true, false]);
+    await chooseFile(b, file);
+    await b.locator(".cm-line").filter({ hasText: "held" }).waitFor();
+    assert.equal(w.folder.read(file), outcome === "newer" ? disk.replace("held", "heldnext") : disk);
+  });
 test("a failed write is held, retried and recovered before replacement", (t) => {
   const folder = fixture();
   t.after(() => fs.rmSync(folder.root, { recursive: true, force: true }));

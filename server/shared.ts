@@ -101,6 +101,7 @@ export function serveShared(folder: Folder, authorize: (req: http.IncomingMessag
         return send(res, 404, {});
       const b = await json(req);
       const c = clients.get(b.window);
+      if (!c && authorize(req)?.session === access.session) return send(res, 409, { missingWindow: true });
       if (!c || c.who()?.session !== access.session || authorize(req)?.session !== access.session)
         return send(res, 403, {});
       const result = handle(c, url.pathname.slice(1) as LiveRoute, b);
