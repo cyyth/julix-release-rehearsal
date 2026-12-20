@@ -46,6 +46,7 @@ const help: HelpProvider = {
 };
 
 export function WindowDialogs({
+  guest,
   dialog,
   setDialog,
   ws,
@@ -91,6 +92,7 @@ export function WindowDialogs({
 }: {
   /** The window's dialog open now; these show for their own. */
   dialog: string | null;
+  guest?: import("./guest.tsx").Guest;
   setDialog: (d: null) => void;
   ws: Workspace | null;
   home: string | undefined;
@@ -154,6 +156,7 @@ export function WindowDialogs({
             }}
             onApp={(it) => {
               setSwitcher(null);
+              if (guest) return void guest.navigate(it.url);
               void openInApp(
                 { app: it.app, label: appLabels[it.app] ?? it.app, file: it.file },
                 async () => ({ url: it.url }),
@@ -221,6 +224,7 @@ export function WindowDialogs({
       {dialog === "settings" && (
         <HelpScope id={HELP.settings}>
           <SettingsDialog
+            localOnly={!!guest}
             page={settingsPage}
             onClose={() => setDialog(null)}
             shared={shared}

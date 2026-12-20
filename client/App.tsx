@@ -53,7 +53,7 @@ import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Access, guestCommand, useGuest } from "./guest.tsx";
 import { api, guestMode, listenEngine, settingsIO, type Breakpoint, type Entry, type Workspace } from "./api.ts";
-import { cells } from "./cells.ts";
+import { cells } from "../shared/cells.ts";
 import { DocumentDialogs } from "./DocumentDialogs.tsx";
 import { WindowDialogs } from "./WindowDialogs.tsx";
 import { FilesPanel } from "./FilesPanel.tsx";
@@ -121,7 +121,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     },
     [editor, set],
   );
-  const guest = useGuest(access, () => setEditor({ ...editor, wrap: !editor.wrap }), figureMade);
+  const guest = useGuest(access, figureMade);
   // what Julix works in: a folder, a hub, or nothing (the Start page); undefined till the server says
   const [info, setInfo] = useState<{
     workspace: Workspace | null;
@@ -798,31 +798,23 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  const {
-    debugging,
-    command,
-    notch,
-    run: localRun,
-    setBreakpoints,
-    toggleBreakpoint,
-    bpItems,
-    runConsole,
-    runCellAtCursor,
-  } = useRuns({
-    asking,
-    draftRef,
-    doc,
-    save,
-    keep,
-    textNow,
-    cursor,
-    breakpointsByFile,
-    setBreakpointsByFile,
-    setHidden,
-    setAsk,
-    show,
-    fail,
-  });
+  const { debugging, command, notch, run, setBreakpoints, toggleBreakpoint, bpItems, runConsole, runCellAtCursor } =
+    useRuns({
+      submit: guest?.run,
+      asking,
+      draftRef,
+      doc,
+      save,
+      keep,
+      textNow,
+      cursor,
+      breakpointsByFile,
+      setBreakpointsByFile,
+      setHidden,
+      setAsk,
+      show,
+      fail,
+    });
 
   const {
     revealed,
@@ -879,11 +871,6 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     copy,
   });
 
-  const run: typeof localRun = guest
-    ? (kind, _code, _line, debug) => {
-        if (kind === "file" && !debug) guest.run();
-      }
-    : localRun;
   useRunKeys({ run, paused, debugging, command, setDialog });
 
   // Screenshot and annotate (the kit's): Save writes into the folder's screenshots/; none in an example
@@ -962,7 +949,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
         setOnBoard(false);
         showFiles();
       },
-      switchApp: openSwitcher,
+      switchApp: guest ? () => setSwitcher(guest.hub?.targets ?? []) : openSwitcher,
       search: () => setSearch((x) => !x),
       toggle: (s) => panelToggle(s),
       setTheme,
@@ -1005,7 +992,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     variables,
     figures,
     commands,
-    open: (p) => void openAny(p, "look"),
+    open: (p) => (guest ? void guest.open(p) : void openAny(p, "look")),
     showVariables: () => {
       setWorkspaceTab("vars");
       toggle("r", false);
@@ -1045,7 +1032,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
       <div className="win frame">
         {!guest && <Morph app="julix" label="Julix" before={settle} />}
         <TopBar
-          guest={guest?.tools}
+          guest={guest}
           barRef={bar}
           running={running}
           commands={commands}
@@ -1170,6 +1157,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
                 width={filesW}
                 onWidth={setFilesW}
                 files={tree.files}
+                people={guest?.hub?.files}
                 readOnly={!!guest || readOnly}
                 onNewScript={() => newScript("")}
                 onNewFolder={() => newFolder("")}
@@ -1240,7 +1228,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
                     appTheme={appTheme}
                     run={{
                       cell: (c, l) => run("cell", c, l),
-                      line: (c, l) => run("line", c, l),
+                      line: (c, l, offset) => run("line", c, l, false, offset),
                       file: () => run("file"),
                       save:
                         guest?.save ?? (() => draftRef.current !== null && current && save(current, draftRef.current)),
@@ -1327,53 +1315,53 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
         )}
         {removal.asking && <AskDialog ask={removal.asking} onClose={removal.closeAsk} />}
 
+        <WindowDialogs
+          guest={guest}
+          dialog={dialog}
+          setDialog={setDialog}
+          ws={ws}
+          home={home}
+          readOnly={readOnly}
+          show={show}
+          fail={fail}
+          switcher={switcher}
+          setSwitcher={setSwitcher}
+          appLabels={guest?.hub?.labels ?? appLabels}
+          openAny={(p) => openAny(p, "keep", true)}
+          shared={shared}
+          set={set}
+          settle={settle}
+          search={search}
+          setSearch={setSearch}
+          searchItems={searchItems}
+          examples={examples}
+          ask={ask}
+          setAsk={setAsk}
+          offer={offer}
+          setOffer={setOffer}
+          installAndOpen={installAndOpen}
+          making={making}
+          setMaking={setMaking}
+          pickFolder={pickFolder}
+          reload={reload}
+          askFolder={askFolder}
+          setAskFolder={setAskFolder}
+          settingsPage={settingsPage}
+          editor={editor}
+          setEditor={setEditor}
+          hub={hub}
+          julia={julia}
+          failed={!!notStartedWhy}
+          commands={commands}
+          connect={connect}
+          closeWorkspace={closeWorkspace}
+          trashList={trashList}
+          restoredHere={restoredHere}
+          setTrashVersion={setTrashVersion}
+          version={info?.version ?? ""}
+        />
         {!guest && (
           <>
-            {" "}
-            <WindowDialogs
-              dialog={dialog}
-              setDialog={setDialog}
-              ws={ws}
-              home={home}
-              readOnly={readOnly}
-              show={show}
-              fail={fail}
-              switcher={switcher}
-              setSwitcher={setSwitcher}
-              appLabels={appLabels}
-              openAny={(p) => openAny(p, "keep", true)}
-              shared={shared}
-              set={set}
-              settle={settle}
-              search={search}
-              setSearch={setSearch}
-              searchItems={searchItems}
-              examples={examples}
-              ask={ask}
-              setAsk={setAsk}
-              offer={offer}
-              setOffer={setOffer}
-              installAndOpen={installAndOpen}
-              making={making}
-              setMaking={setMaking}
-              pickFolder={pickFolder}
-              reload={reload}
-              askFolder={askFolder}
-              setAskFolder={setAskFolder}
-              settingsPage={settingsPage}
-              editor={editor}
-              setEditor={setEditor}
-              hub={hub}
-              julia={julia}
-              failed={!!notStartedWhy}
-              commands={commands}
-              connect={connect}
-              closeWorkspace={closeWorkspace}
-              trashList={trashList}
-              restoredHere={restoredHere}
-              setTrashVersion={setTrashVersion}
-              version={info?.version ?? ""}
-            />
             {pickSave.element}
             <OpenDialogs
               dialog={dialog}

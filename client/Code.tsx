@@ -26,7 +26,7 @@ import { useScriptLink } from "./scriptLink.ts";
 import type { Connection } from "./live.ts";
 import type { Person } from "./peers.ts";
 import { useMemo, useRef } from "react";
-import { cellAround, cellAt, isHead } from "./cells.ts";
+import { cellAround, cellAt, isHead } from "../shared/cells.ts";
 import { elementType, showNum } from "../shared/numbers.ts";
 import { api, type Breakpoint, type Variable } from "./api.ts";
 import type { Result } from "./results.ts";
@@ -397,7 +397,7 @@ function debugging(
 
 export type Runner = {
   cell: (code: string, line: number) => void;
-  line: (code: string, line: number) => void;
+  line: (code: string, line: number, offset: number) => void;
   file: () => void;
   save: () => void;
 };
@@ -474,11 +474,11 @@ export function Code({
           const s = v.state.selection.main;
           // Helix always selects the character under the cursor: there, one character is the cursor's line
           if (s.to - s.from > (helix.current ? 1 : 0)) {
-            r.current.line(v.state.sliceDoc(s.from, s.to), v.state.doc.lineAt(s.from).number);
+            r.current.line(v.state.sliceDoc(s.from, s.to), v.state.doc.lineAt(s.from).number, s.from);
             return true;
           }
           const l = v.state.doc.lineAt(s.head);
-          r.current.line(l.text, l.number);
+          r.current.line(l.text, l.number, l.from);
           if (l.number < v.state.doc.lines) v.dispatch({ selection: { anchor: v.state.doc.line(l.number + 1).from } }); // on to the next line, as a REPL user expects
           return true;
         },
@@ -579,7 +579,7 @@ export function Code({
       ariaLabel={path}
       path={path}
       states={connection ? undefined : states}
-      keys={connection ? keys.filter((k) => ["Mod-s", "Mod-Shift-Enter", "F5"].includes(k.key ?? "")) : keys}
+      keys={connection ? keys.filter((k) => k.key !== "F9") : keys}
       extra={extra}
       readOnly={readOnly}
     />

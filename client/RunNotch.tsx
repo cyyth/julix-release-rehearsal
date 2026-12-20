@@ -173,17 +173,15 @@ export function RunNotch(p: RunNotchProps) {
           <span className="rn-word">Run</span>
           {p.script && <span className="runwhat rn-word">{baseName(p.script)}</span>}
         </Key>
-        {!p.guest && (
-          <Key
-            kind="quiet"
-            icon="play"
-            disabled={!p.script}
-            title={`Run the selection, or the cell at the cursor (${describe("Ctrl Enter")})`}
-            onClick={p.onCell}
-          >
-            <span className="rn-word">Run cell</span>
-          </Key>
-        )}
+        <Key
+          kind="quiet"
+          icon="play"
+          disabled={!p.script || (p.guest && !p.guest.ready)}
+          title={`Run the selection, or the cell at the cursor (${describe("Ctrl Enter")})`}
+          onClick={p.onCell}
+        >
+          <span className="rn-word">Run cell</span>
+        </Key>
         {sep}
         {p.guest ? (
           <Key

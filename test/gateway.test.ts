@@ -63,6 +63,10 @@ async function fixture(t: TestContext, execute: boolean) {
   );
   fs.mkdirSync(here(".malachite"));
   fs.writeFileSync(here(".malachite/hub.toml"), `schema = 3\nname = "Test"\nid = "${hub}"\n`);
+  fs.appendFileSync(
+    path.join(process.env.PAPERBOAT_HOME!, "hubs.toml"),
+    `\n[[hub]]\nid = "${hub}"\npath = ${JSON.stringify(root)}\nplace = "local"\n`,
+  );
   fs.mkdirSync(path.dirname(here(board)), { recursive: true });
   fs.writeFileSync(here(script), start);
   fs.writeFileSync(here("other.jl"), "hidden = 1");
@@ -99,10 +103,14 @@ async function fixture(t: TestContext, execute: boolean) {
     page.setDefaultTimeout(12000);
     const sockets: WebSocket[] = [];
     const desktop: string[] = [];
+    const well = `${base}/malachite/api/tree`;
     const requests: string[] = [];
     page.on("request", (r) => {
       const path = new URL(r.url()).pathname;
-      if (path.includes("/api/") || path === "/events") desktop.push(path);
+      if (!page.url().startsWith(url) && !r.url().startsWith(url)) return;
+      if (path.includes("/api/") || path === "/events") {
+        if (path !== new URL(well).pathname || r.method() !== "GET") desktop.push(path);
+      }
       if (r.method() === "POST") requests.push(path);
     });
     t.after(() => assert.deepEqual(desktop, []));
@@ -152,7 +160,7 @@ test("the gateway grants editing separately, with one sign-in for all three apps
   await page.keyboard.insertText("#");
   await saved(page);
   assert.equal(fs.readFileSync(w.here(script), "utf8"), start.replace("keep", "#keep"));
-  assert.ok(await page.getByText("Run file", { exact: true }).isDisabled());
+  assert.ok(await page.locator(".ed").getByText("Run cell", { exact: true }).isDisabled());
   assert.ok(await page.getByLabel("Julia expression").isDisabled());
   assert.equal(
     await page
@@ -166,7 +174,7 @@ test("the gateway grants editing separately, with one sign-in for all three apps
   assert.equal(await page.locator(".crun").count(), 0);
   await page.keyboard.press("Control+.");
   const controls = page.locator(".notch[data-open] .run-notch");
-  const run = controls.getByRole("button", { name: /^Run\b/ });
+  const run = controls.getByRole("button", { name: /^Run\b(?! cell)/ });
   await run.waitFor();
   assert.ok(await run.isDisabled());
   assert.ok(await controls.getByRole("button", { name: "Cancel my run" }).isDisabled());
@@ -179,10 +187,11 @@ test("the gateway grants editing separately, with one sign-in for all three apps
   await page.getByRole("menubar").getByText("Kernel", { exact: true }).click();
   assert.ok(await page.getByRole("menuitem", { name: /^Run first.jl/ }).isDisabled());
   await page.keyboard.press("Escape");
-  assert.ok(!requests.some((r) => /\/(run|variable|cancel)$/.test(r)));
+  assert.ok(!requests.some((r) => /\/(run|segment|variable|cancel)$/.test(r)));
   const window = windowOf(sockets);
   assert.equal(await post(page, "join", { window, path: "other.jl" }), 403);
   assert.equal(await post(page, "run", { window, path: script, execute: true }), 403);
+  assert.equal(await post(page, "segment", { window, path: script, kind: "cell", line: 1 }), 403);
   assert.equal(await post(page, "variable", { window, path: script, name: "x", value: 7 }), 403);
   for (const route of ["values", "edit"]) assert.equal(await post(page, route, { window, name: "keep" }), 403);
   assert.equal((await page.request.get(`${w.url}events?window=${window}&actor=wrong`)).status(), 403);
@@ -269,7 +278,7 @@ println("second complete")`,
     },
     { times: 1 },
   );
-  await b.getByText("Run file", { exact: true }).click();
+  await b.keyboard.press("F5");
   await b.getByText("Retry request", { exact: true }).click();
   await a.reload();
   await a.locator(".cm-content").waitFor();
@@ -325,7 +334,7 @@ test("two gateway profiles edit, run once, cancel and lose access on sign-out an
   );
   assert.equal(await a.locator(".crun pre").count(), 0);
   const edit = editScript(w.here(script));
-  const run = (p: Page) => p.getByText("Run file", { exact: true }).click();
+  const run = (p: Page) => p.keyboard.press("F5");
   for (const [from, to, name] of [
     [a, b, "Rae"],
     [b, a, "Sam"],
@@ -602,7 +611,10 @@ test("installed text pointers follow the local line and keep their names in both
   const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
   await a.setViewportSize({ width: 920, height: 810 });
   await b.setViewportSize({ width: 1690, height: 840 });
-  await a.getByText("Wrap lines").click();
+  await a.keyboard.press("ControlOrMeta+,");
+  await a.getByText("Editor", { exact: true }).last().click();
+  await a.getByRole("switch", { name: "Wrap lines" }).click();
+  await a.keyboard.press("Escape");
   await b.emulateMedia({ reducedMotion: "reduce" });
   for (const p of [a, b]) {
     await p.evaluate(() => document.fonts.ready.then(() => {}));
@@ -1048,3 +1060,81 @@ test(
     await b.locator(".crun pre").getByText("edits confirmed").first().waitFor();
   },
 );
+
+test("hub command search, people and file locations follow one sign-in", options, async (t) => {
+  const w = await fixture(t, false);
+  fs.writeFileSync(w.here("Guide.md"), "# Guide\n");
+  const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+  for (const p of [a, b]) {
+    await p.locator("header .pb-person").first().waitFor();
+    await p.locator(".filesp .file-row .pb-person").first().waitFor();
+    await p.locator(".ed .cm-content").focus();
+    await p.keyboard.press("ControlOrMeta+k");
+    const box = p.getByRole("combobox");
+    await box.fill("Switch app");
+    await p.locator(".search-box").getByText("Switch app…", { exact: true }).waitFor();
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("Alt+a");
+    await p.locator(".search-box").getByText("Malachite", { exact: true }).waitFor();
+    await p.locator(".search-box").getByText("Simplicial", { exact: true }).waitFor();
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("ControlOrMeta+k");
+    await box.fill("other.jl");
+    assert.equal(await p.locator(".search-box").getByText("other.jl", { exact: true }).count(), 0);
+    await box.fill("Guide.md");
+    await p.locator(".search-box").getByText("Guide.md", { exact: true }).waitFor();
+    await p.keyboard.press("Escape");
+  }
+});
+
+test("one hub opens notes, flows and scripts with the ordinary switcher", options, async (t) => {
+  const w = await fixture(t, false);
+  fs.writeFileSync(w.here("Guide.md"), "# Guide\n");
+  const { page: a } = await w.signIn("Rae");
+  const box = a.locator(".search-box");
+  await a.locator(".ed .cm-content").focus();
+  await a.keyboard.press("ControlOrMeta+k");
+  await box.getByRole("combobox").fill("Guide.md");
+  await box.getByText("Guide.md", { exact: true }).click();
+  await a.waitForURL(`${w.base}/malachite/?open=Guide.md`);
+  for (const [label, app] of [
+    ["Simplicial", "simplicial"],
+    ["Julix", "julix"],
+  ]) {
+    await a.locator(".ws-well").first().waitFor();
+    await a.keyboard.press("Alt+a");
+    await box.getByText(label, { exact: true }).click();
+    await a.waitForURL(`${w.base}/${app}/`);
+  }
+  await a.locator(".ed .cm-content").waitFor();
+});
+
+test("shared Run cell executes just its saved cell and keeps the ordinary editor toolbar", options, async (t) => {
+  const w = await fixture(t, true);
+  fs.writeFileSync(w.here(script), '## One\r\nwrite("one.txt","1")\r\n## Two\r\nwrite("two.txt","2")');
+  const { page: a } = await w.signIn("Rae");
+  const cell = a.locator(".ed").getByRole("button", { name: "Run cell", exact: true });
+  await saved(a);
+  assert.equal(
+    await a
+      .locator(".ed")
+      .getByText(/^(Wrap lines|Run file)$/)
+      .count(),
+    0,
+  );
+  await a.locator(".cm-line").filter({ hasText: "one.txt" }).click();
+  await cell.click();
+  async function result(file: string) {
+    for (let i = 0; !fs.existsSync(w.here(file)); i++) {
+      assert.ok(i < 1200, await a.locator(".clines").innerText());
+      await delay(100);
+    }
+  }
+  await result("one.txt");
+  assert.equal(fs.existsSync(w.here("two.txt")), false);
+  fs.unlinkSync(w.here("one.txt"));
+  await a.locator(".cm-line").filter({ hasText: "two.txt" }).click();
+  await a.keyboard.press("ControlOrMeta+Enter");
+  await result("two.txt");
+  assert.equal(fs.existsSync(w.here("one.txt")), false);
+});

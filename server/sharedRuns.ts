@@ -5,6 +5,7 @@ import fs from "node:fs";
 import type { Control } from "./control.ts";
 import type { Folder } from "./folder.ts";
 import { JuliaSession } from "./session.ts";
+import { cellAt } from "../shared/cells.ts";
 import { isBoard } from "../shared/live.ts";
 import type { liveDocument } from "./liveDocument.ts";
 import type { Access } from "./shared.ts";
@@ -103,6 +104,8 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
         ms: t.run.ms,
         variable: t.variable,
         path: t.run.source,
+        kind: t.run.kind,
+        line: t.run.line,
         version: t.version,
         mine: user.session === t.actor,
         request: user.session === t.actor ? t.request : undefined,
@@ -117,6 +120,7 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
     doc: ReturnType<typeof liveDocument>,
     b: Record<string, unknown>,
     variable = false,
+    segment = false,
   ) {
     const user = who(),
       path = doc.head().path,
@@ -128,7 +132,11 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
       prior = receipts.get(key);
     const add = variable ? creation(b.name, b.value) : undefined;
     if (variable && !add) return 400;
-    const revision = JSON.stringify([path, b.session, b.epoch, b.version, add?.code]);
+    const kind = segment ? b.kind : add ? "console" : "file";
+    const line = segment ? b.line : 1;
+    if (segment && kind !== "cell" && kind !== "line") return 400;
+    if (typeof line !== "number" || !Number.isSafeInteger(line) || line < 1) return 400;
+    const revision = JSON.stringify([path, b.session, b.epoch, b.version, add?.code, kind, line, b.offset, b.length]);
     if (prior) return prior === revision ? 200 : 409;
     if (receipts.size >= 10000) return 429;
     if (orders.size >= 100) {
@@ -139,7 +147,31 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
     doc.refresh();
     const head = doc.head();
     if (!head.saved || head.session !== b.session || head.epoch !== b.epoch || head.version !== b.version) return 409;
-    const code = add?.code ?? doc.content();
+    // Resolve ranges against the acknowledged script. No client-supplied
+    // Julia source is accepted by the execution endpoint.
+    let code = add?.code ?? doc.content();
+    if (segment) {
+      const text = code.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
+      if (kind === "cell") {
+        const cell = cellAt(text, line);
+        if (!cell || cell.cell.from !== line || cell.code.length !== b.length) return 409;
+        code = cell.code;
+      } else {
+        const { offset, length } = b;
+        if (
+          typeof offset !== "number" ||
+          typeof length !== "number" ||
+          !Number.isSafeInteger(offset) ||
+          !Number.isSafeInteger(length) ||
+          offset < 0 ||
+          length < 0 ||
+          offset + length > text.length ||
+          text.slice(0, offset).split("\n").length !== line
+        )
+          return 400;
+        code = text.slice(offset, offset + length);
+      }
+    }
     const permit = () => {
       const current = who();
       return (
@@ -150,7 +182,14 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
         current.files.includes(path)
       );
     };
-    const run = runtime.run(add ? "console" : "file", path, code.replace(/^\ufeff/, ""), 1, undefined, permit);
+    const run = runtime.run(
+      segment ? (kind === "cell" ? "cell" : "line") : add ? "console" : "file",
+      path,
+      code.replace(/^\ufeff/, ""),
+      line,
+      undefined,
+      permit,
+    );
     receipts.set(key, revision);
     orders.set(key, { variable: add?.name, run, actor, request, version: head.version, cancelled: false });
     return 200;

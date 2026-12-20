@@ -17,7 +17,7 @@ import { OpenInKey } from "@paperboatlab/ui/preview";
 import { baseName, fileClick, type AppEntry } from "@paperboatlab/ui/workspace";
 import { useState, useSyncExternalStore } from "react";
 import { session as juliaSession, type Breakpoint } from "./api.ts";
-import type { Cell } from "./cells.ts";
+import type { Cell } from "../shared/cells.ts";
 import { Code, type Runner } from "./Code.tsx";
 import { HELP } from "./help.ts";
 import { usePage } from "./state/page.tsx";
@@ -132,27 +132,17 @@ export function ScriptPanel({
           ) : (
             other.words
           ))}
-        {guest && isJl && (
-          <Key size="sm" kind="quiet" aria-pressed={editor.wrap} onClick={guest.wrap}>
-            Wrap lines
+        {isJl && (
+          <Key
+            size="sm"
+            kind="quiet"
+            icon="play"
+            disabled={guest && !guest.ready}
+            onClick={onRunCell}
+            title={guest && !guest.ready ? guest.reason : `Run the cell at the cursor (${describe("Ctrl Enter")})`}
+          >
+            Run cell
           </Key>
-        )}
-        {guest && isJl ? (
-          <Key size="sm" kind="quiet" icon="play" disabled={!guest.ready} title={guest.reason} onClick={guest.run}>
-            Run file
-          </Key>
-        ) : (
-          isJl && (
-            <Key
-              size="sm"
-              kind="quiet"
-              icon="play"
-              onClick={onRunCell}
-              title={`Run the cell at the cursor (${describe("Ctrl Enter")})`}
-            >
-              Run cell
-            </Key>
-          )
         )}
       </EditorTabs>
       {bpAt && (
@@ -227,10 +217,8 @@ export function ScriptPanel({
       {doc && isJl && (
         <div className="efoot">
           <Where cursor={cursor} cells={cells} />
-          {people.map((p) => (
-            <PersonDisc key={p.by} name={p.name} color={p.color} />
-          ))}
-          {guest ? (
+          {!guest?.hub && people.map((p) => <PersonDisc key={p.by} name={p.name} color={p.color} />)}
+          {guest && !guest.ready ? (
             <span>{guest.reason}</span>
           ) : (
             <span className="efoot-keys">
