@@ -3,7 +3,7 @@
 import { createContext, useContext, useMemo, useReducer, type Dispatch, type ReactNode } from "react";
 import { FIGURES, figuresReducer, type FiguresAction, type FiguresView } from "./figures.ts";
 import { SESSION, sessionReducer, type SessionAction, type SessionView } from "./session.ts";
-import { storedTabs, tabsReducer, type TabsAction, type TabsView } from "./tabs.ts";
+import { NO_TABS, storedTabs, tabsReducer, type TabsAction, type TabsView } from "./tabs.ts";
 
 export type PageState = {
   /** The Julia session: runs, variables, a debug run's stop (client/state/session.ts). */
@@ -36,8 +36,10 @@ export function pageReducer(s: PageState, a: PageAction): PageState {
 
 const Page = createContext<{ state: PageState; dispatch: Dispatch<PageAction> } | null>(null);
 
-export function PageProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(pageReducer, undefined, firstPage);
+export function PageProvider({ children, fresh = false }: { children: ReactNode; fresh?: boolean }) {
+  const [state, dispatch] = useReducer(pageReducer, undefined, () =>
+    fresh ? { session: SESSION, tabs: NO_TABS, figures: FIGURES } : firstPage(),
+  );
   const value = useMemo(() => ({ state, dispatch }), [state]);
   return <Page value={value}>{children}</Page>;
 }

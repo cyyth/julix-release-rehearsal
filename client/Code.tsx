@@ -22,6 +22,9 @@ import {
   type KeyBinding,
   type ViewUpdate,
 } from "@codemirror/view";
+import { useScriptLink } from "./scriptLink.ts";
+import type { Connection } from "./live.ts";
+import type { Person } from "./peers.ts";
 import { useMemo, useRef } from "react";
 import { cellAround, cellAt, isHead } from "./cells.ts";
 import { elementType, showNum } from "../shared/numbers.ts";
@@ -402,6 +405,8 @@ export type Runner = {
 /** One file per mount: the caller remounts (`key`) for another file. With `states` (the window's), the file's undo,
  *  cursor and scroll outlive the mount; a change on disk comes in with the kit's `reloadText`. */
 export function Code({
+  connection,
+  onPeople,
   states,
   path,
   text,
@@ -421,6 +426,8 @@ export function Code({
   appTheme,
   readOnly,
 }: {
+  onPeople?: (p: Person[]) => void;
+  connection?: Connection;
   states?: DocStates;
   path: string;
   text: string;
@@ -444,6 +451,7 @@ export function Code({
   /** An example opened in place: it runs as it is and takes no edit (the banner's Copy makes one to change). */
   readOnly?: boolean;
 }) {
+  const link = useScriptLink(connection, onPeople);
   const r = useRef(run);
   r.current = run;
   const helix = useRef(false);
@@ -536,27 +544,33 @@ export function Code({
   // biome-ignore lint/correctness/useExhaustiveDependencies: rebuilt when the target of a busy state changes (busy?.to), not on each of its other changes
   const extra = useMemo(
     () => [
-      fileText,
+      connection ? link.extensions : fileText,
       ...(language.id === "julia"
         ? [
             cells,
             busy ? running(busy) : [],
             results?.length ? chips(results, variables ?? [], (r, n) => fig.current?.(r, n)) : [],
-            debugging(
-              breakpoints ?? [],
-              stopAt,
-              (l) => bp.current?.(l),
-              (l, x, y) => bpMenu.current?.(l, x, y),
-            ),
+            connection
+              ? []
+              : debugging(
+                  breakpoints ?? [],
+                  stopAt,
+                  (l) => bp.current?.(l),
+                  (l, x, y) => bpMenu.current?.(l, x, y),
+                ),
           ]
         : []),
     ],
-    [fileText, language, busy?.from, busy?.to, results, variables, breakpoints, stopAt],
+    [connection, link.extensions, fileText, language, busy?.from, busy?.to, results, variables, breakpoints, stopAt],
   );
   return (
     <Editor
-      value={value}
-      onView={(view) => view?.plugin(scriptText)?.reset(text)}
+      key={link.generation}
+      value={link.session?.state.editor.doc.toString() ?? value}
+      onView={(view) => {
+        if (connection) link.view.current = view;
+        else view?.plugin(scriptText)?.reset(text);
+      }}
       onPos={onPos}
       language={language}
       session={language.runtime === "julia" ? session : undefined}
@@ -564,8 +578,8 @@ export function Code({
       appTheme={appTheme}
       ariaLabel={path}
       path={path}
-      states={states}
-      keys={keys}
+      states={connection ? undefined : states}
+      keys={connection ? keys.filter((k) => ["Mod-s", "Mod-Shift-Enter", "F5"].includes(k.key ?? "")) : keys}
       extra={extra}
       readOnly={readOnly}
     />

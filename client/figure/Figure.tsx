@@ -1,7 +1,7 @@
 // One figure in the figure pane: a JulixPlot figure (application/vnd.paperboat.figure+json) drawn
 // interactively by FigureView; any other display (SVG or PNG from Plots.jl, CairoMakie…) as its image.
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Figure as FigureRef } from "../api.ts";
+import { api, guestMode, type Figure as FigureRef } from "../api.ts";
 import { FigureView } from "./FigureView.tsx";
 import { stagePng, whenDrawn } from "./save.ts";
 import { unpackScene, type FigureScene } from "./scene.ts";
@@ -73,7 +73,7 @@ export function Figure({ f, label, resetSeq }: { f: FigureRef; label: string; re
         { tries: 15, every: 1000 },
         () => live,
       );
-      if (png && live) api.saveThumb(f.run, f.n, png).catch(() => {});
+      if (!guestMode && png && live) api.saveThumb(f.run, f.n, png).catch(() => {});
     }, 1200);
     return () => {
       live = false;

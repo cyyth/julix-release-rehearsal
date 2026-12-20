@@ -27,6 +27,7 @@ const short = (t: string) => (t.length > 28 ? `${t.slice(0, t.indexOf("{") > 0 ?
 
 export type WorkspaceTab = "vars" | "debug" | "figs";
 export function WorkspacePanel({
+  guest,
   tab,
   onTab,
   variables,
@@ -40,6 +41,7 @@ export function WorkspacePanel({
   paused,
   onDragOut,
 }: {
+  guest?: import("./guest.tsx").Guest;
   tab: WorkspaceTab;
   onTab: (t: WorkspaceTab) => void;
   variables: Variable[];
@@ -114,7 +116,7 @@ export function WorkspacePanel({
           { value: "figs", label: "Figures", count: figures.length },
         ]}
       />
-      {tab === "debug" && debug}
+      {tab === "debug" && (guest ? <p className="empty-note">Debugging is available in desktop Julix.</p> : debug)}
       {tab === "vars" && (
         <>
           <label className="well vfilt">
@@ -126,10 +128,15 @@ export function WorkspacePanel({
             />
             <em>{vars.length}</em>
           </label>
+          {guest?.create}
           <VariableList>
             {variables.length === 0 && (
               <p className="empty-note">
-                No variables yet. Run a script (F5) or type in the console; what you define shows here.
+                {guest
+                  ? guest.runtime.runs
+                    ? "No variables yet. Run a saved script to see its variables."
+                    : "Variables require host permission to run Julia."
+                  : "No variables yet. Run a script (F5) or type in the console; what you define shows here."}
               </p>
             )}
             {/* a row opens in place to its inspector; a double-click (or the inspector's Open key) opens the editor */}
@@ -137,8 +144,12 @@ export function WorkspacePanel({
               // biome-ignore lint/a11y/noStaticElementInteractions: a double-click on a row's head is the mouse's shortcut; the keyboard has the inspector's Open key
               <div
                 key={v.name}
-                title={`${v.name}::${v.type}\n${v.summary}\n\nDouble-click opens it${onDragOut ? "; drag it to a Board" : ""}`}
-                onDoubleClick={(e) => (e.target as Element).closest(".var-row-head") && edit(v)}
+                title={
+                  guest
+                    ? `${v.name} = ${v.summary}`
+                    : `${v.name}::${v.type}\n${v.summary}\n\nDouble-click opens it${onDragOut ? "; drag it to a Board" : ""}`
+                }
+                onDoubleClick={guest ? undefined : (e) => (e.target as Element).closest(".var-row-head") && edit(v)}
               >
                 <VariableRow
                   name={v.name}
@@ -155,14 +166,18 @@ export function WorkspacePanel({
                   }}
                   onDragStart={onDragOut && ((e) => onDragOut({ kind: "variable", name: v.name, type: v.type }, e))}
                 >
-                  <Inspect
-                    key={openSeries === v.name ? "samples" : "inspect"}
-                    initialSamples={openSeries === v.name}
-                    onError={onError}
-                    v={v}
-                    onCopy={onCopy}
-                    onEdit={() => edit(v)}
-                  />
+                  {guest ? (
+                    <code>{v.summary}</code>
+                  ) : (
+                    <Inspect
+                      key={openSeries === v.name ? "samples" : "inspect"}
+                      initialSamples={openSeries === v.name}
+                      onError={onError}
+                      v={v}
+                      onCopy={onCopy}
+                      onEdit={() => edit(v)}
+                    />
+                  )}
                 </VariableRow>
               </div>
             ))}
@@ -173,7 +188,9 @@ export function WorkspacePanel({
         <div className="scroll">
           {figures.length === 0 && (
             <p className="empty-note">
-              No figures yet. Anything your code shows as SVG or PNG appears here, by run; try the example 03-julixplot.
+              {guest
+                ? "No shared figures yet."
+                : "No figures yet. Anything your code shows as SVG or PNG appears here, by run; try the example 03-julixplot."}
             </p>
           )}
           {runs.map(([run, fs]) => (
@@ -184,7 +201,7 @@ export function WorkspacePanel({
                 <span>
                   {fs.length} {fs.length === 1 ? "figure" : "figures"}
                 </span>
-                <RemoveKey label="Delete the figures of this run" onClick={() => onRemove(fs)} />
+                {!guest && <RemoveKey label="Delete the figures of this run" onClick={() => onRemove(fs)} />}
               </div>
               {fs.map((f) => (
                 <div key={f.n} className="fcard">
@@ -194,7 +211,7 @@ export function WorkspacePanel({
                     onClick={() => onShow({ run, n: f.n })}
                     onKeyDown={(e) => {
                       // Delete on a card deletes its figure (the kit's tree: Delete, never Backspace)
-                      if (e.key !== "Delete" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+                      if (guest || e.key !== "Delete" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
                       e.preventDefault();
                       onRemove([f]);
                     }}
@@ -223,7 +240,9 @@ export function WorkspacePanel({
                       </small>
                     </span>
                   </button>
-                  <RemoveKey label={`Delete Figure ${f.n} of ${baseName(f.source)}`} onClick={() => onRemove([f])} />
+                  {!guest && (
+                    <RemoveKey label={`Delete Figure ${f.n} of ${baseName(f.source)}`} onClick={() => onRemove([f])} />
+                  )}
                 </div>
               ))}
             </div>

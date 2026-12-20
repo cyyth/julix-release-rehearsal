@@ -51,7 +51,8 @@ import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, listenEngine, settingsIO, type Breakpoint, type Entry, type Workspace } from "./api.ts";
+import { type Access, guestCommand, useGuest } from "./guest.tsx";
+import { api, guestMode, listenEngine, settingsIO, type Breakpoint, type Entry, type Workspace } from "./api.ts";
 import { cells } from "./cells.ts";
 import { DocumentDialogs } from "./DocumentDialogs.tsx";
 import { WindowDialogs } from "./WindowDialogs.tsx";
@@ -105,7 +106,7 @@ async function saveShots(files: ShotFile[]) {
   await api.saveShots(await Promise.all(files.map(async (f) => ({ path: f.path, data: await base64(f.data) }))));
 }
 
-export function App({ settings: loaded }: { settings: LoadedSettings }) {
+export function App({ settings: loaded, access }: { settings: LoadedSettings; access?: Access }) {
   // every app's settings ($PAPERBOAT_HOME/settings.json through the kit's schema), live: a change anywhere shows here
   const [shared, set] = useSettings(settingsIO, loaded);
   const theme = shared.theme;
@@ -120,6 +121,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     },
     [editor, set],
   );
+  const guest = useGuest(access, () => setEditor({ ...editor, wrap: !editor.wrap }));
   // what Julix works in: a folder, a hub, or nothing (the Start page); undefined till the server says
   const [info, setInfo] = useState<{
     workspace: Workspace | null;
@@ -127,14 +129,15 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     documents?: string;
     version: string;
   }>();
-  const ws = info?.workspace ?? null;
+  const ws = guest?.workspace ?? info?.workspace ?? null;
   // an example opened in place is read-only (the server refuses every write in it too): it runs as it is, and
   // the banner's Copy makes one to change. The example: as its URL says (paperboat example open), else as the server
   // knows it ($PAPERBOAT_EXAMPLE, paperboat#85), so a window opened without ?example= has the banner and Copy too.
   const readOnly = !!ws?.readOnly;
-  const example = opened ?? (ws?.example ? { ...ws.example, to: undefined } : null);
+  const example = guest ? null : (opened ?? (ws?.example ? { ...ws.example, to: undefined } : null));
   const { hubs, readHubs, recent, setRecent, readRecent } = useHubsAndRecent();
-  const [tree, setTree] = useState<{ files: Entry[] }>({ files: [] });
+  const [localTree, setTree] = useState<{ files: Entry[] }>({ files: [] });
+  const tree = guest?.tree ?? localTree;
   const [examples, setExamples] = useState<Example[]>([]); // Open example: in Ctrl K, read once (paperboat#72)
   // the offer to install the package of an example you don't have (paperboat#296): which, and what the package adds
   const [offer, setOffer] = useState<{
@@ -163,10 +166,14 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const { list: figures, shown } = page.figures;
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("vars");
   // the debugger: breakpoints per file (kept in the browser), and where a debug run waits
-  const [breakpointsByFile, setBreakpointsByFile] = useState<Record<string, Breakpoint[]>>(
-    () => readStored("julix.breakpoints", (v): v is Record<string, Breakpoint[]> => !!v && typeof v === "object") ?? {},
+  const [breakpointsByFile, setBreakpointsByFile] = useState<Record<string, Breakpoint[]>>(() =>
+    guestMode
+      ? {}
+      : (readStored("julix.breakpoints", (v): v is Record<string, Breakpoint[]> => !!v && typeof v === "object") ?? {}),
   );
-  useEffect(() => writeStored("julix.breakpoints", breakpointsByFile), [breakpointsByFile]);
+  useEffect(() => {
+    if (!guestMode) writeStored("julix.breakpoints", breakpointsByFile);
+  }, [breakpointsByFile]);
   // Files and Workspace are sized by dragging their inner edge (the kit's Panel `onWidth`): the widths are kept in the
   // browser, held to the window, and the panel fit counts them
   const [filesW, setFilesW] = usePanelWidth("julix.files", FILES_W, { mainMin: SCRIPT_MIN });
@@ -224,11 +231,14 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
 
   const [apps, setApps] = useState<AppEntry[]>([]);
   useEffect(() => {
-    api.apps().then(setApps, () => {});
+    if (!guestMode) api.apps().then(setApps, () => {});
   }, []);
   useEffect(() => writeStored("julix.panels", hidden), [hidden]);
-  useEffect(() => writeStored("julix.pinned", [...pinned]), [pinned]);
   useEffect(() => {
+    if (!guestMode) writeStored("julix.pinned", [...pinned]);
+  }, [pinned]);
+  useEffect(() => {
+    if (guestMode) return;
     writeStored("julix.tabs", tabs);
     writeStored("julix.current", current);
     writeStored("julix.preview", preview);
@@ -275,7 +285,9 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   const panelShown = (id: string) => (id === "f" ? figureOpen && fit.shown("f") : fit.shown(id));
   // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files, Figure, Console and Workspace collapse, the
   // script stays; the same key opens them again as they were (their sizes are kept while collapsed)
-  const [onBoard, setOnBoard] = useState(false);
+  const [localBoard, setLocalBoard] = useState(false);
+  const onBoard = guest?.onBoard ?? localBoard;
+  const setOnBoard = guest?.toggle ?? setLocalBoard;
   // focus mode's key left the Board: the focus goes to the script, the main view it shows (below)
   const leftByFocus = useRef(false);
   const focusMode = useFocusMode({
@@ -292,7 +304,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   // Workspace panel slim bars at its sides. Both views stay laid out, one over the other (the kit's BoardSwitch): the
   // switch is a cross-fade on --glide and lays nothing out, and going back finds every panel as it was. The Board
   // shown is the one used last (kept per folder in the browser); the Board key (Alt B) shows it and goes back.
-  const boards = useBoards(ws?.root ?? null, fail, show);
+  const boards = useBoards(guest ? null : (ws?.root ?? null), fail, show);
   const boardsNow = useRef(boards);
   boardsNow.current = boards;
   // the one note a drop leaves is the kit's toast, shown by a fixed id: the next drop's replaces it, never stacks
@@ -302,13 +314,15 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     actions: { label: string; run: () => void; primary?: boolean }[];
   }) => show({ ...news, id: DROP_NOTE, state: "done" });
   const [viewing, setViewing] = useState<string | null>(null);
-  const shownBoard =
-    boards.list.find((b) => b.file === viewing) ??
-    (boards.draft?.file === viewing ? boards.draft : undefined) ??
-    (boards.spare?.file === viewing ? boards.spare : undefined) ??
-    lastUsed(boards.list, boards.last) ??
-    boards.draft;
+  const shownBoard = guest
+    ? guest.canvas?.shown
+    : (boards.list.find((b) => b.file === viewing) ??
+      (boards.draft?.file === viewing ? boards.draft : undefined) ??
+      (boards.spare?.file === viewing ? boards.spare : undefined) ??
+      lastUsed(boards.list, boards.last) ??
+      boards.draft);
   const toBoard = (on: boolean) => {
+    if (guest) return guest.toggle(on);
     if (on === onBoard || (on && !ws)) return;
     if (on) {
       const b = shownBoard ?? boards.open();
@@ -429,6 +443,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   }, []);
   const runDock = (on: boolean) => (
     <RunNotch
+      guest={guest}
       session={session}
       detail={detail}
       runs={runs}
@@ -568,7 +583,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   });
 
   const {
-    doc,
+    doc: localDoc,
     docRef,
     docStates,
     fromDisk,
@@ -578,17 +593,17 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     saveOnto,
     guard,
     closeTabs,
-    close,
+    close: localClose,
     discard,
     saveOf,
     settle,
     moved,
-    unsavedAt,
-    textNow,
-    text,
+    unsavedAt: localUnsaved,
+    textNow: localTextNow,
+    text: localText,
     focusWhenShown,
   } = useDocument({
-    ws,
+    ws: guest ? null : ws,
     readOnly,
     currentRef,
     draft,
@@ -607,6 +622,13 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     fail,
   });
 
+  const doc = guest ? guest.doc : localDoc;
+  const text = guest ? (guest.doc?.text ?? "") : localText;
+  const textNow = guest ? () => text : localTextNow;
+  const close = guest?.close ?? localClose;
+  const unsavedAt = guest
+    ? (p: string) => guest.doc?.path === p && guest.connection?.session.status().head !== "saved"
+    : localUnsaved;
   // live: files (anyone's changes), runs, the variables, the session
   useServerEvents({
     dispatch,
@@ -638,7 +660,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
 
   // the one file workflow: the server switches the workspace (a folder, a hub, none), the page reloads on it
   const home = info?.home;
-  const systemDialogs = shell();
+  const systemDialogs = guest ? undefined : shell();
   // where to save a file: the system's dialog, or the path typed in a browser (New script, Save the figure)
   const pickSave = usePickSave();
   const {
@@ -683,6 +705,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     opener,
   });
   const saveNow = () => {
+    if (guest) return guest.save();
     if (current && draftRef.current !== null) save(current, draftRef.current);
   };
   // Save as onto another file of the folder. What is unsaved there goes with it, which no picker's own Replace knows:
@@ -727,22 +750,31 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  const { debugging, command, notch, run, setBreakpoints, toggleBreakpoint, bpItems, runConsole, runCellAtCursor } =
-    useRuns({
-      asking,
-      draftRef,
-      doc,
-      save,
-      keep,
-      textNow,
-      cursor,
-      breakpointsByFile,
-      setBreakpointsByFile,
-      setHidden,
-      setAsk,
-      show,
-      fail,
-    });
+  const {
+    debugging,
+    command,
+    notch,
+    run: localRun,
+    setBreakpoints,
+    toggleBreakpoint,
+    bpItems,
+    runConsole,
+    runCellAtCursor,
+  } = useRuns({
+    asking,
+    draftRef,
+    doc,
+    save,
+    keep,
+    textNow,
+    cursor,
+    breakpointsByFile,
+    setBreakpointsByFile,
+    setHidden,
+    setAsk,
+    show,
+    fail,
+  });
 
   const {
     revealed,
@@ -772,8 +804,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     treeView,
     undoWords,
   } = useFiles({
-    ws,
-    readOnly,
+    ws: guest ? null : ws,
+    readOnly: !!guest || readOnly,
     home,
     tree,
     recent,
@@ -799,13 +831,18 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
     copy,
   });
 
+  const run: typeof localRun = guest
+    ? (kind, _code, _line, debug) => {
+        if (kind === "file" && !debug) guest.run();
+      }
+    : localRun;
   useRunKeys({ run, paused, debugging, command, setDialog });
 
   // Screenshot and annotate (the kit's): Save writes into the folder's screenshots/; none in an example
   const shot = useScreenshot({
     app: "julix",
     folder: ws?.name,
-    save: ws && !readOnly ? saveShots : null,
+    save: ws && !guest && !readOnly ? saveShots : null,
     // the folder's files, so a name that is taken is asked about before it is replaced
     existing: () => files(tree.files),
     notify: show,
@@ -813,7 +850,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
 
   // the command registry: the menu bar, the command search and the shortcuts read it (REBRAND "Menu bar")
   const view = editorView;
-  const commands: Command[] = julixCommands({
+  const registry: Command[] = julixCommands({
     ws,
     readOnly,
     current,
@@ -913,7 +950,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
         offerExample({ id: e.id, name: e.name, pkg: e.package, version: e.version ?? undefined, index: e.index }),
     },
   });
-  commands.push(...shot.commands);
+  const commands = guest ? registry.map((c) => guestCommand(c, guest)) : [...registry, ...shot.commands];
   useShortcuts(commands);
   const searchItems = searchItemsOf({
     files: files(tree.files),
@@ -929,7 +966,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   });
   // the hubs are read again as anything that shows them opens
   useEffect(() => {
-    if (search || dialog === "settings") readHubs();
+    if (!guestMode && (search || dialog === "settings")) readHubs();
   }, [search, dialog, readHubs]);
 
   // the shown file isn't text (its tab says so): nothing of it is edited, saved or run
@@ -953,12 +990,14 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; the menus one Menu key)
   const bar = useBarFit();
 
+  if (guest?.ended) return guest.ended;
   return (
     <DocsScope docs={docsAt()}>
       {/* the kit's own toasts link Learn more to Julix's docs */}
       <div className="win frame">
-        <Morph app="julix" label="Julix" before={settle} />
+        {!guest && <Morph app="julix" label="Julix" before={settle} />}
         <TopBar
+          guest={guest?.tools}
           barRef={bar}
           running={running}
           commands={commands}
@@ -977,7 +1016,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
           notes={notes}
           shown={panelShown}
           onToggle={panelToggle}
-          board={ws ? { on: onBoard, onToggle: () => toBoard(!onBoard) } : undefined}
+          board={ws && (!guest || guest.board) ? { on: onBoard, onToggle: () => toBoard(!onBoard) } : undefined}
         />
 
         {info && !ws && (
@@ -1035,9 +1074,10 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   />
                   <div className="mid bay">
                     <BoardView
+                      shared={guest?.canvas}
                       boards={boards}
                       shown={shownBoard}
-                      onShow={showBoard}
+                      onShow={guest?.open ?? showBoard}
                       figures={figures}
                       variables={variables}
                       show={show}
@@ -1082,7 +1122,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                 width={filesW}
                 onWidth={setFilesW}
                 files={tree.files}
-                readOnly={readOnly}
+                readOnly={!!guest || readOnly}
                 onNewScript={() => newScript("")}
                 onNewFolder={() => newFolder("")}
                 more={[
@@ -1090,8 +1130,8 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   "-",
                   trashMenuItem(trashList?.list.length ?? 0, () => setDialog("trash")),
                 ]}
-                actions={treeActions}
-                menu={menuFor}
+                actions={guest ? { onOpen: (e) => guest.open(e.path) } : treeActions}
+                menu={guest ? () => [] : menuFor}
                 reveal={revealed}
                 treeView={treeView}
                 onChosen={setChosenFiles}
@@ -1125,12 +1165,13 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   label="Figure width"
                 >
                   <ScriptPanel
+                    guest={guest}
                     apps={apps}
                     openOther={(p) => void openAny(p, "keep", true)}
-                    strip={strip}
-                    onShow={(p) => open(p, "look")}
+                    strip={guest ? [...tabs] : strip}
+                    onShow={guest?.open ?? ((p) => open(p, "look"))}
                     onClose={close}
-                    tabMenu={tabItems}
+                    tabMenu={guest ? () => [] : tabItems}
                     onKeep={keep}
                     unsavedAt={unsavedAt}
                     isJl={isJl}
@@ -1153,11 +1194,13 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                       cell: (c, l) => run("cell", c, l),
                       line: (c, l) => run("line", c, l),
                       file: () => run("file"),
-                      save: () => draftRef.current !== null && current && save(current, draftRef.current),
+                      save:
+                        guest?.save ?? (() => draftRef.current !== null && current && save(current, draftRef.current)),
                     }}
                   />
 
                   <FigurePanel
+                    restricted={!!guest}
                     {...fit.panel("f")}
                     hidden={figureOpen && laid.f}
                     away={!figureOpen}
@@ -1174,6 +1217,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
               console's line keeps Tab for completion */}
                 {runDock(!onBoard)}
                 <Console
+                  guest={guest}
                   runs={runs}
                   running={running}
                   state={session}
@@ -1199,6 +1243,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                 defaultWidth={WORKSPACE_W}
               >
                 <WorkspacePanel
+                  guest={guest}
                   tab={workspaceTab}
                   onTab={setWorkspaceTab}
                   variables={variables}
@@ -1206,7 +1251,7 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
                   shown={figureOpen ? shown : null}
                   onCopy={copy}
                   onError={fail}
-                  onDragOut={ws ? boardDrag.start : undefined}
+                  onDragOut={!guest && ws ? boardDrag.start : undefined}
                   onShow={(f) => {
                     // the card that is selected, clicked again: deselected, and the pane next to the script closes
                     if (figureOpen && fit.shown("f") && shown?.run === f.run && shown.n === f.n) closeFigure();
@@ -1234,90 +1279,97 @@ export function App({ settings: loaded }: { settings: LoadedSettings }) {
         )}
         {removal.asking && <AskDialog ask={removal.asking} onClose={removal.closeAsk} />}
 
-        <WindowDialogs
-          dialog={dialog}
-          setDialog={setDialog}
-          ws={ws}
-          home={home}
-          readOnly={readOnly}
-          show={show}
-          fail={fail}
-          switcher={switcher}
-          setSwitcher={setSwitcher}
-          appLabels={appLabels}
-          openAny={(p) => openAny(p, "keep", true)}
-          shared={shared}
-          set={set}
-          settle={settle}
-          search={search}
-          setSearch={setSearch}
-          searchItems={searchItems}
-          examples={examples}
-          ask={ask}
-          setAsk={setAsk}
-          offer={offer}
-          setOffer={setOffer}
-          installAndOpen={installAndOpen}
-          making={making}
-          setMaking={setMaking}
-          pickFolder={pickFolder}
-          reload={reload}
-          askFolder={askFolder}
-          setAskFolder={setAskFolder}
-          settingsPage={settingsPage}
-          editor={editor}
-          setEditor={setEditor}
-          hub={hub}
-          julia={julia}
-          failed={!!notStartedWhy}
-          commands={commands}
-          connect={connect}
-          closeWorkspace={closeWorkspace}
-          trashList={trashList}
-          restoredHere={restoredHere}
-          setTrashVersion={setTrashVersion}
-          version={info?.version ?? ""}
-        />
-        {pickSave.element}
-        <OpenDialogs
-          dialog={dialog}
-          onClose={() => setDialog(null)}
-          hubs={hubs}
-          opening={opener.opening}
-          wsHub={ws?.hub}
-          onHub={toHub}
-          onNewHub={newHub}
-          onLocal={pickLocal}
-          onConnect={connect}
-          pickHub={pickHub}
-          files={tree.files}
-          current={current}
-          onOpen={(p) => open(p)}
-          onSave={(p) => {
-            if (p === current) save(current, textNow());
-            else saveOver(p, textNow());
-          }}
-          onFolder={(p) => switchTo({ name: baseName(p), path: p }, () => api.workIn({ kind: "folder", path: p }))}
-          onCopy={copyTo}
-          onFile={openAbs}
-        />
-        <DocumentDialogs
-          closing={closing}
-          onClosing={() => setClosing(null)}
-          theirs={theirs}
-          setTheirs={setTheirs}
-          held={held}
-          keepMine={keepMine}
-          saveOf={saveOf}
-          discard={discard}
-          putDraft={putDraft}
-          fromDisk={fromDisk}
-        />
-        {shot.element}
+        {!guest && (
+          <>
+            {" "}
+            <WindowDialogs
+              dialog={dialog}
+              setDialog={setDialog}
+              ws={ws}
+              home={home}
+              readOnly={readOnly}
+              show={show}
+              fail={fail}
+              switcher={switcher}
+              setSwitcher={setSwitcher}
+              appLabels={appLabels}
+              openAny={(p) => openAny(p, "keep", true)}
+              shared={shared}
+              set={set}
+              settle={settle}
+              search={search}
+              setSearch={setSearch}
+              searchItems={searchItems}
+              examples={examples}
+              ask={ask}
+              setAsk={setAsk}
+              offer={offer}
+              setOffer={setOffer}
+              installAndOpen={installAndOpen}
+              making={making}
+              setMaking={setMaking}
+              pickFolder={pickFolder}
+              reload={reload}
+              askFolder={askFolder}
+              setAskFolder={setAskFolder}
+              settingsPage={settingsPage}
+              editor={editor}
+              setEditor={setEditor}
+              hub={hub}
+              julia={julia}
+              failed={!!notStartedWhy}
+              commands={commands}
+              connect={connect}
+              closeWorkspace={closeWorkspace}
+              trashList={trashList}
+              restoredHere={restoredHere}
+              setTrashVersion={setTrashVersion}
+              version={info?.version ?? ""}
+            />
+            {pickSave.element}
+            <OpenDialogs
+              dialog={dialog}
+              onClose={() => setDialog(null)}
+              hubs={hubs}
+              opening={opener.opening}
+              wsHub={ws?.hub}
+              onHub={toHub}
+              onNewHub={newHub}
+              onLocal={pickLocal}
+              onConnect={connect}
+              pickHub={pickHub}
+              files={tree.files}
+              current={current}
+              onOpen={(p) => open(p)}
+              onSave={(p) => {
+                if (p === current) save(current, textNow());
+                else saveOver(p, textNow());
+              }}
+              onFolder={(p) => switchTo({ name: baseName(p), path: p }, () => api.workIn({ kind: "folder", path: p }))}
+              onCopy={copyTo}
+              onFile={openAbs}
+            />
+            <DocumentDialogs
+              closing={closing}
+              onClosing={() => setClosing(null)}
+              theirs={theirs}
+              setTheirs={setTheirs}
+              held={held}
+              keepMine={keepMine}
+              saveOf={saveOf}
+              discard={discard}
+              putDraft={putDraft}
+              fromDisk={fromDisk}
+            />
+            {shot.element}
+          </>
+        )}
         <Toasts toasts={toasts} onDismiss={dismiss} />
-        <HelpScope id={HELP["server-gone"]}>
-          <ServerGone app="Julix" />
-        </HelpScope>
+        {!guest && (
+          <HelpScope id={HELP["server-gone"]}>
+            <ServerGone app="Julix" />
+          </HelpScope>
+        )}
       </div>
     </DocsScope>
   );

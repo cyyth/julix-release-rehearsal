@@ -1,3 +1,4 @@
+import { baseName } from "@paperboatlab/ui/workspace";
 // The Board view (julix#224 stage 5): in place of the script, the Figure pane and the Console, one Board of the
 // folder's (.julix/boards/) on the kit's Board (@paperboatlab/ui/board) with removal on. Its head: the Boards as tabs
 // when there are several (else its name), Arrange, and its ⋯ (New board, Rename…, Remove board). Every card has its ×
@@ -72,6 +73,7 @@ export type BoardViewDrag = BoardDragging & {
 };
 
 export const BoardView = memo(function BoardView({
+  shared,
   boards,
   shown,
   onShow,
@@ -84,6 +86,7 @@ export const BoardView = memo(function BoardView({
   onSave,
   home,
 }: {
+  shared?: ReturnType<typeof import("./guestBoard.tsx").guestBoard>;
   boards: Boards;
   /** The Board on view. */
   shown: BoardFile;
@@ -111,7 +114,7 @@ export const BoardView = memo(function BoardView({
   const where = tilde(`${boards.where.dir ?? ""}/${file}.toml`, home);
   const layout = useMemo(() => layoutOf(board), [board]);
   const vars = useMemo(() => new Map(variables.map((v) => [v.name, v])), [variables]);
-  const pins = usePins(file, board.cards, fail);
+  const pins = usePins(file, shared ? [] : board.cards, fail);
   // the plots' titles of each figure the cards have read, by the figure's key (BoardCards.tsx figureSource)
   const [plots, setPlots] = useState<Record<string, string[]>>({});
   const onPlots = useCallback(
@@ -128,6 +131,7 @@ export const BoardView = memo(function BoardView({
   /** A card taken off the Board (its ×, Delete, its ⋯ › Remove): a note to Undo, and Ctrl Z does the same. */
   const removeCard = (was: BoardCard, name: string) => {
     const id = was.id;
+    if (shared) return shared.change(file, (b) => withoutCard(b, id));
     const kept = pins.of(was);
     let index = -1;
     boards.change(file, (b) => {
@@ -157,7 +161,7 @@ export const BoardView = memo(function BoardView({
     if (e.key.toLowerCase() !== "z" || !commandKey(e) || e.shiftKey || e.altKey) return;
     const t = e.target as HTMLElement;
     if (t.closest("input, textarea, select, [contenteditable='true'], [data-own-keys]")) return;
-    const last = steps.current.get(file)?.at(-1);
+    const last = shared?.undo ?? steps.current.get(file)?.at(-1);
     if (!last) return;
     e.preventDefault();
     last();
@@ -298,19 +302,24 @@ export const BoardView = memo(function BoardView({
   );
   // while dragging, every Board is a tab (the one shown, even if not yet in a file), and "New board" last
   const spare = boards.spare?.file === file;
-  const tabbed = drag || list.length > 1;
-  const tabs: { value: string; label: ReactNode; count?: number }[] = !tabbed
-    ? []
-    : [...list, ...(!spare && !list.some((b) => b.file === file) ? [shown] : [])].map((b) => ({
-        value: b.file,
-        label: (
-          <>
-            <Icon name="a-board" size={13} />
-            {b.board.name}
-          </>
-        ),
-        count: b.board.cards.length,
-      }));
+  const tabbed = drag || (shared?.paths.length ?? list.length) > 1;
+  const tabs: { value: string; label: ReactNode; count?: number }[] = shared
+    ? shared.paths.map((value) => ({
+        value,
+        label: value === file ? board.name : baseName(value).replace(/\.toml$/, ""),
+      }))
+    : !tabbed
+      ? []
+      : [...list, ...(!spare && !list.some((b) => b.file === file) ? [shown] : [])].map((b) => ({
+          value: b.file,
+          label: (
+            <>
+              <Icon name="a-board" size={13} />
+              {b.board.name}
+            </>
+          ),
+          count: b.board.cards.length,
+        }));
   if (drag)
     tabs.push({
       value: NEW,
@@ -386,20 +395,23 @@ export const BoardView = memo(function BoardView({
         )}
         <span className="tools">
           <ArrangeKey on={arrange} onClick={() => setArrange((a) => !a)} />
-          <MenuKey
-            size="sm"
-            kind="quiet"
-            round
-            icon="kebab-vertical"
-            label="More on this Board"
-            menu="Board"
-            items={more}
-            gap={4}
-            align="end"
-          />
+          {!shared && (
+            <MenuKey
+              size="sm"
+              kind="quiet"
+              round
+              icon="kebab-vertical"
+              label="More on this Board"
+              menu="Board"
+              items={more}
+              gap={4}
+              align="end"
+            />
+          )}
         </span>
       </div>
       {drag && <CancelStrip backTo={drag.backTo} onCancel={drag.cancel} />}
+      {shared?.tools}
       {boards.where.scratch && (
         <p className="board-where">
           <Icon name="info" size={13} />
@@ -435,7 +447,7 @@ export const BoardView = memo(function BoardView({
         touch
         cards={cards}
         layout={layout}
-        onLayout={(next) => boards.change(file, layoutChange(board, next))}
+        onLayout={(next) => (shared ?? boards).change(file, layoutChange(board, next))}
         face={(p, c) =>
           c.card.kind === "variable" ? (
             <VariableFace
@@ -457,25 +469,30 @@ export const BoardView = memo(function BoardView({
             />
           )
         }
-        tools={(_p, c) => {
-          const card = c.card;
-          const at = card.kind === "figure" ? figureSource(card, figures, pins.of(card), file) : undefined;
-          const count = at && "key" in at ? (plots[at.key]?.length ?? 0) : 0;
-          const can =
-            card.pinned || (card.kind === "variable" ? vars.has(card.name ?? "") : !("why" in figureOf(card, figures)));
-          return (
-            <CardKeys
-              card={card}
-              name={c.name ?? card.id}
-              canPin={!!can}
-              plots={count}
-              onPin={() => pin(card)}
-              onSplit={() => split(card, count)}
-              onExport={() => exportCard(card, c.name ?? card.id)}
-              onRemove={() => removeCard(card, c.name ?? card.id)}
-            />
-          );
-        }}
+        tools={
+          shared
+            ? undefined
+            : (_p, c) => {
+                const card = c.card;
+                const at = card.kind === "figure" ? figureSource(card, figures, pins.of(card), file) : undefined;
+                const count = at && "key" in at ? (plots[at.key]?.length ?? 0) : 0;
+                const can =
+                  card.pinned ||
+                  (card.kind === "variable" ? vars.has(card.name ?? "") : !("why" in figureOf(card, figures)));
+                return (
+                  <CardKeys
+                    card={card}
+                    name={c.name ?? card.id}
+                    canPin={!!can}
+                    plots={count}
+                    onPin={() => pin(card)}
+                    onSplit={() => split(card, count)}
+                    onExport={() => exportCard(card, c.name ?? card.id)}
+                    onRemove={() => removeCard(card, c.name ?? card.id)}
+                  />
+                );
+              }
+        }
         arrange={arrange}
         tab=""
         onTab={() => {}}
@@ -493,7 +510,9 @@ export const BoardView = memo(function BoardView({
           <>
             <b>Nothing on this Board yet.</b>
             <br />
-            {boards.where.scratch ? (
+            {shared ? (
+              "Add a variable card or a figure."
+            ) : boards.where.scratch ? (
               <>Its cards are kept in a scratch folder, in {where}.</>
             ) : (
               <>Its cards are kept in the folder, in .julix/boards/{file}.toml.</>

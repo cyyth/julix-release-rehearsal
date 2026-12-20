@@ -22,6 +22,7 @@ import { HELP } from "./help.ts";
 import { errorLine, errorText, lastRun, peekOf, seconds, stopped, type Session } from "./notchState.ts";
 
 export type RunNotchProps = {
+  guest?: import("./guest.tsx").Guest;
   session: Session;
   /** What a starting session is doing ("Precompiling JulixPlot", Pkg's latest line). */
   detail?: string;
@@ -72,7 +73,9 @@ export function RunNotch(p: RunNotchProps) {
   const openOn = p.paused ? `${p.paused.run}:${p.paused.line}:${p.paused.frames.length}` : lead;
   const sep = <NotchSep />,
     wideSep = <NotchSep className="rn-wide" />; // rn-wide: gone with what follows it in a narrow room
-  const runtime = (
+  const runtime = p.guest ? (
+    <span className="rn-wide">{p.guest.runtime.runs ? "Shared Julia" : "Edit only"}</span>
+  ) : (
     <NotchChip className="rn-rt rn-wide" title="The Julia session's runtime: Manage runtimes…" onClick={p.onRuntimes}>
       <span className={`rn-dot${p.session === "starting" ? " busy" : p.session === "stopped" ? " off" : ""}`} />
       {p.runtime ?? "julia"}
@@ -80,7 +83,28 @@ export function RunNotch(p: RunNotchProps) {
     </NotchChip>
   );
   let keys: ReactNode;
-  if (p.debugging) {
+  if (p.guest) {
+    const guest = p.guest,
+      own = guest.runtime.runs?.find((t) => t.mine && t.cancellable);
+    keys = (
+      <>
+        <Key kind="primary" icon="play" disabled={!guest.ready} title={guest.reason} onClick={p.onRun}>
+          Run
+        </Key>
+        {sep}
+        <Key
+          kind="quiet"
+          round
+          icon="debug-stop"
+          disabled={!own}
+          label="Cancel my run"
+          onClick={() => own && guest.cancel(own.id)}
+        />
+        {wideSep}
+        {runtime}
+      </>
+    );
+  } else if (p.debugging) {
     const step = (
       label: string,
       icon: "debug-step-over" | "debug-step-into" | "debug-step-out",
@@ -213,7 +237,7 @@ export function RunNotch(p: RunNotchProps) {
       open={p.open}
       onOpenChange={p.onOpenChange}
       openOn={openOn}
-      peek={peek}
+      peek={p.guest && !p.guest.runtime.runs ? { text: "Edit only" } : peek}
       drops={DROPS}
     >
       <span className="run-notch">{keys}</span>
