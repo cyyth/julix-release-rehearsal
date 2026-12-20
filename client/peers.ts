@@ -3,7 +3,7 @@ import { type EditorView, RectangleMarker, ViewPlugin, type ViewUpdate } from "@
 import type { PresenceChannel } from "@paperboatlab/collab/session";
 import { mapPresence, textPresence, type TextPresence, type TextPresenceEvent } from "@paperboatlab/collab/presence";
 import type { FormattedSession as ScriptSession } from "./scriptHistory.ts";
-import { personColor } from "@paperboatlab/ui";
+import { personColor, textPointers, type TextPointer } from "@paperboatlab/ui";
 
 export type Person = Pick<TextPresenceEvent, "name" | "color" | "by">;
 type Peer = Person & { value: TextPresence; seen: number };
@@ -41,6 +41,10 @@ export function peerLayer(session: ScriptSession, channel: PresenceChannel, peop
     layer.className = "peer-layer";
     layer.setAttribute("aria-hidden", "true");
     view.dom.append(layer);
+    const renderPointers = textPointers(layer, view.contentDOM, {
+      viewport: view.scrollDOM,
+      gutter: () => view.scrollDOM.querySelector(".cm-gutters-before")?.getBoundingClientRect().right ?? 0,
+    });
     let pointer: TextPresence["pointer"] = null;
     let timer: number | undefined,
       disposed = false,
@@ -73,7 +77,7 @@ export function peerLayer(session: ScriptSession, channel: PresenceChannel, peop
       view.requestMeasure({
         key: layer,
         read: measure,
-        write: ({ elements, left, top, width, height }) => {
+        write: ({ elements, pointers, left, top, width, height }) => {
           if (disposed) return;
           Object.assign(layer.style, {
             left: `${left}px`,
@@ -82,6 +86,7 @@ export function peerLayer(session: ScriptSession, channel: PresenceChannel, peop
             height: `${height}px`,
           });
           layer.replaceChildren(...elements);
+          renderPointers(pointers);
         },
       });
     }
@@ -91,6 +96,7 @@ export function peerLayer(session: ScriptSession, channel: PresenceChannel, peop
       const rect = v.scrollDOM.getBoundingClientRect(),
         editor = v.dom.getBoundingClientRect();
       const elements: HTMLElement[] = [];
+      const pointers: TextPointer[] = [];
       function mark(peer: Peer, kind: string, range: ReturnType<typeof EditorSelection.range>) {
         for (const box of RectangleMarker.forRange(v, `peer-${kind}`, range)) {
           const el = box.draw();
@@ -108,10 +114,15 @@ export function peerLayer(session: ScriptSession, channel: PresenceChannel, peop
           if (anchor !== head) mark(peer, "selection", EditorSelection.range(anchor, head));
           mark(peer, "caret", EditorSelection.cursor(head));
         }
-        if (pointer) mark(peer, "pointer", EditorSelection.cursor(pointer.pos));
+        if (pointer) {
+          const edge = v.coordsAtPos(pointer.pos);
+          if (edge)
+            pointers.push({ id: peer.by, name: peer.name, color: personColor(peer.color), pos: pointer.pos, edge });
+        }
       }
       return {
         elements,
+        pointers,
         left: rect.left - editor.left,
         top: rect.top - editor.top,
         width: v.scrollDOM.clientWidth,
@@ -172,6 +183,7 @@ export function peerLayer(session: ScriptSession, channel: PresenceChannel, peop
         view.contentDOM.removeEventListener("pointermove", move);
         view.contentDOM.removeEventListener("pointerleave", leave);
         view.scrollDOM.removeEventListener("scroll", draw);
+        renderPointers([]);
         layer.remove();
         const base = session.presenceBase;
         if (base && sent) channel.publish({ ...base, pointer: null, selection: null });

@@ -674,7 +674,7 @@ test("peer anchors follow both views across wrapping, scroll, expiry, switches a
         r.setStart(node, offset);
         r.collapse(true);
         const box = r.getBoundingClientRect();
-        return { x: box.x, y: box.y + box.height / 2 };
+        return { x: box.x, y: box.y + box.height / 2, bottom: box.bottom };
       }, index);
   async function point(from: typeof a, to: typeof a, name: string) {
     const start = await coord(from, 115);
@@ -691,8 +691,9 @@ test("peer anchors follow both views across wrapping, scroll, expiry, switches a
       const target = to.locator(`.peer-${mark}`);
       await target.waitFor();
       await to.waitForFunction(
-        ({ mark, x, y }) => {
+        ({ mark, x, y, bottom }) => {
           const r = document.querySelector(`.peer-${mark}`)?.getBoundingClientRect();
+          if (mark === "pointer") return !!r && Math.abs(r.left + r.width / 2 - x) < 3 && Math.abs(r.top - bottom) < 2;
           return !!r && Math.abs(r.left - x) < 3 && Math.abs(r.top + r.height / 2 - y) < 4;
         },
         { mark, ...expected },

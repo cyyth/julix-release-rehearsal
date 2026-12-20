@@ -443,3 +443,105 @@ test("signing out with an unwritten revision keeps a local download", options, a
   assert.equal(fs.readFileSync(w.here(script), "utf8"), start);
   await copy.delete();
 });
+
+test("installed text pointers follow the local line and keep their names in both directions", options, async (t) => {
+  const w = await fixture(t, false);
+  const long = "# " + "abcd ".repeat(42);
+  const text = Array.from({ length: 80 }, (_, n) => (n === 12 ? long : "# row " + n)).join("\n");
+  fs.writeFileSync(w.here(script), text);
+  const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+  await a.setViewportSize({ width: 820, height: 610 });
+  await b.setViewportSize({ width: 1390, height: 620 });
+  await a.getByText("Wrap lines").click();
+  await b.emulateMedia({ reducedMotion: "reduce" });
+  for (const p of [a, b]) {
+    await p.evaluate(() => document.fonts.ready.then(() => {}));
+    await p.locator(".cm-scroller").evaluate(
+      (el, n) => {
+        el.scrollTop = n;
+      },
+      p === a ? 130 : 60,
+    );
+  }
+  async function point(from: Page, to: Page, name: string, offset: number) {
+    const edge = (p: Page) =>
+      p
+        .locator(".cm-line")
+        .filter({ hasText: "abcd" })
+        .evaluate((el, n) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          let node = walker.nextNode();
+          while (node && n > (node.textContent?.length ?? 0)) {
+            n -= node.textContent?.length ?? 0;
+            node = walker.nextNode();
+          }
+          if (!node) throw new Error("Missing code");
+          const r = document.createRange();
+          r.setStart(node, n);
+          r.collapse(true);
+          const box = r.getBoundingClientRect();
+          return { x: box.x, y: box.y + box.height / 2, bottom: box.bottom };
+        }, offset);
+    const start = await edge(from);
+    await from.mouse.move(start.x + 1, start.y);
+    const expected = await edge(to);
+    await to.waitForFunction(
+      ({ name, x, bottom }) => {
+        const dot = document.querySelector<HTMLElement>(".pb-text-pointer");
+        const label = document.querySelector<HTMLElement>(".pb-pointer-name");
+        const box = dot?.getBoundingClientRect();
+        return (
+          !!box &&
+          Math.abs(box.x + box.width / 2 - x) < 3 &&
+          Math.abs(box.top - bottom) < 2 &&
+          dot?.dataset.name === name &&
+          label?.textContent === name &&
+          label.offsetWidth > 0 &&
+          getComputedStyle(label).opacity !== "0"
+        );
+      },
+      { ...expected, name },
+    );
+    const label = to.locator(".pb-pointer-name");
+    assert.equal(await label.evaluate((el) => getComputedStyle(el).pointerEvents), "none");
+    const box = await label.boundingBox();
+    assert.ok(box);
+    if (to === b)
+      assert.equal(await to.locator(".pb-pointer-trail").evaluate((el) => el.getBoundingClientRect().width), 0);
+    return box;
+  }
+  for (const [from, to, name] of [
+    [a, b, "Rae"],
+    [b, a, "Sam"],
+  ] as const) {
+    const first = await point(from, to, name, 12);
+    const next = await point(from, to, name, 108);
+    assert.ok(first.x !== next.x || first.y !== next.y);
+    await from.mouse.down();
+    await from.mouse.up();
+    await from.keyboard.press("Shift+ArrowLeft");
+    await to.locator(".peer-selection").first().waitFor();
+    assert.equal(await to.locator(".peer-caret").getAttribute("data-name"), name);
+  }
+  await b.keyboard.press("ArrowRight");
+  await b.keyboard.insertText("local");
+  await saved(b);
+  await a.locator(".cm-line").filter({ hasText: "local" }).waitFor();
+  await b.keyboard.press("ControlOrMeta+z");
+  await saved(b);
+  await a.locator(".cm-line").filter({ hasText: "local" }).waitFor({ state: "detached" });
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), text);
+  await choose(b, board);
+  await b.getByText("Add figure").waitFor();
+  await a.locator(".pb-pointer-name,.pb-text-pointer,.peer-caret").first().waitFor({ state: "detached" });
+  await choose(b, script);
+  await b.locator(".cm-content").focus();
+  await point(b, a, "Sam", 15);
+  await b.context().setOffline(true);
+  await a.locator(".pb-pointer-name").waitFor({ state: "detached" });
+  await b.context().setOffline(false);
+  await saved(b);
+  await point(b, a, "Sam", 25);
+  await b.getByText("Sign out", { exact: true }).click();
+  await a.locator(".pb-pointer-name,.pb-text-pointer,.peer-caret").first().waitFor({ state: "detached" });
+});
