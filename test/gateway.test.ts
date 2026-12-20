@@ -1,0 +1,732 @@
+// Opt in with JULIX_SHARE_GATEWAY pointing to the built gateway in a sandbox with the three packed apps.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+import type { Page, WebSocket } from "playwright-core";
+import { writeBoard, parseToml } from "../server/boardToml.ts";
+import { readBoard } from "../shared/boards.ts";
+import { mountShared } from "../server/gateway.ts";
+import { launch, skip } from "./browser.ts";
+import { twoEdits } from "./draftCopy.ts";
+import { heldReply } from "./heldReply.ts";
+
+const gateway = process.env.JULIX_SHARE_GATEWAY;
+const board = ".julix/boards/plots.toml";
+const script = "first.jl";
+const start = "\ufeffkeep = 7\r\nspeed = 4";
+const options = { skip: skip || !gateway, timeout: 240000 };
+
+test("the private mount checks file boundaries and never exposes a desktop route", async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "private-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, script), start);
+  fs.mkdirSync(path.join(root, "nested", ".malachite"), { recursive: true });
+  fs.writeFileSync(path.join(root, "nested", ".malachite", "hub.toml"), "schema = 3");
+  fs.writeFileSync(path.join(root, "nested", script), start);
+  const grant = { files: [script], execute: false };
+  const person = { actor: "current", name: "Rae", color: 1, session: crypto.randomUUID() };
+  await assert.rejects(
+    mountShared(root, { ...grant, files: [`nested/${script}`] }, () => person),
+    /Nested hub/,
+  );
+  const mount = await mountShared(root, grant, (req) => (req.headers["x-test"] === "ok" ? person : undefined));
+  t.after(() => mount.close());
+  const base = `http://127.0.0.1:${mount.port}`;
+  const headers = { "x-test": "ok" };
+  assert.equal((await fetch(`${base}/access`)).status, 401);
+  assert.deepEqual(await (await fetch(`${base}/access`, { headers })).json(), {
+    files: grant.files,
+    name: person.name,
+    actor: person.actor,
+  });
+  assert.equal((await fetch(`${base}/api/file`, { headers })).status, 404);
+  assert.equal((await fetch(`${base}/index.html`, { headers })).status, 404);
+  assert.equal((await fetch(`${base}/events?window=${crypto.randomUUID()}&actor=old`, { headers })).status, 403);
+  assert.equal((await fetch(`${base}/run`, { method: "POST", headers })).status, 403);
+});
+
+async function fixture(t: TestContext, execute: boolean) {
+  execFileSync("scripts/sandbox.sh", ["--check"]);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hub-"));
+  const hub = crypto.randomUUID();
+  const here = (file: string) => path.join(root, file);
+  const codes = await import(
+    pathToFileURL(path.join(process.env.PAPERBOAT_HOME!, "apps/malachite/server/shareCode.ts")).href
+  );
+  fs.mkdirSync(here(".malachite"));
+  fs.writeFileSync(here(".malachite/hub.toml"), `schema = 3\nname = "Test"\nid = "${hub}"\n`);
+  fs.mkdirSync(path.dirname(here(board)), { recursive: true });
+  fs.writeFileSync(here(script), start);
+  fs.writeFileSync(here("other.jl"), "hidden = 1");
+  fs.writeFileSync(here(board), writeBoard({ name: "Plots", columns: 6, cards: [] }));
+  const probe = net.createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const port = (probe.address() as net.AddressInfo).port;
+  probe.close();
+  await once(probe, "close");
+  const origin = `http://127.0.0.1:${port}`;
+  const base = `${origin}/h/${hub}`;
+  const url = `${base}/julix/`;
+  const grant = { root, hub, files: [script, board], execute: execute ? "full-workspace" : undefined };
+  const browser = await launch();
+  const child = spawn(process.execPath, [gateway!, root], {
+    stdio: ["ignore", "ignore", "inherit"],
+    env: { ...process.env, PAPERBOAT_SHARE_PORT: String(port), PAPERBOAT_SHARE_JULIX: JSON.stringify(grant) },
+  });
+  const exited = once(child, "exit");
+  t.after(async () => {
+    await browser.close();
+    if (child.exitCode === null) child.kill();
+    await exited;
+    fs.rmSync(codes.codeFile(root), { force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  for (let i = 0; ; i++) {
+    if (child.exitCode !== null || i > 180) throw Error("Gateway failed to start");
+    if ((await fetch(`${url}access`).catch(() => null))?.status === 401) break;
+    await delay(100);
+  }
+  async function signIn(name: string) {
+    const page = await (await browser.newContext()).newPage();
+    page.setDefaultTimeout(12000);
+    const sockets: WebSocket[] = [];
+    const desktop: string[] = [];
+    const requests: string[] = [];
+    page.on("request", (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.includes("/api/") || path === "/events") desktop.push(path);
+      if (r.method() === "POST") requests.push(path);
+    });
+    t.after(() => assert.deepEqual(desktop, []));
+    page.on("websocket", (s) => sockets.push(s));
+    await page.goto(`${url}?open=${script}`);
+    await page.locator("input[name=name]").fill(name);
+    await page.locator("input[name=code]").fill(codes.readCode(root));
+    await page.locator("input[name=code]").press("Enter");
+    await page.locator(".cm-content").waitFor();
+    assert.equal(page.url(), `${url}?open=${script}`);
+    return { page, sockets, requests };
+  }
+  return { here, base, url, origin, signIn, rotate: () => codes.newCode(root) };
+}
+const saved = (p: Page) =>
+  p
+    .locator("header [role=status]")
+    .filter({ hasText: /^saved$/ })
+    .waitFor();
+async function choose(p: Page, name: string) {
+  const key = p.locator("header .board-key");
+  if (name === board || (await key.getAttribute("aria-pressed")) === "true") {
+    await key.click();
+    if (name === board) return;
+    await p.locator(".ed .cm-content").waitFor();
+  }
+  await p.locator(".filesp").getByText(name, { exact: true }).first().click();
+}
+const post = (page: Page, route: string, body: object) =>
+  page.evaluate(
+    async ({ route, body }) => (await fetch(route, { method: "POST", body: JSON.stringify(body) })).status,
+    { route, body },
+  );
+const windowOf = (sockets: WebSocket[]) => new URL(sockets.at(-1)!.url()).searchParams.get("window");
+test("the gateway grants editing separately, with one sign-in for all three apps", options, async (t) => {
+  const w = await fixture(t, false);
+  const { page, sockets, requests } = await w.signIn("Rae");
+  for (const mount of ["malachite", "simplicial"])
+    assert.equal((await page.request.get(`${w.base}/${mount}/`)).status(), 200);
+  assert.equal((await page.request.get(`${w.url}api/file?path=other.jl`)).status(), 404);
+  assert.equal((await page.request.get(`${w.url}index.html`)).status(), 404);
+  assert.equal(
+    (await page.request.post(`${w.url}run`, { headers: { origin: "https://other.invalid" } })).status(),
+    403,
+  );
+  await page.locator(".cm-content").focus();
+  await page.keyboard.insertText("#");
+  await saved(page);
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), start.replace("keep", "#keep"));
+  assert.ok(await page.getByText("Run file", { exact: true }).isDisabled());
+  assert.ok(await page.getByLabel("Julia expression").isDisabled());
+  assert.equal(
+    await page
+      .locator(".filesp")
+      .getByText(/toml|other.jl/)
+      .count(),
+    0,
+  );
+  for (const key of ["F5", "ControlOrMeta+Shift+Enter", "ControlOrMeta+Enter", "ControlOrMeta+F5"])
+    await page.keyboard.press(key);
+  assert.equal(await page.locator(".crun").count(), 0);
+  assert.ok(
+    await page
+      .locator(".notch")
+      .getByRole("button", { name: "Run", exact: true, includeHidden: true })
+      .first()
+      .isDisabled(),
+  );
+  for (const theme of ["Dark", "Light"]) {
+    await page.getByRole("menubar").getByText("View", { exact: true }).click();
+    await page.locator(".menu-item").getByText(theme, { exact: true }).click();
+    await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
+  }
+  await page.getByRole("menubar").getByText("Kernel", { exact: true }).click();
+  assert.ok(await page.getByRole("menuitem", { name: /^Run first.jl/ }).isDisabled());
+  await page.keyboard.press("Escape");
+  assert.ok(!requests.some((r) => /\/(run|variable|cancel)$/.test(r)));
+  const window = windowOf(sockets);
+  assert.equal(await post(page, "join", { window, path: "other.jl" }), 403);
+  assert.equal(await post(page, "run", { window, path: script, execute: true }), 403);
+  assert.equal(await post(page, "variable", { window, path: script, name: "x", value: 7 }), 403);
+  assert.equal((await page.request.get(`${w.url}events?window=${window}&actor=wrong`)).status(), 403);
+});
+
+for (const success of [false, true])
+  test(`gateway rejoin with delayed Save ${success ? "success" : "failure"}`, options, async (t) => {
+    const w = await fixture(t, false);
+    const profiles = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+    const cookies = await Promise.all(
+      profiles.map(async ({ page }) => {
+        const auth = await page.context().cookies(w.url);
+        await page.close();
+        return auth.map((c) => `${c.name}=${c.value}`).join("; ");
+      }),
+    );
+    await heldReply(w.url, cookies, w.here("."), script, success);
+    const reopened = await profiles[0].page.context().newPage();
+    await reopened.goto(w.url);
+    await reopened
+      .locator(".cm-line")
+      .filter({ hasText: success ? "nextkeep == 7" : "keep == 7" })
+      .waitFor();
+    await saved(reopened);
+  });
+
+test("two gateway profiles edit, run once, cancel and lose access on sign-out and rotation", options, async (t) => {
+  const w = await fixture(t, true);
+  const [{ page: a, sockets: sa }, { page: b, sockets: sb }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+  await a.getByLabel("New variable name").fill("ans");
+  await a.getByLabel("Initial number").fill("42");
+  assert.ok(await a.getByText("Create variable", { exact: true }).isDisabled());
+  const localWindow = windowOf(sa);
+  const position = await a.evaluate(
+    async (body) => (await fetch("join", { method: "POST", body: JSON.stringify(body) })).json(),
+    { window: localWindow, path: script },
+  );
+  assert.equal(
+    await post(a, "variable", {
+      ...position,
+      window: localWindow,
+      path: script,
+      request: crypto.randomUUID(),
+      name: "ans",
+      value: 42,
+    }),
+    400,
+  );
+  assert.equal(await a.locator(".crun pre").count(), 0);
+  const edit = async (p: Page, code: string) => {
+    await p.locator(".cm-content").focus();
+    await p.keyboard.press("ControlOrMeta+a");
+    await p.keyboard.insertText(code);
+    await p.waitForFunction(
+      (text) => Array.from(document.querySelectorAll(".cm-line"), (el) => el.textContent).join("\n") === text,
+      code,
+    );
+    await saved(p);
+    assert.equal(
+      fs
+        .readFileSync(w.here(script), "utf8")
+        .replace(/^\uFEFF/, "")
+        .replace(/\r\n/g, "\n"),
+      code,
+    );
+  };
+  const run = (p: Page) => p.getByText("Run file", { exact: true }).click();
+  for (const [from, to, name] of [
+    [a, b, "Rae"],
+    [b, a, "Sam"],
+  ] as const) {
+    await from.locator(".cm-line").first().click();
+    await from.keyboard.press("Shift+ArrowLeft");
+    await to.locator(".peer-selection").first().waitFor();
+    assert.equal(await to.locator(".peer-caret").getAttribute("data-name"), name);
+    assert.equal(await to.locator(".peer-pointer").getAttribute("data-name"), name);
+  }
+  assert.equal(await post(a, "join", { window: windowOf(sb), path: script }), 403);
+  await a.keyboard.press("ControlOrMeta+End");
+  await a.keyboard.insertText("2");
+  await b.locator(".cm-line").filter({ hasText: "speed = 42" }).waitFor();
+  await saved(a);
+  await b.reload();
+  await b.locator(".cm-line").filter({ hasText: "speed = 42" }).waitFor();
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), `${start}2`);
+  assert.equal(await b.locator(".var-row-head").count(), 0);
+  let original: Record<string, unknown> = {};
+  await a.route(
+    "**/run",
+    async (route) => {
+      original = route.request().postDataJSON();
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await edit(
+    a,
+    `keep = 7
+@assert !isdefined(@__MODULE__, :speed)
+counter = [7]
+alias = counter
+plus(n) = counter[1] + n
+open("once.txt","a") do io
+ print(io, "1")
+end
+struct Pic end
+Base.show(io::IO, ::MIME"image/svg+xml", ::Pic) = print(io, "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'/>")
+Pic()`,
+  );
+  await a.keyboard.press("F5");
+  await a.getByText(/Reply unavailable/).waitFor();
+  const retry = a.waitForResponse("**/run");
+  await a.getByText("Retry request", { exact: true }).click();
+  assert.equal((await retry).status(), 200);
+  assert.equal(await post(a, "variable", { ...original, name: "x", value: 1 }), 409);
+  assert.equal(await post(a, "variable", { ...original, request: crypto.randomUUID(), name: "a+b", value: 1 }), 400);
+  await a.reload();
+  await a.getByText("keep = 7", { exact: true }).filter({ visible: true }).first().waitFor();
+  await b.getByTitle("keep = 7").waitFor({ timeout: 180000 });
+  assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
+  await b.getByLabel("New variable name").fill("speed");
+  await b.getByLabel("Initial number").fill("42");
+  await b.route(
+    "**/variable",
+    async (route) => {
+      await route.fetch();
+      await route.fulfill({ status: 502 });
+    },
+    { times: 1 },
+  );
+  await b.getByText("Create variable", { exact: true }).click();
+  await b.getByText("Retry request", { exact: true }).click();
+  await a.getByTitle("speed = 42").waitFor();
+  assert.equal(await a.getByText(/Create speed · v/).count(), 1);
+  await b.getByLabel("Initial number").fill("99");
+  await b.getByText("Create variable", { exact: true }).click();
+  await a.getByText(/Create speed · v\d+ · failed/).waitFor();
+  await a.getByText(/Variable already defined/).waitFor();
+  assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
+  for (const p of [a, b]) await choose(p, board);
+  await a.getByLabel("Variable name").fill("speed");
+  await a.getByText("Add variable").click();
+  await b.locator(".board-scalar output").filter({ hasText: /^42$/ }).first().waitFor();
+  await b.locator(".board-cell").hover();
+  await b.getByRole("button", { name: /^Remove .*Delete/ }).click();
+  await a.locator(".board-scalar output").filter({ hasText: /^42$/ }).first().waitFor({ state: "detached" });
+  await a.getByText("Add figure").click();
+  for (const p of [a, b])
+    await p.waitForFunction(() => document.querySelector<HTMLImageElement>(".board-figure img")?.naturalWidth === 40);
+  await saved(a);
+  assert.deepEqual(
+    readBoard(parseToml(fs.readFileSync(w.here(board), "utf8"))).cards.map((c) => c.kind),
+    ["figure"],
+  );
+  assert.equal(await post(a, "delete-variable", { window: windowOf(sa), name: "speed" }), 404);
+  for (const p of [a, b]) await choose(p, script);
+  await a.getByTitle("speed = 42", { exact: true }).waitFor();
+  await b.getByTitle("keep = 7", { exact: true }).waitFor();
+  await edit(
+    b,
+    `@assert isdefined(@__MODULE__, :speed) && speed == 42
+@assert alias === counter && plus(8) == 15
+push!(counter, 9)
+@assert alias == [7, 9]
+println("bindings intact")`,
+  );
+  await run(b);
+  await a.locator(".crun pre").getByText("bindings intact").first().waitFor();
+  await edit(
+    a,
+    `t = time()
+write("interrupting.txt","started")
+while time() - t < 45
+  global sample = rand()
+end
+write("unexpected.txt","ran")`,
+  );
+  await run(a);
+  for (let i = 0; !fs.existsSync(w.here("interrupting.txt")); i++) {
+    assert.ok(i < 200);
+    await delay(50);
+  }
+  await a.getByText("Cancel", { exact: true }).click();
+  await b.getByText(/· cancelled/).waitFor();
+  await edit(b, '@assert alias === counter && speed == 42 && plus(8) == 15\nprintln("state retained")');
+  await run(b);
+  await a.locator(".crun pre").getByText("state retained").first().waitFor();
+  assert.ok(!fs.existsSync(w.here("unexpected.txt")));
+  await edit(a, 'write("running.txt","1")\nsleep(6)\nwrite("finished.txt","1")');
+  await run(a);
+  for (let i = 0; !fs.existsSync(w.here("running.txt")); i++) {
+    assert.ok(i < 200);
+    await delay(50);
+  }
+  await edit(b, 'write("cancelled.txt","1")');
+  await run(b);
+  await b.getByText("Cancel", { exact: true }).click();
+  await a
+    .getByText(/· cancelled/)
+    .nth(1)
+    .waitFor();
+  await edit(b, 'write("revoked.txt","1")');
+  await run(b);
+  await a.getByText(/· queued/).waitFor();
+  const otherTab = await b.context().newPage();
+  await otherTab.goto(w.url);
+  const closed = sb.at(-1)!.waitForEvent("close", { timeout: 12000 });
+  await otherTab.getByText("Sign out", { exact: true }).click();
+  await otherTab.locator("input[name=name]").waitFor();
+  await closed;
+  await b.getByText(/Access ended/).waitFor();
+  assert.equal((await b.request.get(`${w.url}access`)).status(), 401);
+  assert.ok(sb.at(-1)?.isClosed());
+  await a.getByText(/first.jl · v\d+ · failed/).waitFor();
+  assert.ok(fs.existsSync(w.here("finished.txt")));
+  assert.ok(!fs.existsSync(w.here("revoked.txt")));
+  assert.ok(!fs.existsSync(w.here("cancelled.txt")));
+  assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
+  await edit(a, 'write("rotating.txt","1")\nsleep(4)\nwrite("completed.txt","1")');
+  await run(a);
+  for (let i = 0; !fs.existsSync(w.here("rotating.txt")); i++) {
+    assert.ok(i < 200);
+    await delay(50);
+  }
+  await edit(a, 'write("after-rotation.txt","1")');
+  await run(a);
+  await a.getByText(/· queued/).waitFor();
+  w.rotate();
+  await a.getByText(/Access ended/).waitFor();
+  assert.ok(sa.at(-1)?.isClosed());
+  assert.equal((await a.request.get(`${w.url}access`)).status(), 401);
+  assert.equal(await post(a, "run", original), 401);
+  assert.ok(!fs.existsSync(w.here("Project.toml")));
+  assert.ok(!fs.existsSync(w.here("Manifest.toml")));
+  const { page } = await w.signIn("Pat");
+  await page.locator(".cm-line").filter({ hasText: "after-rotation.txt" }).waitFor();
+  await page
+    .getByText(/first.jl · v\d+ · failed/)
+    .nth(1)
+    .waitFor();
+  assert.ok(fs.existsSync(w.here("completed.txt")));
+  assert.ok(!fs.existsSync(w.here("after-rotation.txt")));
+  assert.ok(!fs.existsSync(w.here("revoked.txt")));
+});
+
+for (const held of [false, true])
+  test(
+    `two ${held ? "held" : "offline"} edits in a script and Board stay downloadable through code rotation`,
+    options,
+    async (t) => {
+      const w = await fixture(t, false);
+      const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+      await a.locator(".cm-content").focus();
+      await choose(b, board);
+      await b.getByLabel("Variable name").waitFor();
+      const boardDisk = fs.readFileSync(w.here(board), "utf8");
+      if (held) {
+        for (const name of [script, board]) fs.chmodSync(w.here(name), 0o444);
+      } else {
+        for (const p of [a, b]) {
+          await p.context().setOffline(true);
+          await p.getByText("Disconnected").waitFor();
+        }
+      }
+      const scriptCopy = await twoEdits(a, start, held);
+      const boardCopy = await twoEdits(b, undefined, held);
+      w.rotate();
+      for (const p of [a, b]) {
+        if (!held) await p.context().setOffline(false);
+        await p.getByText(/Access ended/).waitFor();
+        assert.equal(await p.locator(".cm-content,.board-cell").count(), 0);
+      }
+      await scriptCopy();
+      await boardCopy();
+      const fresh = await w.signIn("Pat");
+      if (held) await fresh.page.getByText(/Write failed/).waitFor();
+      else await saved(fresh.page);
+      assert.equal(fs.readFileSync(w.here(script), "utf8"), start);
+      assert.equal(fs.readFileSync(w.here(board), "utf8"), boardDisk);
+    },
+  );
+
+test("signing out with an unwritten revision keeps a local download", options, async (t) => {
+  const w = await fixture(t, false);
+  const { page } = await w.signIn("Rae");
+  fs.chmodSync(w.here(script), 0o444);
+  await page.locator(".cm-content").focus();
+  await page.keyboard.insertText("unwritten");
+  await page.getByText(/Write failed/).waitFor();
+  await page.getByText("Sign out", { exact: true }).click();
+  await page.getByText(/Access ended/).waitFor();
+  assert.equal((await page.request.get(`${w.url}access`)).status(), 401);
+  const getting = page.waitForEvent("download");
+  await page.getByText("Download copy").click();
+  const copy = await getting;
+  assert.equal(fs.readFileSync(await copy.path(), "utf8"), start.replace("keep", "unwrittenkeep"));
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), start);
+  await copy.delete();
+});
+
+test("installed text pointers follow the local line and keep their names in both directions", options, async (t) => {
+  const w = await fixture(t, false);
+  const long = `# ${"abcd ".repeat(42)}`;
+  const text = Array.from({ length: 80 }, (_, n) => (n === 12 ? long : `# row ${n}`)).join("\n");
+  fs.writeFileSync(w.here(script), text);
+  const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+  await a.setViewportSize({ width: 920, height: 810 });
+  await b.setViewportSize({ width: 1690, height: 840 });
+  await a.getByText("Wrap lines").click();
+  await b.emulateMedia({ reducedMotion: "reduce" });
+  for (const p of [a, b]) {
+    await p.evaluate(() => document.fonts.ready.then(() => {}));
+    await p.locator(".cm-scroller").evaluate(
+      (el, n) => {
+        el.scrollTop = n;
+      },
+      p === a ? 130 : 60,
+    );
+  }
+  async function point(from: Page, to: Page, name: string, offset: number) {
+    const edge = (p: Page) =>
+      p
+        .locator(".cm-line")
+        .filter({ hasText: "abcd" })
+        .evaluate((el, n) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          let node = walker.nextNode();
+          while (node && n > (node.textContent?.length ?? 0)) {
+            n -= node.textContent?.length ?? 0;
+            node = walker.nextNode();
+          }
+          if (!node) throw new Error("Missing code");
+          const r = document.createRange();
+          r.setStart(node, n);
+          r.collapse(true);
+          const box = r.getBoundingClientRect();
+          return { x: box.x, y: box.y + box.height / 2, bottom: box.bottom };
+        }, offset);
+    const start = await edge(from);
+    await from.mouse.move(start.x + 1, start.y);
+    const expected = await edge(to);
+    await to.waitForFunction(
+      ({ name, x, bottom }) => {
+        const dot = document.querySelector<HTMLElement>(".pb-text-pointer");
+        const label = document.querySelector<HTMLElement>(".pb-pointer-name");
+        const box = dot?.getBoundingClientRect();
+        return (
+          !!box &&
+          Math.abs(box.x + box.width / 2 - x) < 3 &&
+          Math.abs(box.top - bottom) < 2 &&
+          dot?.dataset.name === name &&
+          label?.textContent === name &&
+          label.offsetWidth > 0 &&
+          getComputedStyle(label).opacity !== "0"
+        );
+      },
+      { ...expected, name },
+    );
+    const label = to.locator(".pb-pointer-name");
+    assert.equal(await label.evaluate((el) => getComputedStyle(el).pointerEvents), "none");
+    const box = await label.boundingBox();
+    assert.ok(box);
+    if (to === b)
+      assert.equal(await to.locator(".pb-pointer-trail").evaluate((el) => el.getBoundingClientRect().width), 0);
+    return box;
+  }
+  for (const [from, to, name] of [
+    [a, b, "Rae"],
+    [b, a, "Sam"],
+  ] as const) {
+    const first = await point(from, to, name, 12);
+    const next = await point(from, to, name, 108);
+    assert.ok(first.x !== next.x || first.y !== next.y);
+    await from.mouse.down();
+    await from.mouse.up();
+    await from.keyboard.press("Shift+ArrowLeft");
+    await to.locator(".peer-selection").first().waitFor();
+    assert.equal(await to.locator(".peer-caret").getAttribute("data-name"), name);
+  }
+  await b.keyboard.press("ArrowRight");
+  await b.keyboard.insertText("local");
+  await saved(b);
+  await a.locator(".cm-line").filter({ hasText: "local" }).waitFor();
+  await b.keyboard.press("ControlOrMeta+z");
+  await saved(b);
+  await a.locator(".cm-line").filter({ hasText: "local" }).waitFor({ state: "detached" });
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), text);
+  await choose(b, board);
+  await b.getByText("Add figure").waitFor();
+  await a.locator(".pb-pointer-name,.pb-text-pointer,.peer-caret").first().waitFor({ state: "detached" });
+  await choose(b, script);
+  await b.locator(".cm-content").focus();
+  await point(b, a, "Sam", 15);
+  await b.context().setOffline(true);
+  await a.locator(".pb-pointer-name").waitFor({ state: "detached" });
+  await b.context().setOffline(false);
+  await saved(b);
+  await point(b, a, "Sam", 25);
+  await b.getByText("Sign out", { exact: true }).click();
+  await a.locator(".pb-pointer-name,.pb-text-pointer,.peer-caret").first().waitFor({ state: "detached" });
+});
+
+test("two moving names stay attached through crossing, clipping and zoom reset", options, async (t) => {
+  const w = await fixture(t, false);
+  const text = Array.from({ length: 100 }, (_, i) =>
+    i === 32
+      ? "energy = sum(abs2, velocity) / 2  # kinetic energy per unit mass"
+      : `velocity[${i + 1}] = initial_speed * cos(frequency * times[${i + 1}]) * exp(-damping * times[${i + 1}])`,
+  ).join("\n");
+  fs.writeFileSync(w.here(script), text);
+  const [{ page: a }, { page: b }, { page: reader }] = await Promise.all(
+    ["Rae", "Sam", "Pat"].map((name) => w.signIn(name)),
+  );
+  const line = (p: Page) => p.locator(".cm-line").filter({ hasText: "energy =" });
+  for (const p of [a, b, reader]) {
+    await p.evaluate(() => document.fonts.ready.then(() => {}));
+    await p.locator(".cm-scroller").evaluate((el) => {
+      el.scrollTop = 470;
+    });
+    await line(p).waitFor();
+  }
+  async function move(page: Page, fraction: number) {
+    const point = await line(page).evaluate((el, f) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const box = r.getBoundingClientRect();
+      return { x: box.left + f * box.width, y: box.top + box.height / 2 };
+    }, fraction);
+    await page.mouse.move(point.x, point.y);
+  }
+  const scroller = reader.locator(".cm-scroller");
+  for (const zoom of [1, 1.15, 1]) {
+    await reader.evaluate((factor) => {
+      document.documentElement.style.zoom = String(factor);
+    }, zoom);
+    const right = await line(reader).evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return r.getBoundingClientRect().right;
+    });
+    await reader.setViewportSize({ width: Math.ceil(right + 42 * zoom), height: 625 });
+    await line(reader).evaluate((el) => el.scrollIntoView({ block: "center", inline: "start" }));
+    await scroller.evaluate((el) => {
+      el.scrollLeft = 0;
+    });
+    for (const fraction of [0.41, 0.5, 0.59]) {
+      await Promise.all([move(a, fraction), move(b, 1 - fraction)]);
+      await reader.waitForFunction((target) => {
+        const x = (name: string) =>
+          document.querySelector(`.pb-text-pointer[data-name="${name}"]`)?.getBoundingClientRect().x;
+        const rae = x("Rae"),
+          sam = x("Sam");
+        if (rae === undefined || sam === undefined) return false;
+        return target === 0.5 ? Math.abs(rae - sam) < 1 : (target < 0.5 ? sam - rae : rae - sam) > 70;
+      }, fraction);
+      await checkNames();
+    }
+    const position = await scroller.evaluate((el) => el.scrollTop);
+    // Keep the text midpoint visible but clip the whole dot below the viewport.
+    await line(reader).evaluate((el, factor) => {
+      const view = el.closest(".cm-scroller")!;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      view.scrollTop += (range.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom - 3) / factor;
+    }, zoom);
+    await reader.locator(".pb-text-pointer,.pb-pointer-name").first().waitFor({ state: "detached" });
+    await scroller.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await reader.waitForFunction(() => {
+      const line = [...document.querySelectorAll(".cm-line")].find((el) => el.textContent?.startsWith("energy ="));
+      return !line || line.getBoundingClientRect().top > innerHeight;
+    });
+    assert.equal(await reader.locator(".pb-text-pointer,.pb-pointer-name").count(), 0);
+    await scroller.evaluate((el, y) => {
+      el.scrollTop = y;
+    }, position);
+    await checkNames();
+  }
+
+  // Drag across a badge and repeat with the peers out of the editor.
+  const badge = reader.locator('.pb-text-pointer[data-name="Rae"] .pb-pointer-name');
+  await reader.waitForFunction(() =>
+    [...document.querySelectorAll(".pb-pointer-trail")].every((el) => el.getBoundingClientRect().width === 0),
+  );
+  const rect = await badge.boundingBox();
+  assert.ok(rect);
+  const x = rect.x + rect.width / 2,
+    y = rect.y + rect.height / 2;
+  async function select() {
+    await reader.mouse.click(x, y);
+    await reader.locator(".cm-content:focus").waitFor();
+    await reader.mouse.move(x - 15, y);
+    await reader.mouse.down();
+    await reader.mouse.move(x + 25, y, { steps: 6 });
+    await reader.mouse.up();
+    return reader.evaluate(() => {
+      const selection = document.getSelection()!;
+      return [selection.anchorOffset, selection.focusOffset, selection.toString()];
+    });
+  }
+  const through = await select();
+  assert.ok(through[2]);
+  await Promise.all([a.mouse.move(2, 2), b.mouse.move(2, 2)]);
+  await badge.waitFor({ state: "detached" });
+  assert.deepEqual(await select(), through);
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), text);
+
+  async function checkNames() {
+    await reader.waitForFunction(() => {
+      const badges = [...document.querySelectorAll<HTMLElement>(".pb-pointer-name")];
+      return badges.length === 2 && badges.every((el) => !el.hidden && Number(getComputedStyle(el).opacity) > 0.95);
+    });
+    const placements = await reader.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(
+        [...document.querySelectorAll(".cm-line")].find((el) => el.textContent?.startsWith("energy ="))!,
+      );
+      const bottom = range.getBoundingClientRect().bottom;
+      return [...document.querySelectorAll<HTMLElement>(".pb-pointer-name")].map((badge) => {
+        const name = badge.textContent;
+        const dot = badge.closest<HTMLElement>(".pb-text-pointer")!;
+        const trail = dot.querySelector(".pb-pointer-trail")!.getBoundingClientRect();
+        const box = badge.getBoundingClientRect(),
+          point = dot.getBoundingClientRect();
+        const distance = Math.hypot(
+          Math.max(0, box.left - point.right, point.left - box.right),
+          Math.max(0, box.top - point.bottom, point.top - box.bottom),
+        );
+        const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return {
+          name,
+          owner: dot.dataset.name,
+          distance,
+          editable: !!target?.closest(".cm-content"),
+          below: Math.min(point.top, trail.top) >= bottom - 1,
+        };
+      });
+    });
+    assert.deepEqual(placements.map((p) => p.name).sort(), ["Rae", "Sam"]);
+    for (const p of placements) {
+      assert.equal(p.owner, p.name);
+      assert.ok(p.distance < 4, JSON.stringify(p));
+      assert.ok(p.below, JSON.stringify(p));
+      assert.ok(p.editable);
+    }
+  }
+});
