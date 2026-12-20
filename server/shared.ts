@@ -6,6 +6,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
 import { socketChannel, WebSocketEndpoint, type LiveRoute } from "@paperboatlab/collab/session";
+import { TextPresenceRelay } from "@paperboatlab/collab/presence";
+import { isBoard } from "../shared/live.ts";
 import type { Scope } from "@paperboatlab/collab/core";
 import { file, json, send, TYPES } from "./responses.ts";
 import { liveDocument } from "./liveDocument.ts";
@@ -52,9 +54,17 @@ export function serveShared(
       if (!c.endpoint?.event(event)) c.stream.write(`data: ${JSON.stringify(event)}\n\n`);
     }
   }
+  // Lossy socket frames never enter the reliable edit stream.
+  const relay = new TextPresenceRelay((scope, event) => {
+    for (const c of clients.values()) {
+      if (c.id !== scope.window && c.path === scope.document && c.who()?.files.includes(c.path))
+        c.endpoint?.event(event);
+    }
+  });
   function close(c: Client) {
     if (clients.get(c.id) !== c) return;
     clients.delete(c.id);
+    relay.clear(c.id);
     c.socket?.terminate();
     c.stream.end();
   }
@@ -73,12 +83,16 @@ export function serveShared(
         }
         documents.set(path, doc);
       }
+      if (c.path !== path) relay.clear(c.id);
       c.path = path;
     }
     if (!doc || c.path !== path) return { status: 409, body: null };
     const scope = { workspace: folder.root, window: c.id, actor: user.session, document: path };
     const answer = doc.handle(scope, route, b);
-    if (route === "leave") c.path = undefined;
+    if (route === "leave") {
+      relay.clear(c.id);
+      c.path = undefined;
+    }
     return answer;
   }
   const local = (req: http.IncomingMessage) => {
@@ -170,10 +184,25 @@ export function serveShared(
         c.socket === ws && route === "steps" ? handle(c, route, b) : { status: 403, body: null },
       );
       c.endpoint = endpoint;
+      endpoint.onPresence((body) => {
+        const who = c.who(),
+          path = c.path;
+        if (c.socket !== ws || !path || isBoard(path) || !who || !who.files.includes(path)) return;
+        const doc = documents.get(path);
+        if (doc)
+          relay.receive(
+            doc.order,
+            { actor: who.session, document: path, window: c.id, workspace: folder.root },
+            who,
+            doc.size(),
+            body,
+          );
+      });
       ws.on("error", () => ws.terminate());
       ws.on("close", () => {
         endpoint.dispose();
         if (c.socket === ws) {
+          relay.clear(c.id);
           c.socket = undefined;
           c.endpoint = undefined;
         }

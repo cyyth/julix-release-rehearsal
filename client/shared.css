@@ -39,3 +39,62 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.peer-layer {
+  position: absolute;
+  overflow: clip;
+  pointer-events: none;
+  user-select: none;
+  z-index: 3;
+}
+.peer-layer > div {
+  position: absolute;
+}
+.peer-selection {
+  background: currentColor;
+  opacity: 0.24;
+}
+.peer-caret {
+  width: 2px;
+  background: currentColor;
+}
+.peer-caret::before {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 4px;
+  left: -2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.peer-pointer {
+  width: 13px;
+  filter: drop-shadow(0 1px 1px var(--surface));
+}
+.peer-pointer::before {
+  content: "";
+  position: absolute;
+  width: 13px;
+  height: 17px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 65%, 52% 67%, 24% 100%);
+}
+.peer-pointer::after,
+.peer-caret::after {
+  content: attr(data-name);
+  position: absolute;
+  left: 9px;
+  top: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 13em;
+  font: 500 11px / 16px var(--font-sans);
+  background: var(--surface);
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+.peer-caret::after {
+  top: -12px;
+  left: 1px;
+}

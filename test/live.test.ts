@@ -71,7 +71,7 @@ async function windows(real = false) {
   const shared = serveShared(folder, (req) => sessions.get(req.headers.cookie ?? ""), real ? new Control() : undefined);
   await listening(shared.server);
   const url = `http://127.0.0.1:${portOf(shared.server)}/`;
-  async function open(name: string, color: number) {
+  async function open(name: string, color: number, before?: (page: import("playwright-core").Page) => Promise<void>) {
     const value = crypto.randomUUID();
     sessions.set(`session=${value}`, {
       name,
@@ -85,6 +85,7 @@ async function windows(real = false) {
     const page = await ctx.newPage();
     page.setDefaultTimeout(7500);
     page.on("pageerror", (e) => console.error(e.message));
+    await before?.(page);
     await page.goto(url);
     return page;
   }
@@ -274,4 +275,112 @@ Pic()`,
     .filter({ hasText: /^y = 7$/ })
     .first()
     .waitFor();
+});
+
+test("peer anchors follow both views across wrapping, scroll, expiry, switches and sign-out", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  const line = `# ${"abcd ".repeat(45)}`;
+  const script = `${Array.from({ length: 90 }, (_, i) => (i === 10 ? line : `# line ${i}`)).join("\n")}\n`;
+  w.folder.write(file, script);
+  let quiet = false;
+  let disconnect: () => Promise<void> = async () => {
+    throw new Error("Missing socket");
+  };
+  let sockets = 0;
+  const a = await w.open("Rae", 1, async (p) => {
+    await p.routeWebSocket("**/socket?*", (ws) => {
+      const server = ws.connectToServer();
+      sockets++;
+      disconnect = async () => {
+        await Promise.all([ws.close(), server.close()]);
+      };
+      ws.onMessage((m) => {
+        if (!quiet || typeof m !== "string" || JSON.parse(m).type !== "presence") server.send(m);
+      });
+    });
+  });
+  const b = await w.open("Sam", 2);
+  await a.getByText("Wrap lines").click();
+  for (const p of [a, b]) {
+    await p.locator(".cm-content").waitFor();
+    await p.evaluate(() => document.fonts.ready.then(() => {}));
+    await p.locator(".cm-scroller").evaluate(
+      (el, n) => {
+        el.scrollTop = n;
+      },
+      p === a ? 100 : 35,
+    );
+  }
+  const coord = async (p: typeof a, index: number) =>
+    p
+      .locator(".cm-line")
+      .filter({ hasText: "abcd" })
+      .evaluate((el, offset) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (node && offset > (node.textContent?.length ?? 0)) {
+          offset -= node.textContent?.length ?? 0;
+          node = walker.nextNode();
+        }
+        if (!node) throw new Error("Missing code");
+        const r = document.createRange();
+        r.setStart(node, offset);
+        r.collapse(true);
+        const box = r.getBoundingClientRect();
+        return { x: box.x, y: box.y + box.height / 2 };
+      }, index);
+  async function point(from: typeof a, to: typeof a, name: string) {
+    const start = await coord(from, 115);
+    await from.mouse.move(start.x + 1, start.y);
+    await from.mouse.click(start.x + 1, start.y);
+    await from.keyboard.press("Shift+ArrowLeft");
+    await from.keyboard.press("Shift+ArrowLeft");
+    const pos = await coord(to, 115);
+    const caret = await coord(to, 113);
+    for (const [mark, expected] of [
+      ["pointer", pos],
+      ["caret", caret],
+    ] as const) {
+      const target = to.locator(`.peer-${mark}`);
+      await target.waitFor();
+      await to.waitForFunction(
+        ({ mark, x, y }) => {
+          const r = document.querySelector(`.peer-${mark}`)?.getBoundingClientRect();
+          return !!r && Math.abs(r.left - x) < 3 && Math.abs(r.top + r.height / 2 - y) < 4;
+        },
+        { mark, ...expected },
+      );
+      assert.equal(await target.getAttribute("data-name"), name);
+    }
+    await to.locator(".peer-selection").first().waitFor();
+    return to.locator(".peer-caret").evaluate((el) => getComputedStyle(el).color);
+  }
+  const color = await point(a, b, "Rae");
+  assert.notEqual(await point(b, a, "Sam"), color);
+  assert.equal(w.folder.read(file), script);
+  const before = sockets;
+  await disconnect();
+  await b.locator(".peer-caret").waitFor({ state: "detached" });
+  await b.locator(".peer-caret").waitFor();
+  assert.ok(sockets > before);
+  quiet = true;
+  await b.locator(".peer-caret").waitFor({ state: "detached", timeout: 10000 });
+  quiet = false;
+  await a.keyboard.press("ArrowRight");
+  await b.locator(".peer-caret").waitFor();
+  await chooseFile(a, "other.jl");
+  await b.locator(".peer-caret").waitFor({ state: "detached" });
+  await a.locator(".cm-content").focus();
+  assert.equal(await a.locator(".peer-pointer").count(), 0);
+  await chooseFile(a, file);
+  await a.locator(".cm-content").focus();
+  await b.locator(".peer-caret").waitFor();
+  await a.reload();
+  await a.locator(".cm-content").focus();
+  await b.locator(".peer-caret").waitFor();
+  for (const [k, s] of w.sessions) if (s.name === "Rae") w.sessions.delete(k);
+  await a.getByText(/Access ended/).waitFor();
+  await b.locator(".peer-caret").waitFor({ state: "detached" });
+  assert.equal(w.folder.read(file), script);
 });

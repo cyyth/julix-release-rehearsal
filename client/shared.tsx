@@ -3,29 +3,33 @@ import "@paperboatlab/ui/ui.css";
 import "./shared.css";
 import { createRoot } from "react-dom/client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Key, Select } from "@paperboatlab/ui";
+import { type ScriptSession, peerLayer, type Person } from "./peers.ts";
+import { Key, Select, PersonDisc } from "@paperboatlab/ui";
 import { Editor, DEFAULT_EDITOR_SETTINGS, languageFor } from "@paperboatlab/ui/editor";
 import { Board } from "@paperboatlab/ui/board";
 import { EditorView } from "@codemirror/view";
 import { Transaction } from "@codemirror/state";
 import type { DocumentSession } from "@paperboatlab/collab/session";
-import type { CodeChange } from "@paperboatlab/collab/code";
+
 import { undo, type Canvas, type CanvasEdit, type CanvasOp } from "@paperboatlab/collab/canvas";
-import { isBoard, type Script, toBoard, vertex } from "../shared/live.ts";
+import { isBoard, toBoard, vertex } from "../shared/live.ts";
 import { BoardFigure } from "./board/BoardFigure.tsx";
 import { kitCards, layoutChange, layoutOf } from "./board/model.ts";
 import { connect, type Connection, type RuntimeView } from "./live.ts";
 
-function ScriptView({ session }: { session: DocumentSession<Script, CodeChange> }) {
+function ScriptView({ session, connection }: { session: ScriptSession; connection: Connection }) {
+  const [people, setPeople] = useState<Person[]>([]);
   const view = useRef<EditorView | null>(null);
   const [generation, reset] = useState(0);
   const [wrap, setWrap] = useState(false);
   const extra = useMemo(
-    () =>
+    () => [
+      peerLayer(session, connection.socket, setPeople),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && !u.transactions.some((t) => t.annotation(Transaction.remote))) session.edit(u.changes);
       }),
-    [session],
+    ],
+    [session, connection],
   );
   useEffect(
     () =>
@@ -55,6 +59,9 @@ function ScriptView({ session }: { session: DocumentSession<Script, CodeChange> 
         <Key size="sm" aria-pressed={wrap} onClick={() => setWrap((v) => !v)}>
           Wrap lines
         </Key>
+        {people.map((p) => (
+          <PersonDisc key={p.by} name={p.name} color={p.color} />
+        ))}
       </div>
       <Editor
         key={generation}
@@ -331,7 +338,7 @@ function Shared({ files }: { files: string[] }) {
             files={files}
           />
         ) : (
-          <ScriptView key={path} session={session as DocumentSession<Script, CodeChange>} />
+          <ScriptView key={path} connection={connection} session={session as ScriptSession} />
         ))}
     </>
   );

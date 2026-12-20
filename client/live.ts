@@ -1,4 +1,5 @@
 import { DocumentSession, SessionSocket, type Ask } from "@paperboatlab/collab/session";
+import { ScriptSession } from "./peers.ts";
 import { script, boardAdapter, boardText, isBoard } from "../shared/live.ts";
 
 import type { Variable } from "../shared/types.ts";
@@ -44,7 +45,7 @@ export function connect(path: string, revoked: () => void, runtime: (view: Runti
   const options = { path, window: id, ask: socket.ask, connected: online, text: "" };
   const session = isBoard(path)
     ? new DocumentSession({ ...options, text: boardText({ name: "Board", columns: 6, cards: [] }) }, boardAdapter)
-    : new DocumentSession(options, script);
+    : new ScriptSession(options, script);
   stream.onmessage = (e) => {
     const event = JSON.parse(e.data);
     if (event.type === "revoked") return revoked();
