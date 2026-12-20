@@ -133,6 +133,7 @@ export function serveShared(
         return send(res, 404, {});
       const b = await json(req);
       const c = clients.get(b.window);
+      if (!c && authorize(req)?.session === access.session) return send(res, 409, { missingWindow: true });
       if (!c || c.who()?.session !== access.session || authorize(req)?.session !== access.session)
         return send(res, 403, {});
       if (url.pathname === "/run" || url.pathname === "/cancel") {

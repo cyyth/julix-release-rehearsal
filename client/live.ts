@@ -1,26 +1,21 @@
 import { DocumentSession, SessionSocket, type Ask, type LiveOptions } from "@paperboatlab/collab/session";
+import { FormattedSession as ScriptSession } from "./scriptHistory.ts";
 import { script, boardAdapter, boardText, isBoard } from "../shared/live.ts";
 
-import type { Variable } from "../shared/types.ts";
-export type RuntimeView = {
-  runs?: {
-    id: string;
-    state: string;
-    mine: boolean;
-    output: string;
-    figures: { n: number; mime: string }[];
-    version: number;
-    path: string;
-    request?: string;
-  }[];
-  variables?: Variable[];
-};
-export function connect(path: string, revoked: () => void, runtime: (view: RuntimeView) => void) {
+export function connect<T>(path: string, revoked: () => void, runtime?: (event: T) => void, actor?: string) {
   let closed = false;
+  const query = new URLSearchParams();
+  if (actor) query.set("actor", actor);
   const id = crypto.randomUUID();
-  const stream = new EventSource(`events?window=${id}`);
+  query.set("window", id);
+  const events = `events?${query}`;
+  let stream = new EventSource(events);
   const online = () => stream.readyState === EventSource.OPEN;
+  let detached = false;
+  const recovery = new Set<string>();
   const fallback: Ask = async (route, body, keepalive) => {
+    if (closed) throw new Error("Session closed");
+    if (route === "keep" && typeof body.text === "string") recovery.add(body.text);
     const response = await fetch(route, {
       method: "POST",
       body: JSON.stringify(body),
@@ -28,7 +23,18 @@ export function connect(path: string, revoked: () => void, runtime: (view: Runti
       keepalive,
     });
     if (!closed && (response.status === 401 || response.status === 403)) revoked();
-    return { status: response.status, body: await response.json() };
+    const answer = await response.json();
+    if (!closed && response.status === 409 && answer?.missingWindow) {
+      disconnect();
+      reconnect();
+      throw new Error("Rejoining window");
+    }
+    if (response.ok) {
+      if (route === "join") detached = false;
+      if (route === "leave") detached = answer?.saved !== false;
+      if (route === "keep" && answer?.kept && typeof body.text === "string") recovery.delete(body.text);
+    }
+    return { status: response.status, body: answer };
   };
   const socket = new SessionSocket({
     online,
@@ -46,19 +52,36 @@ export function connect(path: string, revoked: () => void, runtime: (view: Runti
   if (isBoard(path)) options.refusal = (r) => (r.status === 422 ? "off" : undefined);
   const session = isBoard(path)
     ? new DocumentSession({ ...options, text: boardText({ name: "Board", columns: 6, cards: [] }) }, boardAdapter)
-    : new DocumentSession(options, script);
-  stream.onmessage = (e) => {
+    : new ScriptSession(options, script);
+  const message = (e: MessageEvent) => {
     const event = JSON.parse(e.data);
     if (event.type === "revoked") return revoked();
-    if (event.type === "runtime") return runtime(event);
+    if (event.type === "runtime") return runtime?.(event);
     session.event(event);
   };
-  stream.onerror = () => {
+  function listen() {
+    stream.onmessage = message;
+    stream.onerror = () => {
+      session.away();
+      socket.close();
+      if (stream.readyState === EventSource.CLOSED) revoked();
+    };
+    stream.onopen = () => session.again();
+  }
+  listen();
+  function disconnect() {
     session.away();
+    stream.close();
     socket.close();
-    if (stream.readyState === EventSource.CLOSED) revoked();
-  };
-  stream.onopen = () => session.again();
+  }
+  function reconnect() {
+    if (!closed && stream.readyState === EventSource.CLOSED && navigator.onLine) {
+      stream = new EventSource(events);
+      listen();
+    }
+  }
+  window.addEventListener("offline", disconnect);
+  window.addEventListener("online", reconnect);
   const retry = setInterval(() => {
     if (online() && session.status().away) session.again();
   }, 1500);
@@ -66,9 +89,31 @@ export function connect(path: string, revoked: () => void, runtime: (view: Runti
     session,
     socket,
     id,
+    recovery,
+    async depart() {
+      await session.part();
+      const status = session.status();
+      if (
+        detached &&
+        !closed &&
+        !status.away &&
+        !status.off &&
+        !status.gone &&
+        !session.pending &&
+        status.head === "saved"
+      ) {
+        await session.close();
+        return !closed;
+      }
+      if (!closed) session.show();
+      return false;
+    },
     close() {
+      if (closed) return;
       closed = true;
       clearInterval(retry);
+      window.removeEventListener("offline", disconnect);
+      window.removeEventListener("online", reconnect);
       stream.close();
       socket.close();
       void session.close(true);
