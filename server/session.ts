@@ -443,7 +443,9 @@ export class JuliaSession {
     return {};
   }
 
+  private generation = 0;
   private drop() {
+    this.generation++;
     const p = this.session;
     this.session = undefined;
     this.starts++;
@@ -464,7 +466,14 @@ export class JuliaSession {
   }
 
   /** Runs `code` from `source` (a workspace path, or "console") at `line`; runs go one after another. */
-  run(kind: Kind, source: string, code: string, line = 1, debug?: { breakpoints: Breakpoint[] }): Run {
+  run(
+    kind: Kind,
+    source: string,
+    code: string,
+    line = 1,
+    debug?: { breakpoints: Breakpoint[] },
+    permit?: () => boolean,
+  ): Run {
     const run: Run = {
       id: runId(),
       kind,
@@ -478,17 +487,24 @@ export class JuliaSession {
     this.runs = [...this.runs.slice(-299), run];
     const out = new RunOutput(run, this.emit, this.figures);
     out.send();
-    this.queue = this.queue.then(() => this.execute(run, out, debug));
+    const generation = this.generation;
+    const guard = () => {
+      if (permit && (generation !== this.generation || !permit()))
+        throw new Error("Run cancelled or permission withdrawn");
+    };
+    this.queue = this.queue.then(() => this.execute(run, out, guard, debug));
     return run;
   }
 
   /** A run, its turn come: in the session (started first if need be), in its file's folder, its parts one after
    *  another; then its variables, and the run as it ended. */
-  private async execute(run: Run, out: RunOutput, debug?: { breakpoints: Breakpoint[] }) {
+  private async execute(run: Run, out: RunOutput, guard: () => void, debug?: { breakpoints: Breakpoint[] }) {
     let state: "done" | "failed";
     let t0 = Date.now();
     try {
+      guard();
       const s = await this.open(); // while Julia starts the run stays queued: the page says it waits for Julia
+      guard();
       run.state = "running";
       run.started = new Date().toISOString();
       this.running = run;
@@ -500,7 +516,7 @@ export class JuliaSession {
         version: s.rt.hello?.runtime.version ?? "",
         backend: s.lease.backend,
       };
-      const result = await this.evalParts(s, run, out, debug);
+      const result = await this.evalParts(s, run, out, guard, debug);
       if (result?.data?.[FIGURE]) {
         // a run's last value: kept from `ans` (the keep prints its count, `ans` stays)
         let seq = "";
@@ -554,14 +570,22 @@ export class JuliaSession {
 
   /** A run's code: a debug run as one, any other in parts at its clear() and clc() (splitAt), each at its own lines.
    *  After `clear()` the session starts afresh; after `clc()` the console is cleared. The last part's value. */
-  private async evalParts(s: Session, run: Run, out: RunOutput, debug?: { breakpoints: Breakpoint[] }) {
+  private async evalParts(
+    s: Session,
+    run: Run,
+    out: RunOutput,
+    guard: () => void,
+    debug?: { breakpoints: Breakpoint[] },
+  ) {
     const parts = debug ? [{ code: run.code, line: 1 } as ReturnType<typeof splitAt>[number]] : splitAt(run.code);
     let result: EvalResult | undefined;
     for (const part of parts) {
+      guard();
       if (part.code.trim())
         result = await this.evalPart(s, run, out, atLine(part.code, run.line + part.line - 1), debug);
       if (part.then) result = undefined; // its value is the last statement's: clear() and clc() have none
       if (part.then === "clear") {
+        guard();
         await s.rt.request("reset"); // a fresh namespace: no variables
         s.source = undefined;
         await this.enterFolder(s, run.source);

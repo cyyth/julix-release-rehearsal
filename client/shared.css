@@ -31,3 +31,12 @@
   flex: 1;
   min-height: 0;
 }
+.live-queue {
+  max-height: 28vh;
+  overflow: auto;
+}
+.live-queue pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

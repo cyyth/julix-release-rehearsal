@@ -38,7 +38,9 @@ export function BoardFigure({
   plot,
   label,
   onPlots,
+  liveUrl,
 }: {
+  liveUrl?: string;
   source: FigureSource;
   /** Only this plot of the figure (from 1); absent: the whole figure. */
   plot?: number;
@@ -48,7 +50,7 @@ export function BoardFigure({
 }) {
   const pin = "pin" in source ? source.pin : null;
   const mime = pin ? pin.mime : (source as { mime: string }).mime;
-  const url = pin ? null : api.figure(source as { run: string; n: number });
+  const url = pin ? null : (liveUrl ?? api.figure(source as { run: string; n: number }));
   const [scene, setScene] = useState<FigureScene | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {

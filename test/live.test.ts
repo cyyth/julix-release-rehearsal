@@ -4,6 +4,8 @@ import path from "node:path";
 import os from "node:os";
 import { test } from "node:test";
 import { ChangeSet } from "@codemirror/state";
+import { execFileSync } from "node:child_process";
+import { Control } from "../server/control.ts";
 import { Folder } from "../server/folder.ts";
 import { liveDocument } from "../server/liveDocument.ts";
 import { serveShared, type Access } from "../server/shared.ts";
@@ -62,16 +64,22 @@ test("a failed write is held, retried and recovered before replacement", (t) => 
   assert.ok(!fs.existsSync(folder.resolve(file)));
 });
 
-export async function windows() {
+async function windows(real = false) {
   const browser = await launch();
   const folder = fixture();
   const sessions = new Map<string, Access>();
-  const shared = serveShared(folder, (req) => sessions.get(req.headers.cookie ?? ""));
+  const shared = serveShared(folder, (req) => sessions.get(req.headers.cookie ?? ""), real ? new Control() : undefined);
   await listening(shared.server);
   const url = `http://127.0.0.1:${portOf(shared.server)}/`;
   async function open(name: string, color: number) {
     const value = crypto.randomUUID();
-    sessions.set(`session=${value}`, { name, color, session: crypto.randomUUID(), files: [file, "other.jl", board] });
+    sessions.set(`session=${value}`, {
+      name,
+      color,
+      execute: real,
+      session: crypto.randomUUID(),
+      files: [file, "other.jl", board],
+    });
     const ctx = await browser.newContext({ viewport: { width: color === 1 ? 950 : 1250, height: 540 } });
     await ctx.addCookies([{ name: "session", value, url, httpOnly: true }]);
     const page = await ctx.newPage();
@@ -177,4 +185,89 @@ test("joining a held edit cannot claim Saved and a replacement wins after retry"
   await b.keyboard.insertText("p");
   await a.waitForFunction(() => document.querySelector(".cm-content")?.textContent?.includes("pnewfile"));
   assert.equal(w.folder.read(file), "pnewfile = 2\r\n");
+});
+
+test("real shared Julia queue pins code, checks grants, and survives a lost reply", {
+  skip: skip || !process.env.JULIX_LIVE_RUNTIME,
+  timeout: 240000,
+}, async (t) => {
+  execFileSync("scripts/sandbox.sh", ["--check"]);
+  const w = await windows(true);
+  t.after(() => w.close());
+  const [a, b] = await Promise.all([w.open("Rae", 1), w.open("Sam", 2)]);
+  const edit = async (p: typeof a, code: string) => {
+    await p.locator(".cm-content").focus();
+    await p.keyboard.press("ControlOrMeta+a");
+    await p.keyboard.insertText(code);
+    await p
+      .locator("header [role=status]")
+      .filter({ hasText: /^saved$/ })
+      .waitFor();
+  };
+  const run = async (p: typeof a) => p.getByText("Run file", { exact: true }).click();
+  await edit(a, 'write("started.txt","start")\nsleep(4)\nx = 40\nopen("once.txt","a") do io\n print(io, "1")\nend');
+  assert.equal(await b.locator("aside pre").count(), 0);
+  let original: Record<string, unknown> = {};
+  await a.route(
+    "**/run",
+    async (route) => {
+      original = route.request().postDataJSON();
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await run(a);
+  await a.getByText(/Reply unavailable/).waitFor();
+  const post = (body: Record<string, unknown>) =>
+    a.evaluate(async (data) => (await fetch("run", { method: "POST", body: JSON.stringify(data) })).status, body);
+  assert.equal(await post(original), 200);
+  assert.equal(await post({ ...original, request: crypto.randomUUID(), session: "other" }), 409);
+  await a.reload();
+  await a.getByText(/v1 · (queued|running)/).waitFor();
+  await edit(b, "x = x + 2");
+  await run(b);
+  await a.getByText(/v2 · queued/).waitFor();
+  await edit(a, "bad = 1");
+  await run(a);
+  await a.getByText(/v3 · queued/).waitFor();
+  await a.getByText("Cancel").first().click();
+  await b.getByText(/v3 · cancelled/).waitFor();
+  await edit(a, "denied = 1");
+  await run(a);
+  await b.getByText(/v4 · queued/).waitFor();
+  const rae = [...w.sessions.values()].find((s) => s.name === "Rae");
+  assert.ok(rae);
+  await b.getByText(/v1 · running/).waitFor({ timeout: 180000 });
+  while (!fs.existsSync(w.folder.resolve("started.txt"))) await b.waitForTimeout(50);
+  rae.execute = false;
+  await b.getByText(/v4 · failed/).waitFor({ timeout: 180000 });
+  await b.getByText("x = 42", { exact: true }).waitFor();
+  assert.equal(w.folder.read("once.txt"), "1");
+  assert.equal(await b.locator("aside code").count(), 1);
+  await edit(b, 'error("expected failure")');
+  await run(b);
+  await b.getByText(/v5 · failed/).waitFor();
+  await edit(b, "clear()\ny = 7");
+  await run(b);
+  await b.getByText(/v6 · done/).waitFor();
+  assert.deepEqual(await b.locator("aside code").allTextContents(), ["y = 7"]);
+  await edit(
+    b,
+    `struct Pic end
+Base.show(io::IO, ::MIME"image/svg+xml", ::Pic) = print(io, "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'/>")
+Pic()`,
+  );
+  await run(b);
+  await b.getByText(/v7 · done/).waitFor();
+  await b.getByLabel("Shared file").selectOption(board);
+  await b.getByText("Add figure").click();
+  await b.waitForFunction(() => document.querySelector<HTMLImageElement>('img[alt="script.jl"]')?.naturalWidth === 40);
+  await b.getByLabel("Variable name").fill("y");
+  await b.getByText("Add variable").click();
+  await b
+    .locator("span")
+    .filter({ hasText: /^y = 7$/ })
+    .first()
+    .waitFor();
 });

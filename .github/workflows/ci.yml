@@ -104,7 +104,8 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
       - run: |
           set -o pipefail  # bash -e alone would pass a failing test through tee
-          scripts/sandbox.sh -- node --test test/e2e.test.ts | tee "$RUNNER_TEMP/e2e.log"
+          GOMAXPROCS=2 npm run build
+          JULIX_LIVE_RUNTIME=1 scripts/sandbox.sh -- node --test --test-concurrency=1 test/e2e.test.ts test/live.test.ts | tee "$RUNNER_TEMP/e2e.log"
           if grep -q '# SKIP' "$RUNNER_TEMP/e2e.log"; then echo "e2e.test.ts skipped" >&2; exit 1; fi
         env:
           PAPERBOATD: ${{ runner.temp }}/deps/pb/usr/bin/paperboatd

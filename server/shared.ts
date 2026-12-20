@@ -1,15 +1,19 @@
 // Isolated entry point for a host with authenticated, revocable hub sessions.
 // Never mount the local workspace API, arbitrary file picker or console here.
+import fs from "node:fs";
+import path from "node:path";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
 import { socketChannel, WebSocketEndpoint, type LiveRoute } from "@paperboatlab/collab/session";
 import type { Scope } from "@paperboatlab/collab/core";
-import { file, json, send } from "./responses.ts";
+import { file, json, send, TYPES } from "./responses.ts";
 import { liveDocument } from "./liveDocument.ts";
+import { sharedRuns } from "./sharedRuns.ts";
+import type { Control } from "./control.ts";
 import type { Folder } from "./folder.ts";
 
-export type Access = { session: string; name: string; color: number; files: readonly string[] };
+export type Access = { session: string; name: string; color: number; files: readonly string[]; execute?: boolean };
 type Client = {
   id: string;
   who: () => Access | undefined;
@@ -20,9 +24,22 @@ type Client = {
 };
 type Fields = Record<string, unknown>;
 
-export function serveShared(folder: Folder, authorize: (req: http.IncomingMessage) => Access | undefined) {
+export function serveShared(
+  folder: Folder,
+  authorize: (req: http.IncomingMessage) => Access | undefined,
+  control?: Control,
+) {
   if (folder.readOnly) throw new Error("Read-only workspace");
   const clients = new Map<string, Client>();
+  function report(c: Client) {
+    const user = c.who();
+    c.stream.write(`data: ${JSON.stringify({ type: "runtime", ...(runs && user?.execute && runs.list(user)) })}\n\n`);
+  }
+  const runs = control
+    ? sharedRuns(folder, control, () => {
+        for (const c of clients.values()) report(c);
+      })
+    : undefined;
   const documents = new Map<string, ReturnType<typeof liveDocument>>();
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
   const allowed = (scope: Scope) => {
@@ -94,15 +111,38 @@ export function serveShared(folder: Folder, authorize: (req: http.IncomingMessag
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
         res.write(": connected\n\n");
         res.on("close", () => close(c));
+        report(c);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/figure") {
+        const source = runs?.figure(access, url.searchParams.get("run") ?? "", Number(url.searchParams.get("n")));
+        if (!source) return send(res, 403, {});
+        res.writeHead(200, {
+          "content-type": TYPES[path.extname(source)],
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        });
+        fs.createReadStream(source)
+          .on("error", () => res.destroy())
+          .pipe(res);
         return;
       }
       if (req.method === "GET") return file(req, res, url.pathname === "/" ? "/shared.html" : url.pathname);
-      if (req.method !== "POST" || !/^\/(join|steps|save|keep|leave|here)$/.test(url.pathname))
+      if (req.method !== "POST" || !/^\/(join|steps|save|keep|leave|here|run|cancel)$/.test(url.pathname))
         return send(res, 404, {});
       const b = await json(req);
       const c = clients.get(b.window);
       if (!c || c.who()?.session !== access.session || authorize(req)?.session !== access.session)
         return send(res, 403, {});
+      if (url.pathname === "/run" || url.pathname === "/cancel") {
+        const user = c.who();
+        if (!runs || !user?.execute || !c.path) return send(res, 403, {});
+        if (url.pathname === "/cancel") return send(res, runs.cancel(user, b.id), {});
+        const doc = documents.get(c.path);
+        if (!doc || b.path !== c.path) return send(res, 409, {});
+        return send(res, runs.submit(c.who, doc, b), {});
+      }
       const result = handle(c, url.pathname.slice(1) as LiveRoute, b);
       return send(res, result.status, result.body);
     } catch {
@@ -170,6 +210,7 @@ export function serveShared(folder: Folder, authorize: (req: http.IncomingMessag
     server,
     close: () => {
       for (const c of clients.values()) close(c);
+      runs?.close();
       server.close();
     },
   };

@@ -12,8 +12,9 @@ import type { DocumentSession } from "@paperboatlab/collab/session";
 import type { CodeChange } from "@paperboatlab/collab/code";
 import { undo, type Canvas, type CanvasEdit, type CanvasOp } from "@paperboatlab/collab/canvas";
 import { isBoard, type Script, toBoard, vertex } from "../shared/live.ts";
+import { BoardFigure } from "./board/BoardFigure.tsx";
 import { kitCards, layoutChange, layoutOf } from "./board/model.ts";
-import { connect, type Connection } from "./live.ts";
+import { connect, type Connection, type RuntimeView } from "./live.ts";
 
 function ScriptView({ session }: { session: DocumentSession<Script, CodeChange> }) {
   const view = useRef<EditorView | null>(null);
@@ -80,7 +81,15 @@ function ScriptView({ session }: { session: DocumentSession<Script, CodeChange> 
   );
 }
 
-function LiveBoard({ session, files }: { session: DocumentSession<Canvas, CanvasEdit>; files: string[] }) {
+function LiveBoard({
+  session,
+  files,
+  runtime,
+}: {
+  runtime: RuntimeView;
+  session: DocumentSession<Canvas, CanvasEdit>;
+  files: string[];
+}) {
   const [, redraw] = useState(0);
   const [name, setName] = useState("");
   const scripts = files.filter((f) => !isBoard(f));
@@ -148,7 +157,33 @@ function LiveBoard({ session, files }: { session: DocumentSession<Canvas, Canvas
         arrange={arrange}
         removable
         onRemove={({ id }) => apply({ op: { kind: "remove", id: `card:${id}` } })}
-        face={(_, c) => <span>{c.card.name ?? c.card.script}</span>}
+        face={(_, { card }) => {
+          if (card.kind === "variable") {
+            const value = runtime.variables?.find((v) => v.name === card.name);
+            return (
+              <span>
+                {card.name}
+                {value && !card.pinned && ` = ${value.summary}`}
+              </span>
+            );
+          }
+          const run = runtime.runs?.findLast(
+            (r) => r.path === card.script && (!card.run || r.id === card.run) && r.figures.length,
+          );
+          const f = run?.figures.find((f) => f.n === card.figure);
+          return run && f && !card.pinned ? (
+            <BoardFigure
+              label={card.script ?? "Figure"}
+              plot={card.plot}
+              source={{ run: run.id, ...f }}
+              liveUrl={`figure?run=${encodeURIComponent(run.id)}&n=${f.n}`}
+            />
+          ) : (
+            <span>
+              {card.script} · Figure {card.figure}
+            </span>
+          );
+        }}
         onLayout={(layout) => {
           const next = layoutChange(board, layout)(board);
           const ops: CanvasOp[] = [];
@@ -167,16 +202,74 @@ function LiveBoard({ session, files }: { session: DocumentSession<Canvas, Canvas
   );
 }
 
+function Queue({ connection, runtime }: { connection: Connection; runtime: RuntimeView }) {
+  const [message, setMessage] = useState("");
+  const { session, id } = connection;
+  async function send(route: string, body: object) {
+    setMessage("");
+    try {
+      const r = await fetch(route, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...body, window: id }),
+      });
+      if (!r.ok)
+        setMessage(
+          r.status === 403 ? "Run permission unavailable." : "Request declined. Check the latest revision and queue.",
+        );
+    } catch {
+      setMessage("Reply unavailable. Check the queue before submitting again.");
+    }
+  }
+  function run() {
+    const base = session.presenceBase;
+    if (!base || session.status().head !== "saved") return;
+    void send("run", { ...base, request: crypto.randomUUID() });
+  }
+  return (
+    <aside className="live-queue">
+      <div className="live-tools">
+        {!isBoard(session.path) && (
+          <Key kind="primary" disabled={!session.presenceBase || session.status().head !== "saved"} onClick={run}>
+            Run file
+          </Key>
+        )}
+        <span>{message}</span>
+        <span>Workspace</span>
+        {runtime.variables?.map((v) => (
+          <code key={v.name}>
+            {v.name} = {v.summary}
+          </code>
+        ))}
+      </div>
+      {runtime.runs
+        ?.slice()
+        .reverse()
+        .map((r) => (
+          <div className="live-tools" key={r.id}>
+            <span>
+              {r.path} · v{r.version} · {r.state}
+            </span>
+            {r.mine && (r.state === "queued" || r.state === "running") && (
+              <Key onClick={() => void send("cancel", { id: r.id })}>Cancel</Key>
+            )}
+            {r.output && <pre>{r.output}</pre>}
+          </div>
+        ))}
+    </aside>
+  );
+}
 function Shared({ files }: { files: string[] }) {
   const [path, select] = useState(
     files.find((f) => f === new URLSearchParams(location.search).get("open")) ?? files[0],
   );
+  const [runtime, showRuntime] = useState<RuntimeView>({});
   const [connection, set] = useState<Connection>();
   const [revoked, stop] = useState(false);
   const [, update] = useState(0);
   useEffect(() => {
     if (!path || revoked) return;
-    const c = connect(path, () => stop(true));
+    const c = connect(path, () => stop(true), showRuntime);
     set(c);
     const off = c.session.subscribe(() => update((n) => n + 1));
     function unload(e: BeforeUnloadEvent) {
@@ -230,9 +323,15 @@ function Shared({ files }: { files: string[] }) {
           </Key>
         )}
       </header>
+      {runtime.runs && <Queue connection={connection} runtime={runtime} />}
       {s.joined &&
         (isBoard(path) ? (
-          <LiveBoard key={path} session={session as DocumentSession<Canvas, CanvasEdit>} files={files} />
+          <LiveBoard
+            runtime={runtime}
+            key={path}
+            session={session as DocumentSession<Canvas, CanvasEdit>}
+            files={files}
+          />
         ) : (
           <ScriptView key={path} session={session as DocumentSession<Script, CodeChange>} />
         ))}

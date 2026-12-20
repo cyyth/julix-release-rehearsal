@@ -1,7 +1,21 @@
 import { DocumentSession, SessionSocket, type Ask } from "@paperboatlab/collab/session";
 import { script, boardAdapter, boardText, isBoard } from "../shared/live.ts";
 
-export function connect(path: string, revoked: () => void) {
+import type { Variable } from "../shared/types.ts";
+export type RuntimeView = {
+  runs?: {
+    id: string;
+    state: string;
+    mine: boolean;
+    output: string;
+    figures: { n: number; mime: string }[];
+    version: number;
+    path: string;
+    request?: string;
+  }[];
+  variables?: Variable[];
+};
+export function connect(path: string, revoked: () => void, runtime: (view: RuntimeView) => void) {
   let closed = false;
   const id = crypto.randomUUID();
   const stream = new EventSource(`events?window=${id}`);
@@ -34,6 +48,7 @@ export function connect(path: string, revoked: () => void) {
   stream.onmessage = (e) => {
     const event = JSON.parse(e.data);
     if (event.type === "revoked") return revoked();
+    if (event.type === "runtime") return runtime(event);
     session.event(event);
   };
   stream.onerror = () => {

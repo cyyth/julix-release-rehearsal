@@ -1,0 +1,113 @@
+import fs from "node:fs";
+import type { Control } from "./control.ts";
+import type { Folder } from "./folder.ts";
+import { JuliaSession } from "./session.ts";
+import { isBoard } from "../shared/live.ts";
+import type { liveDocument } from "./liveDocument.ts";
+import type { Access } from "./shared.ts";
+import type { Run } from "../shared/types.ts";
+
+type Ticket = { actor: string; request: string; version: number; run: Run; cancelled: boolean };
+
+// The host explicitly grants access to the whole Julia workspace separately from editing.
+// One runtime and replay ledger per mounted folder. Never evict a nonce and then run it again.
+export function sharedRuns(folder: Folder, control: Control, notify: () => void) {
+  const runtime = new JuliaSession(folder, control, (event) => {
+    if (event.type === "run" || event.type === "variables") queueMicrotask(notify);
+  });
+  const orders = new Map<string, Ticket>();
+  const receipts = new Map<string, string>();
+  let stopped = false;
+  function list(user: Access) {
+    const runs = [...orders.values()]
+      .filter((t) => user.files.includes(t.run.source))
+      .slice(-20)
+      .map((t) => ({
+        id: t.run.id,
+        path: t.run.source,
+        version: t.version,
+        mine: user.session === t.actor,
+        request: user.session === t.actor ? t.request : undefined,
+        state: t.cancelled ? "cancelled" : t.run.state,
+        figures: t.run.outputs.flatMap((o) => (o.type === "figure" ? [{ n: o.n, mime: o.mime }] : [])),
+        output: t.run.outputs
+          .map((o) =>
+            o.type === "stream"
+              ? o.text
+              : o.type === "result"
+                ? o.data["text/plain"]
+                : o.type === "error"
+                  ? o.error.message
+                  : "",
+          )
+          .join("")
+          .slice(-2000),
+      }));
+    return { runs, variables: runtime.variables };
+  }
+  function submit(who: () => Access | undefined, doc: ReturnType<typeof liveDocument>, b: Record<string, unknown>) {
+    const user = who(),
+      path = doc.head().path,
+      request = b.request;
+    if (!user?.execute || !user.files.includes(path) || isBoard(path)) return 403;
+    if (typeof request !== "string" || !/^[a-f0-9-]{36}$/.test(request)) return 400;
+    const actor = user.session,
+      key = JSON.stringify([actor, request]),
+      prior = receipts.get(key);
+    const revision = JSON.stringify([path, b.session, b.epoch, b.version]);
+    if (prior) return prior === revision ? 200 : 409;
+    if (receipts.size >= 10000) return 429;
+    if (orders.size >= 100) {
+      const ended = [...orders].find(([, t]) => t.run.state === "done" || t.run.state === "failed");
+      if (!ended) return 429;
+      orders.delete(ended[0]);
+    }
+    doc.refresh();
+    const head = doc.head();
+    if (!head.saved || head.session !== b.session || head.epoch !== b.epoch || head.version !== b.version) return 409;
+    const code = doc.content();
+    const permit = () => {
+      const current = who();
+      return (
+        !stopped &&
+        !orders.get(key)?.cancelled &&
+        current?.session === actor &&
+        !!current.execute &&
+        current.files.includes(path)
+      );
+    };
+    const run = runtime.run("file", path, code.replace(/^\ufeff/, ""), 1, undefined, permit);
+    receipts.set(key, revision);
+    orders.set(key, { run, actor, request, version: head.version, cancelled: false });
+    return 200;
+  }
+  function cancel(user: Access, id: unknown) {
+    const ticket = [...orders.values()].find((t) => t.run.id === id && t.actor === user.session);
+    if (!user.execute || !ticket || !user.files.includes(ticket.run.source)) return 403;
+    if (ticket.run.state === "done" || ticket.run.state === "failed") return 409;
+    if (!ticket.cancelled) {
+      ticket.cancelled = true;
+      if (runtime.running === ticket.run) void runtime.interrupt();
+      notify();
+    }
+    return 200;
+  }
+  function figure(user: Access, run: string, n: number) {
+    const t = [...orders.values()].find((t) => t.run.id === run);
+    if (!user.execute || !t || !user.files.includes(t.run.source)) return;
+    if (!t.run.outputs.some((o) => o.type === "figure" && o.n === n)) return;
+    const file = runtime.figures.file(run, n);
+    if (fs.realpathSync(file) !== file) return;
+    return file;
+  }
+  return {
+    figure,
+    list,
+    submit,
+    cancel,
+    close: () => {
+      stopped = true;
+      runtime.close();
+    },
+  };
+}
