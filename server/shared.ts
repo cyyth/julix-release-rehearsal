@@ -61,7 +61,7 @@ export function serveShared(folder: Folder, authorize: (req: http.IncomingMessag
     if (!doc || c.path !== path) return { status: 409, body: null };
     const scope = { workspace: folder.root, window: c.id, actor: user.session, document: path };
     const answer = doc.handle(scope, route, b);
-    if (route === "leave") c.path = undefined;
+    if (route === "leave" && answer.status === 200 && answer.body?.saved !== false) c.path = undefined;
     return answer;
   }
   const local = (req: http.IncomingMessage) => {
