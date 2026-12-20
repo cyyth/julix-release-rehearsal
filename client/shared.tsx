@@ -354,8 +354,10 @@ function Shared({ files, actor }: { files: string[]; actor?: string }) {
           options={files.map((value) => ({ value, label: value }))}
           onChange={select}
         />
-        <span role="status">{s.away ? "Disconnected" : (s.why ?? s.head)}</span>
-        <Key onClick={() => void session.save()} disabled={!s.joined || s.away}>
+        <span role="status">
+          {s.off ? "Download a copy and refresh Julix to resume editing." : s.away ? "Disconnected" : (s.why ?? s.head)}
+        </span>
+        <Key onClick={() => void session.save()} disabled={!s.joined || s.away || s.off}>
           Save
         </Key>
         {s.head !== "saved" && s.joined && (
@@ -375,6 +377,7 @@ function Shared({ files, actor }: { files: string[]; actor?: string }) {
       </header>
       {runtime.runs && <Queue key={connection.id} connection={connection} runtime={runtime} />}
       {s.joined &&
+        !s.off &&
         (isBoard(path) ? (
           <LiveBoard
             runtime={runtime}

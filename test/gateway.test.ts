@@ -14,6 +14,7 @@ import { writeBoard, parseToml } from "../server/boardToml.ts";
 import { readBoard } from "../shared/boards.ts";
 import { mountShared } from "../server/gateway.ts";
 import { launch, skip } from "./browser.ts";
+import { heldReply } from "./heldReply.ts";
 
 const gateway = process.env.JULIX_SHARE_GATEWAY;
 const board = ".julix/boards/plots.toml";
@@ -144,6 +145,27 @@ test("the gateway grants editing separately, with one sign-in for all three apps
   assert.equal((await page.request.get(w.url + "events?window=" + window + "&actor=wrong")).status(), 403);
 });
 
+for (const success of [false, true])
+  test(`gateway rejoin with delayed Save ${success ? "success" : "failure"}`, options, async (t) => {
+    const w = await fixture(t, false);
+    const profiles = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+    const cookies = await Promise.all(
+      profiles.map(async ({ page }) => {
+        const auth = await page.context().cookies(w.url);
+        await page.close();
+        return auth.map((c) => `${c.name}=${c.value}`).join("; ");
+      }),
+    );
+    await heldReply(w.url, cookies, w.here("."), script, success);
+    const reopened = await profiles[0].page.context().newPage();
+    await reopened.goto(w.url);
+    await reopened
+      .locator(".cm-line")
+      .filter({ hasText: success ? "nextkeep == 7" : "keep == 7" })
+      .waitFor();
+    await saved(reopened);
+  });
+
 test("two gateway profiles edit, run once, cancel and lose access on sign-out and rotation", options, async (t) => {
   const w = await fixture(t, true);
   const [{ page: a, sockets: sa }, { page: b, sockets: sb }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
@@ -193,6 +215,10 @@ test("two gateway profiles edit, run once, cancel and lose access on sign-out an
   await edit(
     a,
     `keep = 7
+@assert !isdefined(@__MODULE__, :speed)
+counter = [7]
+alias = counter
+plus(n) = counter[1] + n
 open("once.txt","a") do io
  print(io, "1")
 end
@@ -254,8 +280,19 @@ Pic()`,
     ["figure"],
   );
   assert.equal(await post(a, "delete-variable", { window: windowOf(sa), name: "speed" }), 404);
-  assert.deepEqual(await a.locator("aside code").allTextContents(), ["keep = 7", "speed = 42"]);
+  await a.locator("aside code").getByText("speed = 42").waitFor();
+  await b.locator("aside code").getByText("keep = 7").waitFor();
   for (const p of [a, b]) await choose(p, script);
+  await edit(
+    b,
+    `@assert isdefined(@__MODULE__, :speed) && speed == 42
+@assert alias === counter && plus(8) == 15
+push!(counter, 9)
+@assert alias == [7, 9]
+println("bindings intact")`,
+  );
+  await run(b);
+  await a.locator("aside pre").getByText("bindings intact").first().waitFor();
   await edit(a, 'write("running.txt","1")\nsleep(6)\nwrite("finished.txt","1")');
   await run(a);
   for (let i = 0; !fs.existsSync(w.here("running.txt")); i++) {
