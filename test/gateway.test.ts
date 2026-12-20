@@ -14,6 +14,7 @@ import { writeBoard, parseToml } from "../server/boardToml.ts";
 import { readBoard } from "../shared/boards.ts";
 import { mountShared } from "../server/gateway.ts";
 import { launch, skip } from "./browser.ts";
+import { twoEdits } from "./draftCopy.ts";
 import { heldReply } from "./heldReply.ts";
 
 const gateway = process.env.JULIX_SHARE_GATEWAY;
@@ -394,37 +395,41 @@ write("unexpected.txt","ran")`,
   assert.ok(!fs.existsSync(w.here("revoked.txt")));
 });
 
-test("an offline script and Board stay downloadable after code rotation", options, async (t) => {
-  const w = await fixture(t, false);
-  const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
-  await a.locator(".cm-content").focus();
-  await choose(b, board);
-  await b.getByLabel("Variable name").fill("privateDraft");
-  const boardDisk = fs.readFileSync(w.here(board), "utf8");
-  for (const p of [a, b]) {
-    await p.context().setOffline(true);
-    await p.getByText("Disconnected").waitFor();
-  }
-  await a.keyboard.insertText("privateDraft");
-  await b.getByText("Add variable").click();
-  w.rotate();
-  for (const p of [a, b]) {
-    await p.context().setOffline(false);
-    await p.getByText(/Access ended/).waitFor();
-    assert.equal(await p.locator(".cm-content,.board-cell").count(), 0);
-    const getting = p.waitForEvent("download");
-    await p.getByText("Download copy").click();
-    const copy = await getting;
-    const raw = fs.readFileSync(await copy.path(), "utf8");
-    if (p === a) assert.equal(raw, start.replace("keep", "privateDraftkeep"));
-    else assert.ok(raw.includes("privateDraft"));
-    await copy.delete();
-  }
-  const fresh = await w.signIn("Pat");
-  await saved(fresh.page);
-  assert.equal(fs.readFileSync(w.here(script), "utf8"), start);
-  assert.equal(fs.readFileSync(w.here(board), "utf8"), boardDisk);
-});
+for (const held of [false, true])
+  test(
+    `two ${held ? "held" : "offline"} edits in a script and Board stay downloadable through code rotation`,
+    options,
+    async (t) => {
+      const w = await fixture(t, false);
+      const [{ page: a }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+      await a.locator(".cm-content").focus();
+      await choose(b, board);
+      await b.getByLabel("Variable name").waitFor();
+      const boardDisk = fs.readFileSync(w.here(board), "utf8");
+      if (held) {
+        for (const name of [script, board]) fs.chmodSync(w.here(name), 0o444);
+      } else {
+        for (const p of [a, b]) {
+          await p.context().setOffline(true);
+          await p.getByText("Disconnected").waitFor();
+        }
+      }
+      const scriptCopy = await twoEdits(a, start, held);
+      const boardCopy = await twoEdits(b, undefined, held);
+      w.rotate();
+      for (const p of [a, b]) {
+        if (!held) await p.context().setOffline(false);
+        await p.getByText(/Access ended/).waitFor();
+        assert.equal(await p.locator(".cm-content,.board-cell").count(), 0);
+      }
+      await scriptCopy();
+      await boardCopy();
+      const fresh = await w.signIn("Pat");
+      await saved(fresh.page);
+      assert.equal(fs.readFileSync(w.here(script), "utf8"), start);
+      assert.equal(fs.readFileSync(w.here(board), "utf8"), boardDisk);
+    },
+  );
 
 test("signing out with an unwritten revision keeps a local download", options, async (t) => {
   const w = await fixture(t, false);
