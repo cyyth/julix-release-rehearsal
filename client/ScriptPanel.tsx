@@ -1,6 +1,16 @@
 // The script panel: the editor's tabs, the open script (Code) and its footer. The session's part of it (what runs,
 // its results, a debug run's stop) comes from the page's state; the steps on files and runs come from App.
-import { AppMark, describe, isWebPage, Key, Menu, Spinner, type MenuEntry, WebPageBar } from "@paperboatlab/ui";
+import {
+  PersonDisc,
+  AppMark,
+  describe,
+  isWebPage,
+  Key,
+  Menu,
+  Spinner,
+  type MenuEntry,
+  WebPageBar,
+} from "@paperboatlab/ui";
 import { EditorTabs, type DocStates, type EditorPos, type EditorSettings } from "@paperboatlab/ui/editor";
 import { mediaOf } from "@paperboatlab/ui/files";
 import { OpenInKey } from "@paperboatlab/ui/preview";
@@ -28,6 +38,7 @@ function Where({ cursor, cells }: { cursor: Cursor; cells: Cell[] }) {
 }
 
 export function ScriptPanel({
+  guest,
   apps,
   openOther,
   strip,
@@ -55,6 +66,7 @@ export function ScriptPanel({
   run,
 }: {
   /** The tabs in their order (pinned first). */
+  guest?: import("./guest.tsx").Guest;
   apps: AppEntry[];
   openOther: (path: string) => void;
   strip: string[];
@@ -87,6 +99,7 @@ export function ScriptPanel({
   appTheme: "light" | "dark";
   run: Runner;
 }) {
+  const [people, setPeople] = useState<import("./peers.ts").Person[]>([]);
   const { state: page, dispatch } = usePage();
   const { current, preview, pinned } = page.tabs;
   const { state, paused, results, variables } = page.session;
@@ -119,16 +132,27 @@ export function ScriptPanel({
           ) : (
             other.words
           ))}
-        {isJl && (
-          <Key
-            size="sm"
-            kind="quiet"
-            icon="play"
-            onClick={onRunCell}
-            title={`Run the cell at the cursor (${describe("Ctrl Enter")})`}
-          >
-            Run cell
+        {guest && isJl && (
+          <Key size="sm" kind="quiet" aria-pressed={editor.wrap} onClick={guest.wrap}>
+            Wrap lines
           </Key>
+        )}
+        {guest && isJl ? (
+          <Key size="sm" kind="quiet" icon="play" disabled={!guest.ready} title={guest.reason} onClick={guest.run}>
+            Run file
+          </Key>
+        ) : (
+          isJl && (
+            <Key
+              size="sm"
+              kind="quiet"
+              icon="play"
+              onClick={onRunCell}
+              title={`Run the cell at the cursor (${describe("Ctrl Enter")})`}
+            >
+              Run cell
+            </Key>
+          )
         )}
       </EditorTabs>
       {bpAt && (
@@ -148,8 +172,14 @@ export function ScriptPanel({
           <div className="empty-state">
             <div className="welcome">
               <AppMark app="julix" size={72} idle label="" />
-              <p>Open a script, or make one. The examples open from {describe("Ctrl K")}: Open example.</p>
-              {!readOnly && (
+              <p>
+                {guest ? (
+                  "Open a shared script in Files."
+                ) : (
+                  <>Open a script, or make one. The examples open from {describe("Ctrl K")}: Open example.</>
+                )}
+              </p>
+              {!guest && !readOnly && (
                 <span>
                   <Key kind="primary" icon="new-file" onClick={onNewScript}>
                     New script
@@ -169,7 +199,9 @@ export function ScriptPanel({
             <>
               {isWebPage(doc.path) && <WebPageBar path={doc.path} />}
               <Code
-                key={doc.path}
+                key={guest?.connection?.id ?? doc.path}
+                connection={guest?.connection}
+                onPeople={guest ? setPeople : undefined}
                 states={docStates}
                 path={doc.path}
                 text={text}
@@ -185,7 +217,7 @@ export function ScriptPanel({
                 variables={variables}
                 onFigure={onFigure}
                 appTheme={appTheme}
-                session={state === "running" ? juliaSession : undefined}
+                session={!guest && state === "running" ? juliaSession : undefined}
                 readOnly={readOnly}
                 run={run}
               />
@@ -195,17 +227,24 @@ export function ScriptPanel({
       {doc && isJl && (
         <div className="efoot">
           <Where cursor={cursor} cells={cells} />
-          <span className="efoot-keys">
-            <span>
-              <kbd className="kbd">{describe("Ctrl Enter")}</kbd> cell
+          {people.map((p) => (
+            <PersonDisc key={p.by} name={p.name} color={p.color} />
+          ))}
+          {guest ? (
+            <span>{guest.reason}</span>
+          ) : (
+            <span className="efoot-keys">
+              <span>
+                <kbd className="kbd">{describe("Ctrl Enter")}</kbd> cell
+              </span>
+              <span>
+                <kbd className="kbd">Shift Enter</kbd> line
+              </span>
+              <span>
+                <kbd className="kbd">F5</kbd> file
+              </span>
             </span>
-            <span>
-              <kbd className="kbd">Shift Enter</kbd> line
-            </span>
-            <span>
-              <kbd className="kbd">F5</kbd> file
-            </span>
-          </span>
+          )}
         </div>
       )}
     </section>

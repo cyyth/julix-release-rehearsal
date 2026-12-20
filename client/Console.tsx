@@ -1,7 +1,7 @@
 // The console: what every run printed, returned, drew and threw, on the screen (black in both themes),
 // and a REPL line into the same session: Enter runs, ↑ ↓ recall, Tab completes (`\pi` Tab is π, as in
 // Julia's REPL), Ctrl C interrupts. The kit's bottom Panel: hidden, it keeps its head.
-import { Panel, Spinner, readStored, writeStored } from "@paperboatlab/ui";
+import { Key, Panel, Spinner, readStored, writeStored } from "@paperboatlab/ui";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { julia, type Completions } from "@paperboatlab/ui/editor";
@@ -35,17 +35,33 @@ function What({ r }: { r: Run }) {
 /** One run in the console: drawn again only when it changes (new output, its state), not when another does.
  *  `waiting`: Julia is still starting (a queued run waits for it). */
 const RunLines = memo(function RunLines({
+  guest,
   r,
   waiting,
   onFigure,
 }: {
+  guest?: import("./guest.tsx").Guest;
   r: Run;
   waiting: boolean;
   onFigure: (run: string, n: number) => void;
 }) {
+  const ticket = guest?.runtime.runs?.find((t) => t.id === r.id);
   return (
     <div className="crun">
-      <What r={r} />
+      {guest && ticket ? (
+        <div className="d">
+          <span>
+            {ticket.variable ? `Create ${ticket.variable}` : ticket.path} · v{ticket.version} · {ticket.state}
+          </span>{" "}
+          {ticket.mine && ticket.cancellable && (
+            <Key size="sm" onClick={() => guest.cancel(ticket.id)}>
+              Cancel
+            </Key>
+          )}
+        </div>
+      ) : (
+        <What r={r} />
+      )}
       {/* biome-ignore-start lint/suspicious/noArrayIndexKey: a run's outputs only ever grow at the end: an index is the identity */}
       {r.outputs.map((o, i) => {
         if (o.type === "stream")
@@ -90,6 +106,7 @@ const RunLines = memo(function RunLines({
 });
 
 export function Console({
+  guest,
   runs,
   running,
   state,
@@ -100,6 +117,7 @@ export function Console({
   onFigure,
   onRun,
 }: {
+  guest?: import("./guest.tsx").Guest;
   runs: Run[];
   running: boolean;
   state: "stopped" | "starting" | "running";
@@ -117,7 +135,7 @@ export function Console({
   const figure = useCallback((run: string, n: number) => fig.current(run, n), []);
   const [input, setInput] = useState("");
   const [hint, setHint] = useState("");
-  const history = useRef<string[]>(readStored("julix.console.history", isList) ?? []);
+  const history = useRef<string[]>(guest ? [] : (readStored("julix.console.history", isList) ?? []));
   const at = useRef(-1);
   const end = useRef<HTMLDivElement>(null),
     field = useRef<HTMLInputElement>(null);
@@ -185,19 +203,22 @@ export function Console({
         <div className="clines">
           {runs.length === 0 && (
             <div className="d">
-              {state === "starting"
-                ? "Julia is starting: F5 runs the open script, or type below; runs wait for it."
-                : state === "running"
-                  ? "Julia is ready: F5 runs the open script, or type below."
-                  : failed
-                    ? "Julia didn't start: Retry or F5 tries again (F5 runs the open script), or type below."
-                    : "Julia starts with the first run: F5 runs the open script, or type below."}
+              {guest
+                ? guest.reason
+                : state === "starting"
+                  ? "Julia is starting: F5 runs the open script, or type below; runs wait for it."
+                  : state === "running"
+                    ? "Julia is ready: F5 runs the open script, or type below."
+                    : failed
+                      ? "Julia didn't start: Retry or F5 tries again (F5 runs the open script), or type below."
+                      : "Julia starts with the first run: F5 runs the open script, or type below."}
             </div>
           )}
           {runs.map((r) => (
-            <RunLines key={r.id} r={r} waiting={state === "starting"} onFigure={figure} />
+            <RunLines guest={guest} key={r.id} r={r} waiting={state === "starting"} onFigure={figure} />
           ))}
           {log && <pre className="er">{log}</pre>}
+          {guest?.notice}
           <div ref={end} />
         </div>
         {hint && <div className="hint">{hint}</div>}
@@ -205,18 +226,21 @@ export function Console({
           className="cin"
           onSubmit={(e) => {
             e.preventDefault();
-            submit();
+            if (!guest) submit();
           }}
         >
           <span className="pr">julia&gt;</span>
           <input
+            disabled={!!guest}
             ref={field}
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
               setHint("");
             }}
-            placeholder="an expression · \pi then Tab · ↑ history"
+            placeholder={
+              guest ? "Console input is available in desktop Julix." : "an expression · \\pi then Tab · ↑ history"
+            }
             aria-label="Julia expression"
             autoComplete="off"
             spellCheck={false}
@@ -236,7 +260,7 @@ export function Console({
               }
             }}
           />
-          {running && (
+          {!guest && running && (
             <span className="ac">
               <Spinner size={12} /> Ctrl C interrupts
             </span>

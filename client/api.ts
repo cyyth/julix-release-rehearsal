@@ -26,6 +26,7 @@ import type {
 import {
   eventStream,
   httpSettingsIO,
+  type SettingsIO,
   type AppEntry,
   type RecentStore,
   type AppSession,
@@ -53,7 +54,9 @@ export type Peek = {
   why?: string;
 };
 
+export const guestMode = typeof document !== "undefined" && document.documentElement.hasAttribute("data-shared");
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  if (guestMode) throw new Error("This operation needs desktop Julix.");
   const r = await fetch(url, {
     method,
     headers: body ? { "content-type": "application/json" } : {},
@@ -237,8 +240,8 @@ export const api = {
   runtimes: () => call<Peek>("GET", "/api/runtimes"),
   /** Makes Podman's virtual machine (a Mac's; paperboatd's machine.init), on the user's key in the engine's toast. */
   makeMachine: () => call("POST", "/api/machine"),
-  figure: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}`,
-  thumb: (f: { run: string; n: number }) => `/api/figure?run=${q(f.run)}&n=${f.n}&thumb`,
+  figure: (f: { run: string; n: number }) => `${guestMode ? "" : "/api/"}figure?run=${q(f.run)}&n=${f.n}`,
+  thumb: (f: { run: string; n: number }) => `${guestMode ? "" : "/api/"}figure?run=${q(f.run)}&n=${f.n}&thumb`,
 };
 
 /** Undo in Files' three operations, each checked on disk by the server. */
@@ -246,7 +249,7 @@ export const fileOps: FileOps = { move: api.move, trash: api.trash, restore: api
 
 /** Server-Sent Events: files, runs, variables, the session; one stream for the page (the kit's eventStream). */
 /** The server's events (shared/types.ts `ServerEvent`), as they come: what it returns stops listening. */
-export const events = eventStream("/events");
+export const events: ReturnType<typeof eventStream> = guestMode ? () => () => {} : eventStream("/events");
 export const listen: (on: (e: ServerEvent) => void) => () => void = events;
 
 // The engine's events heard before the engine's toasts listen. The settings open the stream before the app draws
@@ -269,12 +272,18 @@ export const listenEngine: typeof listen = (on) => {
 };
 
 /** settings.json (every app's settings, the kit's schema), live: the server pushes it as it changes anywhere. */
-export const settingsIO = httpSettingsIO({
-  listen: events,
-  // julix.toml's [editor] and [themes.*], what the user set there: moved into settings.json once
-  legacy: () => api.config().then((c) => editorFromToml(c.text)),
-  legacyName: "julix.toml", // moved once, then never read again
-});
+const preferences: Record<string, unknown> = {};
+export const settingsIO: SettingsIO = guestMode
+  ? {
+      get: async () => undefined,
+      put: async (patch) => ({ ...Object.assign(preferences, patch) }),
+    }
+  : httpSettingsIO({
+      listen: events,
+      // julix.toml's [editor] and [themes.*], what the user set there: moved into settings.json once
+      legacy: () => api.config().then((c) => editorFromToml(c.text)),
+      legacyName: "julix.toml", // moved once, then never read again
+    });
 
 /** The Julia session as the kit's editor and languages speak to it (paperboat-runtime/0 `lint`, `complete`),
  *  through the server. Pass it only while a session runs: without one the server has no answer. A completion

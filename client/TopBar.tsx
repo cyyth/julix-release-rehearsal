@@ -21,6 +21,7 @@ import { LAYOUT } from "./panelLayout.ts";
 import { usePage } from "./state/page.tsx";
 
 export function TopBar({
+  guest,
   barRef,
   running,
   commands,
@@ -42,6 +43,7 @@ export function TopBar({
   board,
 }: {
   /** The kit's useBarFit: icons only in a window too narrow for the keys. */
+  guest?: React.ReactNode;
   barRef: Ref<HTMLElement>;
   running: boolean;
   commands: Command[];
@@ -73,25 +75,26 @@ export function TopBar({
         <span className="wm">Julix</span>
       </span>
       <MenuBar commands={commands} menus={MENUS} groupTitles={GROUP_TITLES} />
-      {ws && (
-        <WorkspaceWell
-          workspace={ws}
-          home={home}
-          recent={recent}
-          hubs={hubs.map(kitHub)}
-          opening={opening}
-          onOpenFolder={onOpenFolder}
-          onConnect={onConnect}
-          onClose={onCloseWorkspace}
-          onSwitchHub={onSwitchHub}
-          onNewHub={onNewHub}
-          onUseFolder={onOpenFolder}
-          onFiles={onFiles}
-          onOpenInMalachite={onOpenInMalachite}
-        />
-      )}
+      {guest ??
+        (ws && (
+          <WorkspaceWell
+            workspace={ws}
+            home={home}
+            recent={recent}
+            hubs={hubs.map(kitHub)}
+            opening={opening}
+            onOpenFolder={onOpenFolder}
+            onConnect={onConnect}
+            onClose={onCloseWorkspace}
+            onSwitchHub={onSwitchHub}
+            onNewHub={onNewHub}
+            onUseFolder={onOpenFolder}
+            onFiles={onFiles}
+            onOpenInMalachite={onOpenInMalachite}
+          />
+        ))}
       <span className="bend">
-        <JuliaRuntimes running={running} starting={session === "starting"} version={peekVersion} />
+        {!guest && <JuliaRuntimes running={running} starting={session === "starting"} version={peekVersion} />}
         <Notifications {...notes} />
         {board && (
           <Key
@@ -111,7 +114,7 @@ export function TopBar({
           layout={LAYOUT}
           onToggle={onToggle}
         />
-        <WindowKeys />
+        {!guest && <WindowKeys />}
       </span>
     </header>
   );

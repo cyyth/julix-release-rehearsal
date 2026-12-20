@@ -2,7 +2,7 @@
 // belong to it), the tree, the figures, the runs so far; and a deep link (?open=) that opens a file.
 import { type Example, readStored, type useToasts, writeStored } from "@paperboatlab/ui";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
-import { api, listen, type Paused } from "./api.ts";
+import { api, guestMode, listen, type Paused } from "./api.ts";
 import { brief } from "../shared/messages.ts";
 import { setDocsVersion, toast } from "./help.ts";
 import { usePage } from "./state/page.tsx";
@@ -46,6 +46,7 @@ export function useFirstLoad(o: {
   const { dispatch } = usePage();
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   useEffect(() => {
+    if (guestMode) return;
     readHubs();
     readRecent();
     api.examples().then(setExamples, () => {});
@@ -108,6 +109,7 @@ export function useDeepLink(o: {
   // path, which brings its folder or hub as File › Open file… does
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads besides its list (setters, dispatch, refs) is stable or read when it runs; the list is what rebuilds it
   useEffect(() => {
+    if (guestMode) return;
     const p = new URLSearchParams(location.search).get("open");
     if (!p) return;
     if (!/^(\/|~)/.test(p)) {

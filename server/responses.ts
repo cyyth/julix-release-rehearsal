@@ -57,7 +57,12 @@ export function json(req: http.IncomingMessage): Promise<any> {
 
 /** The page's files (dist/). The bundle's are named by their content's hash (scripts/build.ts): the browser keeps
  *  them; index.html and the mark's frames it asks again (an ETag answers 304 when they're the same). */
-export function file(req: http.IncomingMessage, res: http.ServerResponse, p: string) {
+export function file(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  p: string,
+  mode: "desktop" | "shared" = "desktop",
+) {
   const rel = p === "/" ? "index.html" : decodeURIComponent(p).replace(/^\/+/, "");
   const abs = path.resolve(DIST, rel);
   let st: fs.Stats | undefined;
@@ -69,9 +74,11 @@ export function file(req: http.IncomingMessage, res: http.ServerResponse, p: str
   if (!st?.isFile()) return send(res, 404, refusal(say("julix.msg.file-not-found", { path: rel })));
   // the page's first frame in the user's theme (a picked light or dark; system: the browser's own), before its script
   if (rel === "index.html") {
-    const t = settings().theme,
-      html = fs.readFileSync(abs, "utf8");
+    const html = fs.readFileSync(abs, "utf8");
     res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" });
+    // A shared page loads the same bundle without reading the host's preferences.
+    if (mode === "shared") return res.end(html.replace(/<html\b/, "<html data-shared"));
+    const t = settings().theme;
     return res.end(t === "light" || t === "dark" ? html.replace(/<html\b/, `<html data-theme="${t}"`) : html);
   }
   const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;

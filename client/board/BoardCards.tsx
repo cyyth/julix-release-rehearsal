@@ -11,7 +11,7 @@ import { BoardGone } from "@paperboatlab/ui/board";
 import { GraphInstrument, Instrument, TexText } from "@paperboatlab/ui/plot";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { type CSSProperties, Suspense, lazy, memo, useCallback, useEffect, useState } from "react";
-import { api, type Figure, type Values, type Variable } from "../api.ts";
+import { api, guestMode, type Figure, type Values, type Variable } from "../api.ts";
 import { finiteSamples } from "../../shared/numbers.ts";
 import { SeriesGraph } from "../SeriesGraph.tsx";
 import { arraySize, ValuesTable } from "../ValuesTable.tsx";
@@ -82,6 +82,8 @@ export const FigureFace = memo(function FigureFace({
   const name = title ? <TexText text={title} /> : shownName;
   const detail = isPlot ? plotOf(card, titles?.length) : script;
   const pinned = !!card.pinned;
+  if (guestMode && pinned)
+    return <BoardGone name={name} detail={detail} why="Pinned copies are available in desktop Julix." />;
   if (!at) return <Instrument name={name} detail={detail} value={<RunTime time={card.pinned ?? ""} pinned />} />;
   if ("why" in at) return <BoardGone name={name} detail={detail} why={at.why} />;
   if (isPlot && titles && (card.plot ?? 1) > titles.length)
@@ -116,7 +118,7 @@ export const FigureFace = memo(function FigureFace({
 function useValues(v: Variable | undefined): Values | null | undefined {
   const [vals, setVals] = useState<Values | null | undefined>(undefined);
   useEffect(() => {
-    if (!v) return setVals(undefined);
+    if (!v || guestMode) return setVals(undefined);
     let live = true;
     api.values(v.name).then(
       (r) => live && setVals(r),
@@ -146,6 +148,7 @@ export const VariableFace = memo(function VariableFace({
 }) {
   const read = useValues(card.pinned ? undefined : now);
   const name = cardName(card);
+  if (guestMode && card.pinned) return <BoardGone name={name} why="Pinned copies are available in desktop Julix." />;
   if (card.pinned && pin === undefined) return <Instrument name={name} value={<RunTime time={card.pinned} pinned />} />;
   if (card.pinned && !pinFits(card, pin)) return <BoardGone name={name} why={pinGone(card, file)} />;
   const kept = card.pinned && pin?.kind === "variable" ? pin : null;
