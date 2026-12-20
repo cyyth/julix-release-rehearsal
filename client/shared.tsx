@@ -3,7 +3,7 @@ import "@paperboatlab/ui/ui.css";
 import "./shared.css";
 import { createRoot } from "react-dom/client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Key } from "@paperboatlab/ui";
+import { Key, Select } from "@paperboatlab/ui";
 import { Editor, DEFAULT_EDITOR_SETTINGS, languageFor } from "@paperboatlab/ui/editor";
 import { Board } from "@paperboatlab/ui/board";
 import { EditorView } from "@codemirror/view";
@@ -129,11 +129,12 @@ function LiveBoard({
         <Key disabled={!name.trim()} onClick={() => add(true)}>
           Add variable
         </Key>
-        <select aria-label="Figure source" value={source} onChange={(e) => setSource(e.target.value)}>
-          {scripts.map((f) => (
-            <option key={f}>{f}</option>
-          ))}
-        </select>
+        <Select
+          label="Figure source"
+          value={source}
+          options={scripts.map((value) => ({ value, label: value }))}
+          onChange={setSource}
+        />
         <input
           aria-label="Figure number"
           type="number"
@@ -294,16 +295,13 @@ function Shared({ files }: { files: string[] }) {
     <>
       <header className="live-tools">
         <strong>Julix</strong>
-        <select
-          aria-label="Shared file"
+        <Select
+          label="Shared file"
           disabled={s.head !== "saved" || s.away}
           value={path}
-          onChange={(e) => select(e.target.value)}
-        >
-          {files.map((f) => (
-            <option key={f}>{f}</option>
-          ))}
-        </select>
+          options={files.map((value) => ({ value, label: value }))}
+          onChange={select}
+        />
         <span role="status">{s.away ? "Disconnected" : (s.why ?? s.head)}</span>
         <Key onClick={() => void session.save()} disabled={!s.joined || s.away}>
           Save

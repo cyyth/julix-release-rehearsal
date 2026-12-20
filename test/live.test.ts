@@ -100,6 +100,10 @@ async function windows(real = false) {
     },
   };
 }
+async function chooseFile(page: import("playwright-core").Page, name: string) {
+  await page.getByLabel("Shared file", { exact: true }).click();
+  await page.locator(".menu-item").getByText(name, { exact: true }).first().click();
+}
 test("two signed-in windows type, undo locally, reconnect, edit a Board and reopen", { skip }, async (t) => {
   const w = await windows();
   t.after(() => w.close());
@@ -143,7 +147,7 @@ test("two signed-in windows type, undo locally, reconnect, edit a Board and reop
   await wait();
   assert.deepEqual(await text(a), await text(b));
   assert.equal(w.folder.read(file), `${start.replace("x", "peerx")}betaoffline`);
-  for (const p of [a, b]) await p.getByLabel("Shared file").selectOption(board);
+  for (const p of [a, b]) await chooseFile(p, board);
   await a.getByLabel("Variable name").fill("speed");
   await Promise.all([a.getByText("Add variable").click(), b.getByText("Add figure").click()]);
   await b.getByText("speed").first().waitFor();
@@ -260,7 +264,7 @@ Pic()`,
   );
   await run(b);
   await b.getByText(/v7 · done/).waitFor();
-  await b.getByLabel("Shared file").selectOption(board);
+  await chooseFile(b, board);
   await b.getByText("Add figure").click();
   await b.waitForFunction(() => document.querySelector<HTMLImageElement>('img[alt="script.jl"]')?.naturalWidth === 40);
   await b.getByLabel("Variable name").fill("y");
