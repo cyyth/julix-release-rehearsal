@@ -270,9 +270,10 @@ function Shared({ files }: { files: string[] }) {
   const [, update] = useState(0);
   useEffect(() => {
     if (!path || revoked) return;
-    const c = connect(path, () => stop(true), showRuntime);
+    const refresh = () => update((n) => n + 1);
+    const c = connect(path, () => stop(true), refresh, showRuntime);
     set(c);
-    const off = c.session.subscribe(() => update((n) => n + 1));
+    const off = c.session.subscribe(refresh);
     return () => {
       off();
       c.close();
@@ -359,23 +360,22 @@ void fetch("access")
 
 function Drafts({ connection }: { connection: Connection }) {
   const { session, recovery } = connection;
-  const drafts = new Set(recovery);
-  if (session.status().joined && session.status().head !== "saved") drafts.add(session.text);
+  const status = session.status();
+  function download(text: string) {
+    const url = URL.createObjectURL(new Blob([text]));
+    const link = document.createElement("a");
+    link.download = isBoard(session.path) ? "board.json" : (session.path.split("/").pop() ?? "draft.jl");
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  // Local edits can change the document without changing its status.
   return (
     <>
-      {[...drafts].map((text, index) => (
-        <Key
-          key={text}
-          onClick={() => {
-            const url = URL.createObjectURL(new Blob([text]));
-            const link = document.createElement("a");
-            link.download = isBoard(session.path) ? "board.json" : (session.path.split("/").pop() ?? "draft.jl");
-            link.href = url;
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }}
-        >
-          {drafts.size === 1 ? "Download copy" : "Download copy " + (index + 1)}
+      {status.joined && status.head !== "saved" && <Key onClick={() => download(session.text)}>Download copy</Key>}
+      {[...recovery].map((snapshot, index) => (
+        <Key key={snapshot} onClick={() => download(snapshot)}>
+          Download recovery {index + 1}
         </Key>
       ))}
     </>

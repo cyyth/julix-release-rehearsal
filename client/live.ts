@@ -2,7 +2,13 @@ import { DocumentSession, SessionSocket, type Ask, type LiveOptions } from "@pap
 import { FormattedSession as ScriptSession } from "./scriptHistory.ts";
 import { script, boardAdapter, boardText, isBoard } from "../shared/live.ts";
 
-export function connect<T>(path: string, revoked: () => void, runtime?: (event: T) => void, actor?: string) {
+export function connect<T>(
+  path: string,
+  revoked: () => void,
+  refresh: () => void,
+  runtime?: (event: T) => void,
+  actor?: string,
+) {
   let closed = false;
   const query = new URLSearchParams();
   if (actor) query.set("actor", actor);
@@ -15,7 +21,10 @@ export function connect<T>(path: string, revoked: () => void, runtime?: (event: 
   const recovery = new Set<string>();
   const fallback: Ask = async (route, body, keepalive) => {
     if (closed) throw new Error("Session closed");
-    if (route === "keep" && typeof body.text === "string") recovery.add(body.text);
+    if (route === "keep" && typeof body.text === "string" && !recovery.has(body.text)) {
+      recovery.add(body.text);
+      refresh();
+    }
     const response = await fetch(route, {
       method: "POST",
       body: JSON.stringify(body),
@@ -33,7 +42,8 @@ export function connect<T>(path: string, revoked: () => void, runtime?: (event: 
     if (response.ok) {
       if (route === "join") detached = false;
       if (route === "leave") detached = answer?.saved !== false;
-      if (route === "keep" && answer?.kept && typeof body.text === "string") recovery.delete(body.text);
+      if (!closed && route === "keep" && answer?.kept && typeof body.text === "string" && recovery.delete(body.text))
+        refresh();
     }
     return { status: response.status, body: answer };
   };
