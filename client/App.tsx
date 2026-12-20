@@ -121,7 +121,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     },
     [editor, set],
   );
-  const guest = useGuest(access, () => setEditor({ ...editor, wrap: !editor.wrap }));
+  const guest = useGuest(access, () => setEditor({ ...editor, wrap: !editor.wrap }), figureMade);
   // what Julix works in: a folder, a hub, or nothing (the Start page); undefined till the server says
   const [info, setInfo] = useState<{
     workspace: Workspace | null;
@@ -271,6 +271,11 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
   // the Figure's key (Ctrl Alt F, View, the Panels key): away it shows the figure last shown, if any; shown it hides;
   // folded for want of room it opens as any panel does
   const lastMade = useRef<string | null>(null); // the run whose plot opened the pane: its later news doesn't open it again
+  function figureMade(run: string) {
+    if (lastMade.current === run) return;
+    lastMade.current = run;
+    openFigure();
+  }
   const shownFigure = shown && figures.find((f) => f.run === shown.run && f.n === shown.n);
   const panelToggle = (id: string, hide?: boolean) => {
     setOnBoard(false); // a panel is the work's: the Board makes way for it
@@ -685,11 +690,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     reload,
     reread,
     reloadFigures,
-    figureMade: (run) => {
-      if (lastMade.current === run) return;
-      lastMade.current = run;
-      openFigure();
-    },
+    figureMade,
     stopped,
     notStarted,
     cleared,

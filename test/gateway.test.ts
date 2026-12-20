@@ -901,6 +901,9 @@ println("plot ready")`,
     .first()
     .waitFor({ timeout: 180000 });
   assert.match(await a.locator(".clines").innerText(), /plot ready/);
+  for (const p of [a, b]) await p.locator(".figp:not(.away) .fig-axis-cell canvas").first().waitFor();
+  await b.getByRole("button", { name: /^Hide Figure/ }).click();
+  await b.locator(".figp.away").waitFor();
   await choose(b, board);
   await drop(a, row(a, "speed"));
   await drop(a, row(a, "signal"), 2);
@@ -931,6 +934,7 @@ println("plot ready")`,
   };
   await field(b, "t (s) row 2", "1.5");
   await field(b, "position row 2", "5.5");
+  assert.equal(await b.locator(".figp.away").count(), 1);
   await field(b, "t (s) row 2", "3", 422);
   await b.getByText(/Julia could not apply/).waitFor();
   await choose(a, script);
@@ -966,6 +970,7 @@ println("plot ready")`,
   await choose(b, board);
   await b.locator(".board-figure .fig-axis-cell canvas").first().waitFor();
   await b.locator(".board-series canvas").first().waitFor();
+  assert.equal(await b.locator(".figp.away").count(), 1);
   await cardOn(b, "speed").waitFor();
   await choose(b, script);
   await editScript(w.here(script))(

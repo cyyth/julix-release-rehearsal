@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Key, type Command } from "@paperboatlab/ui";
 import { guestBoard } from "./board/guestBoard.tsx";
 import { isBoard } from "../shared/live.ts";
@@ -7,6 +7,8 @@ import type { Entry, Workspace } from "./api.ts";
 import type { RuntimeView } from "./runtimeView.ts";
 import { connect, type Connection } from "./live.ts";
 import { usePage } from "./state/page.tsx";
+import { lastFigure } from "./state/figures.ts";
+import type { Run } from "../shared/types.ts";
 import { tabsReducer } from "./state/tabs.ts";
 
 export type Access = { files: string[]; actor?: string; name: string };
@@ -37,7 +39,7 @@ function sharedFiles(files: string[]): Entry[] {
 
 // One live document owns the visible editor. A tab or Board switch first
 // waits for the host to confirm leave, with local downloads still available.
-export function useGuest(access: Access | undefined, wrap: () => void) {
+export function useGuest(access: Access | undefined, wrap: () => void, figureMade: (run: string) => void) {
   const {
     state: { tabs },
     dispatch,
@@ -82,29 +84,29 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
     return () => window.removeEventListener("beforeunload", unload);
   }, [connection]);
 
+  const previousPlot = useRef<string | null | undefined>(undefined);
+  const onFigure = useEffectEvent(figureMade);
   useEffect(() => {
     if (!access) return;
     const tickets = runtime.runs ?? [];
     dispatch({ type: "variables", variables: runtime.variables ?? [] });
-    dispatch({
-      type: "runs",
-      runs: tickets.map((r) => ({
-        id: r.id,
-        kind: r.variable ? "console" : "file",
-        source: r.path,
-        code: "",
-        line: 1,
-        started: r.started,
-        ms: r.ms,
-        state:
-          r.state === "queued" || r.state === "running" || r.state === "done"
-            ? r.state
-            : r.state === "cancelling"
-              ? "running"
-              : "failed",
-        outputs: r.outputs,
-      })),
-    });
+    const runs = tickets.map<Run>((r) => ({
+      id: r.id,
+      kind: r.variable ? "console" : "file",
+      source: r.path,
+      code: "",
+      line: 1,
+      started: r.started,
+      ms: r.ms,
+      state:
+        r.state === "queued" || r.state === "running" || r.state === "done"
+          ? r.state
+          : r.state === "cancelling"
+            ? "running"
+            : "failed",
+      outputs: r.outputs,
+    }));
+    dispatch({ type: "runs", runs });
     dispatch({
       type: "figures/list",
       list: tickets
@@ -123,6 +125,16 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
             })),
         ),
     });
+    // The first snapshot is history. Only a new completed plot should open
+    // the pane, even when a reconnect or variable edit resends every run.
+    if (runtime.runs) {
+      const latest = runs.map(lastFigure).findLast((figure) => figure !== null);
+      if (latest && previousPlot.current !== undefined && previousPlot.current !== latest.run) {
+        dispatch({ type: "figures/show", shown: latest });
+        onFigure(latest.run);
+      }
+      previousPlot.current = latest?.run ?? null;
+    }
   }, [access, runtime, dispatch]);
   const queue = useQueue(connection, runtime);
   if (!access) return;
