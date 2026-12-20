@@ -90,7 +90,8 @@ export function liveDocument(folder: Folder, file: string, allowed: (s: Scope) =
           },
         });
         raw = text;
-        if (disk() === text) written = order.version;
+        if (disk() !== text) throw new Error("Replaced during write");
+        written = order.version;
       } catch {
         try {
           keep(adapter.write(state));
@@ -114,7 +115,6 @@ export function liveDocument(folder: Folder, file: string, allowed: (s: Scope) =
       if (b.session !== order.id) return reply(409);
       if (route === "save" || route === "leave") {
         if (!matchesPosition(order.position, b)) return reply(409);
-
         persist();
         return reply(200, head());
       }
@@ -139,10 +139,10 @@ export function liveDocument(folder: Folder, file: string, allowed: (s: Scope) =
         case "accepted":
           emit({ type: "live-steps", ...head(), from: result.from, steps: b.steps }, scope.window);
           persist();
-          return reply(200, { version: result.version });
+          return reply(200, { ...order.position, version: result.version });
         case "duplicate":
         case "current":
-          return reply(200, { version: result.version });
+          return reply(200, { ...order.position, version: result.version });
         case "behind":
           return reply(409, result);
         case "resync":

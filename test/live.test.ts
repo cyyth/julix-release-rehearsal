@@ -36,7 +36,9 @@ test("a failed write is held, retried and recovered before replacement", (t) => 
   const body = { ...doc.head(), steps: [ChangeSet.of({ from: 0, insert: "a" }, doc.size()).toJSON()], batch: "one" };
   assert.equal(doc.handle({ ...scope, actor: "peer" }, "steps", body).status, 403);
   fs.chmodSync(folder.resolve(file), 0o444);
-  assert.equal(doc.handle(scope, "steps", body).status, 200);
+  const acceptance = doc.handle(scope, "steps", body);
+  assert.equal(acceptance.status, 200);
+  assert.deepEqual(acceptance.body, { session: body.session, epoch: body.epoch, version: body.version + 1 });
   assert.equal(doc.handle(scope, "steps", body).status, 200);
   assert.equal(doc.handle(scope, "join", {}).body?.saved, false);
   assert.equal(folder.read(file), start);
@@ -49,13 +51,17 @@ test("a failed write is held, retried and recovered before replacement", (t) => 
   fs.chmodSync(folder.resolve(file), 0o444);
   doc.handle(scope, "steps", { ...doc.head(), steps: [ChangeSet.of({ from: 0, insert: "b" }, doc.size()).toJSON()] });
   const held = doc.head();
-  assert.equal(doc.handle(scope, "leave", { ...held, flush: true }).body?.saved, false);
+  const failure = doc.handle(scope, "leave", { ...held, flush: true });
+  assert.deepEqual(failure.body, doc.head());
+  assert.equal(failure.body?.saved, false);
   fs.chmodSync(folder.resolve(file), 0o644);
   folder.write(file, "replaced");
   assert.equal(doc.handle(scope, "leave", { ...held, flush: true }).status, 409);
   assert.equal(doc.handle(scope, "save", { ...held, version: 0 }).status, 409);
   assert.equal(folder.read(file), "replaced");
-  assert.equal(doc.handle(scope, "leave", { ...doc.head(), flush: true }).body?.saved, true);
+  const success = doc.handle(scope, "leave", { ...doc.head(), flush: true });
+  assert.deepEqual(success.body, doc.head());
+  assert.equal(success.body?.saved, true);
   assert.equal(doc.head().epoch, 2);
   assert.equal(doc.content(), "replaced");
   const drafts = path.join(folder.data, "recovery");
@@ -163,6 +169,84 @@ test("two signed-in windows type, undo locally, reconnect, edit a Board and reop
   await a.reload();
   await until(a, "offline");
   assert.deepEqual(await text(a), ["peerx = 1", "y = 2", "z = 3betaoffline"]);
+});
+
+test("a replacement during Save survives a delayed failure, retry and reopen", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  const a = await w.open("Rae", 1),
+    b = await w.open("Sam", 2);
+  const target = w.folder.resolve(file);
+  await b.locator(".cm-content").waitFor();
+  await a.locator(".cm-content").focus();
+  fs.chmodSync(target, 0o444);
+  await a.keyboard.insertText("pending");
+  for (const p of [a, b]) await p.getByText(/Write failed/).waitFor();
+  fs.chmodSync(target, 0o644);
+  const rename = fs.renameSync;
+  const replacement = "fresh = 2\r\n";
+  let replace = true;
+  t.mock.method(fs, "renameSync", (from: fs.PathLike, to: fs.PathLike) => {
+    rename(from, to);
+    if (replace && to === target) {
+      replace = false;
+      fs.writeFileSync(target, replacement);
+    }
+  });
+  let release!: () => void;
+  const delay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let failed!: (receipt: Record<string, unknown>) => void;
+  const waiting = new Promise<Record<string, unknown>>((resolve) => {
+    failed = resolve;
+  });
+  await a.route(
+    "**/save",
+    async (route) => {
+      const response = await route.fetch();
+      failed(await response.json());
+      await delay;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const sent = a.waitForRequest("**/save");
+  const delivered = a.waitForResponse("**/save");
+  await a.getByText("Save", { exact: true }).click();
+  const request = (await sent).postDataJSON(),
+    failure = await waiting;
+  try {
+    assert.equal(replace, false);
+    assert.equal(failure.saved, false);
+    assert.equal(failure.session, request.session);
+    assert.equal(failure.epoch, request.epoch);
+    assert.equal(failure.version, 1);
+    assert.equal(failure.version, request.version);
+    assert.equal(w.folder.read(file), replacement);
+    for (const p of [a, b]) await p.locator(".cm-line").filter({ hasText: "fresh" }).waitFor();
+    await b.locator(".cm-content").focus();
+    await b.keyboard.press("ControlOrMeta+Home");
+    fs.chmodSync(target, 0o444);
+    await b.keyboard.insertText("next");
+    await b.getByText(/Write failed/).waitFor();
+    fs.chmodSync(target, 0o644);
+    const retried = b.waitForResponse("**/save");
+    await b.getByText("Save", { exact: true }).click();
+    const success = await (await retried).json();
+    assert.equal(success.saved, true);
+    assert.equal(success.session, request.session);
+    assert.equal(success.epoch, request.epoch + 1);
+    assert.equal(success.version, request.version);
+    await a.getByText("saved", { exact: true }).waitFor();
+  } finally {
+    release();
+  }
+  await (await delivered).finished();
+  await a.getByText("saved", { exact: true }).waitFor();
+  await a.reload();
+  await a.locator(".cm-line").filter({ hasText: "nextfresh" }).waitFor();
+  assert.equal(w.folder.read(file), "next" + replacement);
 });
 
 test("joining a held edit cannot claim Saved and a replacement wins after retry", { skip }, async (t) => {
