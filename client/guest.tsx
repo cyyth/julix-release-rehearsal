@@ -102,12 +102,7 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
             : r.state === "cancelling"
               ? "running"
               : "failed",
-        outputs: [
-          ...(r.output
-            ? [{ type: "stream" as const, name: r.state === "failed" ? "stderr" : "stdout", text: r.output }]
-            : []),
-          ...r.figures.map((f) => ({ ...f, type: "figure" as const })),
-        ],
+        outputs: r.outputs,
       })),
     });
     dispatch({
@@ -116,7 +111,16 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
         .slice()
         .reverse()
         .flatMap((r) =>
-          r.figures.map((f) => ({ ...f, run: r.id, source: r.path, kind: "file" as const, time: r.started ?? "" })),
+          r.outputs
+            .filter((f) => f.type === "figure")
+            .map((f) => ({
+              n: f.n,
+              mime: f.mime,
+              run: r.id,
+              source: r.path,
+              kind: "file" as const,
+              time: r.started ?? "",
+            })),
         ),
     });
   }, [access, runtime, dispatch]);
@@ -210,9 +214,11 @@ export function useGuest(access: Access | undefined, wrap: () => void) {
                 ? "Disconnected"
                 : (s.why ?? s.head)}
           </span>
-          <Key size="sm" onClick={save} disabled={!s.joined || s.away || s.off}>
-            Save
-          </Key>
+          {s.joined && !s.off && s.head === "not saved" && (
+            <Key size="sm" onClick={save} disabled={s.away}>
+              Retry save
+            </Key>
+          )}
           <Drafts connection={active} />
         </>
       )}
@@ -255,8 +261,23 @@ export function guestCommand(c: Command, guest: Guest): Command {
     return { ...c, enabled: !!state?.joined && !state.away && !state.off, run: guest.save };
   }
   if (c.id === "file.close" && guest.onBoard) return { ...c, enabled: false, why: "Return to the script first." };
-  if (c.id === "edit.undo" && guest.canvas) return { ...c, enabled: true, run: guest.canvas.undo };
+  if (c.id === "edit.undo" && guest.onBoard)
+    return {
+      ...c,
+      label: "Undo Board change",
+      enabled: !!guest.canvas?.canUndo,
+      why: "No Board change of yours to undo.",
+      run: () => guest.canvas?.undo(),
+    };
   if (c.id === "kernel.run") return { ...c, enabled: guest.ready, why: guest.reason, run: guest.run };
+  if (c.id === "kernel.interrupt")
+    return {
+      ...c,
+      label: "Cancel my run",
+      enabled: !!guest.interrupt,
+      why: "No run of yours to cancel.",
+      run: () => guest.interrupt?.(),
+    };
   if (c.id === "view.board" && !guest.board) return { ...c, enabled: false, why: "No Board shared." };
   if (
     [
@@ -272,7 +293,8 @@ export function guestCommand(c: Command, guest: Guest): Command {
       "view.board",
       "kernel.controls",
     ].includes(c.id) ||
-    c.id.startsWith("view.theme.")
+    c.id.startsWith("view.theme.") ||
+    c.id.startsWith("editor.keys.")
   )
     return c;
   return { ...c, enabled: false, why: "Available in desktop Julix.", run: () => {} };
@@ -394,13 +416,16 @@ function useQueue(connection: Connection | undefined, runtime: RuntimeView) {
       )}
     </>
   );
+  const own = runtime.runs?.find((ticket) => ticket.mine && ticket.cancellable);
+  const cancel = (id: string) => void send("cancel", { id });
   return {
     ready,
     reason,
     create,
     notice,
     run: () => submit(false),
-    cancel: (id: string) => void send("cancel", { id }),
+    cancel,
+    interrupt: own ? () => cancel(own.id) : undefined,
   };
 }
 function Drafts({ connection }: { connection: Connection }) {

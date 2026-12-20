@@ -397,7 +397,11 @@ Pic()`,
   await b.getByLabel("Initial number").fill("99");
   await b.getByText("Create variable", { exact: true }).click();
   await a.getByText(/Create speed · v\d+ · failed/).waitFor();
-  await a.getByText(/Variable already defined/).waitFor();
+  await a
+    .locator(".crun .er")
+    .filter({ hasText: /Variable already defined/ })
+    .first()
+    .waitFor();
   assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
   await choose(b, board);
   await drop(a, row(a, "speed"));
@@ -448,7 +452,14 @@ write("unexpected.txt","ran")`,
     assert.ok(i < 200);
     await delay(50);
   }
-  await a.getByText("Cancel", { exact: true }).click();
+  for (const p of [b, a]) {
+    await p.getByRole("menubar").getByRole("menuitem", { name: "Kernel", exact: true }).click();
+    const stop = p.getByRole("menuitem", { name: "Cancel my run" });
+    if (p === b) {
+      assert.ok(await stop.isDisabled());
+      await p.keyboard.press("Escape");
+    } else await stop.click();
+  }
   await b.getByText(/· cancelled/).waitFor();
   await edit(b, '@assert alias === counter && speed == 42 && plus(8) == 15\nprintln("state retained")');
   await run(b);
@@ -903,6 +914,9 @@ println("plot ready")`,
     await p.getByText("Motion", { exact: true }).filter({ visible: true }).first().waitFor();
     await p.locator(".board-scalar output").filter({ hasText: /^4$/ }).waitFor();
     await p.locator(".board-series canvas").first().waitFor();
+    assert.equal(await p.getByLabel("Variable name", { exact: true }).count(), 0);
+    assert.equal(await p.getByLabel("Figure number").count(), 0);
+    assert.equal(await p.locator(".board-view .live-tools").count(), 0);
   }
   await choose(b, script);
   await row(b, "signal").click();

@@ -10,8 +10,31 @@ import { Folder } from "../server/folder.ts";
 import { Control } from "../server/control.ts";
 import { JuliaSession } from "../server/session.ts";
 import { RuntimeError } from "../server/runtime.ts";
-import { sharedRuns } from "../server/sharedRuns.ts";
+import { sharedOutputs, sharedRuns } from "../server/sharedRuns.ts";
 import { liveDocument } from "../server/liveDocument.ts";
+
+test("shared Console preserves long text, plot order and errors without host details", () => {
+  const text = "a".repeat(3000);
+  assert.deepEqual(
+    sharedOutputs([
+      { type: "stream", name: "stdout", text },
+      { type: "figure", n: 1, mime: "image/png" },
+      { type: "result", data: { "text/plain": "42", "text/html": "private" } },
+      { type: "error", error: { type: "ArgumentError", message: "bad", traceback: "private" } },
+    ]),
+    [
+      { type: "stream", name: "stdout", text },
+      { type: "figure", n: 1, mime: "image/png" },
+      { type: "result", data: { "text/plain": "42" } },
+      { type: "error", error: { type: "ArgumentError", message: "bad" } },
+    ],
+  );
+  assert.deepEqual(sharedOutputs([{ type: "stream", name: "stdout", text: "x".repeat(70000) }]).at(0), {
+    type: "stream",
+    name: "stderr",
+    text: "Shared output truncated.",
+  });
+});
 
 function fixture(t: TestContext) {
   const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "tickets-")));

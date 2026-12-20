@@ -83,28 +83,7 @@ export function RunNotch(p: RunNotchProps) {
     </NotchChip>
   );
   let keys: ReactNode;
-  if (p.guest) {
-    const guest = p.guest,
-      own = guest.runtime.runs?.find((t) => t.mine && t.cancellable);
-    keys = (
-      <>
-        <Key kind="primary" icon="play" disabled={!guest.ready} title={guest.reason} onClick={p.onRun}>
-          Run
-        </Key>
-        {sep}
-        <Key
-          kind="quiet"
-          round
-          icon="debug-stop"
-          disabled={!own}
-          label="Cancel my run"
-          onClick={() => own && guest.cancel(own.id)}
-        />
-        {wideSep}
-        {runtime}
-      </>
-    );
-  } else if (p.debugging) {
+  if (p.debugging) {
     const step = (
       label: string,
       icon: "debug-step-over" | "debug-step-into" | "debug-step-out",
@@ -157,7 +136,7 @@ export function RunNotch(p: RunNotchProps) {
         )}
       </>
     );
-  } else if (going) {
+  } else if (going && !p.guest) {
     keys = (
       <>
         <Key kind="primary" icon="debug-stop" title="Interrupt (Ctrl C in the console)" onClick={p.onInterrupt}>
@@ -175,35 +154,52 @@ export function RunNotch(p: RunNotchProps) {
     );
   } else {
     const failed = last?.state === "failed" && !stopped(last),
-      line = failed ? errorLine(last) : undefined;
+      line = failed && !p.guest ? errorLine(last) : undefined;
     keys = (
       <>
         <Key
           kind="primary"
           icon="play"
-          disabled={!p.script}
+          label={p.guest ? "Run" : undefined}
+          disabled={p.guest ? !p.guest.ready : !p.script}
           title={
-            p.script
+            p.guest?.reason ??
+            (p.script
               ? `Run ${baseName(p.script)} (F5)${p.session === "starting" ? ": it waits for Julia" : ""}`
-              : "Open a .jl script to run it"
+              : "Open a .jl script to run it")
           }
           onClick={p.onRun}
         >
           <span className="rn-word">Run</span>
           {p.script && <span className="runwhat rn-word">{baseName(p.script)}</span>}
         </Key>
-        <Key
-          kind="quiet"
-          icon="play"
-          disabled={!p.script}
-          title={`Run the selection, or the cell at the cursor (${describe("Ctrl Enter")})`}
-          onClick={p.onCell}
-        >
-          <span className="rn-word">Run cell</span>
-        </Key>
+        {!p.guest && (
+          <Key
+            kind="quiet"
+            icon="play"
+            disabled={!p.script}
+            title={`Run the selection, or the cell at the cursor (${describe("Ctrl Enter")})`}
+            onClick={p.onCell}
+          >
+            <span className="rn-word">Run cell</span>
+          </Key>
+        )}
         {sep}
-        <Key kind="quiet" round icon="debug-pause" label="Interrupt (nothing is running)" disabled />
-        <Key kind="quiet" round icon="debug-restart" label="Restart the Julia session" onClick={p.onRestart} />
+        {p.guest ? (
+          <Key
+            kind="quiet"
+            round
+            icon="debug-stop"
+            disabled={!p.guest.interrupt}
+            label="Cancel my run"
+            onClick={p.guest.interrupt}
+          />
+        ) : (
+          <Key kind="quiet" round icon="debug-pause" label="Interrupt (nothing is running)" disabled />
+        )}
+        {!p.guest && (
+          <Key kind="quiet" round icon="debug-restart" label="Restart the Julia session" onClick={p.onRestart} />
+        )}
         {failed ? sep : wideSep}
         {runtime}
         {failed ? (

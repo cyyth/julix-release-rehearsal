@@ -201,7 +201,7 @@ test("a missing stream registration can rejoin without losing a draft", { skip }
     { times: 1 },
   );
   const joined = a.waitForResponse("**/join");
-  await a.getByText("Save", { exact: true }).click();
+  await a.keyboard.press("ControlOrMeta+s");
   await joined;
   await a.locator(".cm-content").focus();
   await a.keyboard.insertText("back");
@@ -261,7 +261,7 @@ for (const outcome of ["success", "retry", "newer"])
       await b.getByText(/Write failed/).waitFor();
       if (outcome !== "success") {
         fs.chmodSync(target, 0o644);
-        await a.getByText("Save", { exact: true }).click();
+        await a.getByText("Retry save", { exact: true }).click();
         await b.getByText("saved", { exact: true }).waitFor();
         if (outcome === "newer") {
           fs.chmodSync(target, 0o444);
@@ -275,12 +275,12 @@ for (const outcome of ["success", "retry", "newer"])
     }
     const disk = start.replace("x", "heldx");
     if (outcome === "newer") {
-      await b.getByText("Save", { exact: true }).click();
+      await b.getByText("Retry save", { exact: true }).click();
       await b.getByText(/Write failed/).waitFor();
       assert.equal(w.folder.read(file), disk);
       await b.getByText("Download copy").waitFor();
       fs.chmodSync(target, 0o644);
-      await b.getByText("Save", { exact: true }).click();
+      await b.getByText("Retry save", { exact: true }).click();
       await b.getByText("saved", { exact: true }).waitFor();
       await chooseFile(b, "other.jl");
     }
@@ -439,7 +439,9 @@ test("two signed-in windows type, undo locally, reconnect, edit a Board and reop
   await wait();
   const cards = () => readBoard(parseToml(w.folder.read(board))).cards;
   assert.equal(cards().length, 2);
-  await a.getByText("Undo", { exact: true }).click();
+  assert.equal(await a.getByRole("button", { name: "Undo", exact: true }).count(), 0);
+  await a.getByRole("menubar").getByRole("menuitem", { name: "Edit", exact: true }).click();
+  await a.getByRole("menuitem", { name: /Undo Board change/ }).click();
   await wait();
   assert.deepEqual(
     cards().map((c) => c.kind),
@@ -492,7 +494,7 @@ test("a replacement during Save survives a delayed failure, retry and reopen", {
   );
   const sent = a.waitForRequest("**/save");
   const delivered = a.waitForResponse("**/save");
-  await a.getByText("Save", { exact: true }).click();
+  await a.getByText("Retry save", { exact: true }).click();
   const request = (await sent).postDataJSON(),
     failure = await waiting;
   try {
@@ -511,7 +513,7 @@ test("a replacement during Save survives a delayed failure, retry and reopen", {
     await b.getByText(/Write failed/).waitFor();
     fs.chmodSync(target, 0o644);
     const retried = b.waitForResponse("**/save");
-    await b.getByText("Save", { exact: true }).click();
+    await b.getByText("Retry save", { exact: true }).click();
     const success = await (await retried).json();
     assert.equal(success.saved, true);
     assert.equal(success.session, request.session);
@@ -570,7 +572,7 @@ test("joining a held edit cannot claim Saved and a replacement wins after retry"
   await b.getByText(/Write failed/).waitFor();
   assert.equal(w.folder.read(file), start);
   fs.chmodSync(w.folder.resolve(file), 0o644);
-  await a.getByText("Save", { exact: true }).click();
+  await a.getByText("Retry save", { exact: true }).click();
   await b.getByText("saved", { exact: true }).waitFor();
   assert.equal(w.folder.read(file), start.replace("x", "pendingx"));
   w.folder.write(file, "newfile = 2\r\n");
@@ -855,6 +857,48 @@ for (const confirmFirst of [false, true])
     await check("Download copy", []);
     assert.equal(readBoard(parseToml(w.folder.read(board))).cards.length, 0);
   });
+
+test("shared Edit keys stay local and use the same editor and save command", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  const a = await w.open("Rae", 2);
+  const b = await w.open("Sam", 1);
+  const editor = a.locator(".ed .cm-content");
+  await editor.waitFor();
+  await b.locator(".ed .cm-content").waitFor();
+  const menu = (p: typeof a) => p.getByRole("menubar").getByRole("menuitem", { name: "Edit", exact: true }).click();
+  const key = (p: typeof a, mode: string) => p.getByRole("menuitemcheckbox", { name: `Editor keys: ${mode}` });
+  const choose = async (mode: string) => {
+    await menu(a);
+    await key(a, mode).click();
+    await editor.focus();
+  };
+  for (const [mode, marker] of [
+    ["Vim", "vim"],
+    ["Helix", "helix"],
+  ]) {
+    await choose(mode);
+    await a.keyboard.press("i");
+    await a.keyboard.type(marker);
+    await a.keyboard.press("Escape");
+    // The first Escape may close the completion list.
+    if (mode === "Helix") await a.keyboard.press("Escape");
+    const saved = a.waitForResponse("**/save");
+    await a.keyboard.type(":w");
+    await a.keyboard.press("Enter");
+    assert.ok((await saved).ok());
+    await b.locator(".cm-line").filter({ hasText: marker }).waitFor();
+    const text = w.folder.read(file);
+    assert.ok(text.includes(marker));
+    assert.ok(!text.includes(`i${marker}`) && !text.includes(":w"));
+  }
+  await menu(b);
+  assert.equal(await key(b, "Standard").getAttribute("aria-checked"), "true");
+  await choose("Standard");
+  await a.keyboard.type("i");
+  await a.getByText("saved", { exact: true }).waitFor();
+  assert.equal(w.folder.read(file).length, start.length + "vimhelixi".length);
+});
 
 test("Files, tabs and Board keys use only granted paths and checked saves", { skip }, async (t) => {
   const w = await windows();

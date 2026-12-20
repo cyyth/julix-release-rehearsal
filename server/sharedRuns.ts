@@ -8,7 +8,7 @@ import { JuliaSession } from "./session.ts";
 import { isBoard } from "../shared/live.ts";
 import type { liveDocument } from "./liveDocument.ts";
 import type { Access } from "./shared.ts";
-import type { Run, Values } from "../shared/types.ts";
+import type { Run, Values, Output } from "../shared/types.ts";
 
 type Ticket = { variable?: string; actor: string; request: string; version: number; run: Run; cancelled: boolean };
 
@@ -32,6 +32,32 @@ function creation(name: unknown, value: unknown) {
     Core.eval(@__MODULE__, Expr(:(=), key, ${value}))
   end;`,
   };
+}
+
+// Keep Console ordering and types. The queue is resent on every update, so
+// bound each transcript and omit traceback paths and non-text result payloads.
+export function sharedOutputs(outputs: Output[]): Output[] {
+  const view: Output[] = [];
+  let remaining = 64000;
+  // Work backwards so a long printout cannot hide the final result or error.
+  for (let i = outputs.length - 1; i >= 0; i--) {
+    const o = outputs[i];
+    if (o.type === "figure") {
+      view.push({ type: "figure", n: o.n, mime: o.mime });
+      continue;
+    }
+    const text = o.type === "stream" ? o.text : o.type === "result" ? (o.data["text/plain"] ?? "") : o.error.message;
+    const clipped = text.slice(Math.max(0, text.length - Math.max(remaining, 0)));
+    if (clipped || o.type === "error") {
+      if (o.type === "stream") view.push({ type: "stream", name: o.name, text: clipped });
+      else if (o.type === "result") view.push({ type: "result", data: { "text/plain": clipped } });
+      else view.push({ type: "error", error: { type: o.error.type, message: clipped } });
+    }
+    if (remaining >= 0 && text.length > remaining)
+      view.push({ type: "stream", name: "stderr", text: "Shared output truncated." });
+    remaining -= text.length;
+  }
+  return view.reverse();
 }
 
 // The host explicitly grants access to the whole Julia workspace separately from editing.
@@ -82,19 +108,7 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
         request: user.session === t.actor ? t.request : undefined,
         state: state(t),
         cancellable: !t.cancelled && !requested.has(t.run) && (t.run.state === "queued" || runtime.evaluating(t.run)),
-        figures: t.run.outputs.flatMap((o) => (o.type === "figure" ? [{ n: o.n, mime: o.mime }] : [])),
-        output: t.run.outputs
-          .map((o) =>
-            o.type === "stream"
-              ? o.text
-              : o.type === "result"
-                ? o.data["text/plain"]
-                : o.type === "error"
-                  ? o.error.message
-                  : "",
-          )
-          .join("")
-          .slice(-2000),
+        outputs: sharedOutputs(t.run.outputs),
       }));
     return { runs, variables: runtime.variables };
   }

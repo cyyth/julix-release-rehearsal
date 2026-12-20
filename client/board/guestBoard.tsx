@@ -57,21 +57,15 @@ export function guestBoard(
     shown: { file, board },
     windowId: guest.connection.id,
     change,
+    canUndo: session.state.history.length > 0,
     undo: () => apply(undo(session.state)),
     paths: guest.files.filter(isBoard),
     drag: guest.drag,
-    tools: guest.drag ? undefined : <BoardTools key={file} files={guest.files} session={session} apply={apply} />,
+    // Without a runtime, people can still refer to cards by name without reading Julia.
+    tools: guest.drag ? undefined : <BoardTools key={file} files={guest.files} apply={apply} />,
   };
 }
-function BoardTools({
-  files,
-  session,
-  apply,
-}: {
-  files: string[];
-  session: Session;
-  apply: (op: CanvasEdit | null) => void;
-}) {
+function BoardTools({ files, apply }: { files: string[]; apply: (op: CanvasEdit | null) => void }) {
   const [name, setName] = useState("");
   const scripts = files.filter((f) => !isBoard(f));
   const [source, setSource] = useState(scripts[0]);
@@ -89,9 +83,6 @@ function BoardTools({
   }
   return (
     <div className="live-tools">
-      <Key disabled={!session.state.history.length} onClick={() => apply(undo(session.state))}>
-        Undo
-      </Key>
       <input aria-label="Variable name" placeholder="Variable" value={name} onChange={(e) => setName(e.target.value)} />
       <Key disabled={!name.trim()} onClick={() => add(true)}>
         Add variable card
