@@ -1,15 +1,33 @@
 import { code, type Code, type CodeChange } from "@paperboatlab/collab/code";
 import { createCanvasAdapter, type Canvas, type Vertex } from "@paperboatlab/collab/canvas";
 import type { Adapter } from "@paperboatlab/collab/session";
-import { type ChangeSet, Transaction } from "@codemirror/state";
+import { ChangeSet, Transaction, type ChangeDesc, MapMode } from "@codemirror/state";
 import { type Board, type BoardCard, readBoard } from "./boards.ts";
 
 export type Script = Code & { endings: string[]; delta?: ChangeSet };
 const base = code();
 const changes = (op: CodeChange) => (op instanceof Transaction ? op.changes : op);
 
-// The code connector carries a single preferred separator. Keep the original breaks
-// alongside it, moving only the ones touched by the same ordered CodeMirror changes.
+// Positions refer to line breaks in the result of a change, just like CodeMirror
+// history effects. Keep the connector's ChangeSet for mapping text and presence.
+export type Break = [number, string];
+const formats = new WeakMap<ChangeSet, Break[]>();
+export function formatted(delta: ChangeSet, breaks: Break[]) {
+  if (breaks.length) formats.set(delta, breaks);
+  return delta;
+}
+export function mapBreak([pos, eol]: Break, mapping: ChangeDesc): Break | undefined {
+  const next = mapping.mapPos(pos, 1, MapMode.TrackAfter);
+  if (next !== null) return [next, eol];
+}
+function mapped(op: CodeChange, next: CodeChange, mapping: CodeChange) {
+  const breaks: Break[] = [];
+  for (const b of formats.get(changes(op)) ?? []) {
+    const moved = mapBreak(b, changes(mapping));
+    if (moved) breaks.push(moved);
+  }
+  return formatted(changes(next), breaks);
+}
 export const script: Adapter<Script, CodeChange> = {
   ...base,
   read(text) {
@@ -19,8 +37,38 @@ export const script: Adapter<Script, CodeChange> = {
     let i = 0;
     return (bom ? "\ufeff" : "") + editor.doc.toString().replace(/\n/g, () => endings[i++] ?? eol);
   },
+  encode(op) {
+    const breaks = formats.get(changes(op)),
+      delta = base.encode(op);
+    return breaks ? { delta, breaks } : delta;
+  },
+  decode(value) {
+    if (Array.isArray(value)) return base.decode(value);
+    const { delta, breaks } = value as { delta: unknown; breaks: Break[] };
+    const change = ChangeSet.fromJSON(delta);
+    if (
+      !Array.isArray(breaks) ||
+      breaks.some(
+        (b) =>
+          !Array.isArray(b) ||
+          b.length !== 2 ||
+          !Number.isSafeInteger(b[0]) ||
+          b[0] < 0 ||
+          b[0] >= change.newLength ||
+          !["\n", "\r", "\r\n"].includes(b[1]),
+      )
+    )
+      throw new RangeError("Invalid line break");
+    return formatted(change, breaks);
+  },
+  rebase(local, peer) {
+    const [a, b] = base.rebase(local, peer);
+    return [mapped(local, a, b), mapped(peer, b, a)];
+  },
   apply(state, op, origin) {
     const delta = changes(op),
+      next = base.apply(state, op, origin),
+      doc = next.editor.doc,
       endings: string[] = [];
     let i = 0;
     delta.iterChanges((from, to, _a, _b, insert) => {
@@ -30,15 +78,20 @@ export const script: Adapter<Script, CodeChange> = {
       i = state.editor.doc.lineAt(to).number - 1;
     });
     for (; i < state.endings.length; i++) endings.push(state.endings[i]);
-    return { ...base.apply(state, op, origin), endings, delta };
+    for (const [pos, eol] of formats.get(delta) ?? []) {
+      const line = doc.lineAt(pos);
+      if (line.to === pos && pos < doc.length) endings[line.number - 1] = eol;
+    }
+    // A lone CR touching an LF would reopen as just one break. Extend the
+    // CR to CRLF and retain the LF. A new join infers the same insertion style.
+    for (let n = 1; n < endings.length; n++)
+      if (endings[n - 1] === "\r" && endings[n] === "\n" && doc.line(n + 1).length === 0) endings[n - 1] = "\r\n";
+    return { ...next, endings, eol: endings[0] ?? "\n", delta };
   },
   applyBatch(state, ops, origin) {
     if (!ops.length) return state;
-    return script.apply(
-      state,
-      ops.map(changes).reduce((a, b) => a.compose(b)),
-      origin,
-    );
+    const next = ops.reduce((s, op) => script.apply(s, op, origin), state);
+    return { ...next, delta: ops.map(changes).reduce((a, b) => a.compose(b)) };
   },
 };
 

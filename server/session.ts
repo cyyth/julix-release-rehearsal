@@ -475,7 +475,8 @@ export class JuliaSession {
     permit?: () => boolean,
   ): Run {
     const run: Run = {
-      id: runId(),
+      // Shared mounts and the desktop can plot in the same folder and second.
+      id: permit ? `${runId()}-${crypto.randomUUID()}` : runId(),
       kind,
       source,
       line,
@@ -484,6 +485,7 @@ export class JuliaSession {
       outputs: [],
       ...(debug ? { debug: true } : {}),
     };
+    if (permit) this.sharedRuns.add(run);
     this.runs = [...this.runs.slice(-299), run];
     const out = new RunOutput(run, this.emit, this.figures);
     out.send();
@@ -568,6 +570,23 @@ export class JuliaSession {
     s.cell = cell || source;
   }
 
+  // This token exists only while Julia evaluates one user part. Refreshing
+  // variables, storing a figure and starting the next part are separate work.
+  private evaluation?: { run: Run; session: Session; signal?: Promise<unknown> };
+  private readonly sharedRuns = new WeakSet<Run>();
+  evaluating(run: Run) {
+    return this.evaluation?.run === run;
+  }
+  interruptEvaluation(run: Run) {
+    const active = this.evaluation;
+    if (!active || active.run !== run) return false;
+    const { lease, rt } = active.session;
+    active.signal ??= this.control.call("interrupt", { lease: lease.id }).catch(() => {
+      if (this.evaluation === active) return rt.request("interrupt").catch(() => {});
+    });
+    return true;
+  }
+
   /** A run's code: a debug run as one, any other in parts at its clear() and clc() (splitAt), each at its own lines.
    *  After `clear()` the session starts afresh; after `clc()` the console is cleared. The last part's value. */
   private async evalParts(
@@ -581,8 +600,19 @@ export class JuliaSession {
     let result: EvalResult | undefined;
     for (const part of parts) {
       guard();
-      if (part.code.trim())
-        result = await this.evalPart(s, run, out, atLine(part.code, run.line + part.line - 1), debug);
+      if (part.code.trim()) {
+        this.evaluation = { run, session: s };
+        if (this.sharedRuns.has(run)) out.send();
+        try {
+          result = await this.evalPart(s, run, out, atLine(part.code, run.line + part.line - 1), debug);
+        } finally {
+          const active = this.evaluation;
+          this.evaluation = undefined;
+          // Never send a late fallback interrupt into the next evaluation.
+          if (active.signal) await active.signal;
+          if (this.sharedRuns.has(run)) out.send();
+        }
+      }
       if (part.then) result = undefined; // its value is the last statement's: clear() and clc() have none
       if (part.then === "clear") {
         guard();

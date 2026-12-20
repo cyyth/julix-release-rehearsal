@@ -1,10 +1,9 @@
-import { EditorSelection, Transaction, type ChangeDesc } from "@codemirror/state";
+import { EditorSelection, type ChangeDesc } from "@codemirror/state";
 import { type EditorView, RectangleMarker, ViewPlugin, type ViewUpdate } from "@codemirror/view";
-import { DocumentSession, type PresenceChannel } from "@paperboatlab/collab/session";
+import type { PresenceChannel } from "@paperboatlab/collab/session";
 import { mapPresence, textPresence, type TextPresence, type TextPresenceEvent } from "@paperboatlab/collab/presence";
-import type { CodeChange } from "@paperboatlab/collab/code";
+import type { FormattedSession as ScriptSession } from "./scriptHistory.ts";
 import { personColor } from "@paperboatlab/ui";
-import type { Script } from "../shared/live.ts";
 
 export type Person = Pick<TextPresenceEvent, "name" | "color" | "by">;
 type Peer = Person & { value: TextPresence; seen: number };
@@ -13,31 +12,26 @@ const through = (value: TextPresence, changes: ChangeDesc) =>
 
 // Send anchors in accepted coordinates. Also project onto the submitted prefix
 // so the relay can verify it against an exact receipt when an ACK is in flight.
-export class ScriptSession extends DocumentSession<Script, CodeChange> {
-  private get pendingChanges() {
-    return this.live.unconfirmed.map(({ change }) => (change instanceof Transaction ? change.changes : change));
-  }
-  outgoing(value: TextPresence) {
-    const base = this.presenceBase;
-    if (!base) return;
-    const sent = this.presenceSubmission,
-      changes = this.pendingChanges;
-    const project = (count: number) => changes.slice(count).reduceRight((p, c) => through(p, c.invertedDesc), value);
-    return { ...base, ...project(0), ...(sent && { submitted: { ...sent, value: project(sent.count) } }) };
-  }
-  incoming(event: TextPresenceEvent) {
-    const base = this.presenceBase;
-    if (
-      !base ||
-      base.path !== event.path ||
-      base.session !== event.session ||
-      base.epoch !== event.epoch ||
-      base.version !== event.version
-    )
-      return;
-    const value = textPresence(event.value, this.live.base.editor.doc.length);
-    return value && this.pendingChanges.reduce(through, value);
-  }
+function outgoing(session: ScriptSession, value: TextPresence) {
+  const base = session.presenceBase;
+  if (!base) return;
+  const sent = session.presenceSubmission,
+    changes = session.pendingChanges;
+  const project = (count: number) => changes.slice(count).reduceRight((p, c) => through(p, c.invertedDesc), value);
+  return { ...base, ...project(0), ...(sent && { submitted: { ...sent, value: project(sent.count) } }) };
+}
+function incoming(session: ScriptSession, event: TextPresenceEvent) {
+  const base = session.presenceBase;
+  if (
+    !base ||
+    base.path !== event.path ||
+    base.session !== event.session ||
+    base.epoch !== event.epoch ||
+    base.version !== event.version
+  )
+    return;
+  const value = textPresence(event.value, session.confirmedLength);
+  return value && session.pendingChanges.reduce(through, value);
 }
 
 export function peerLayer(session: ScriptSession, channel: PresenceChannel, people: (p: Person[]) => void) {
@@ -57,7 +51,7 @@ export function peerLayer(session: ScriptSession, channel: PresenceChannel, peop
       const { anchor, head } = view.state.selection.main;
       const selection = view.hasFocus ? { anchor, head } : null;
       if (!sent && !pointer && !selection) return;
-      const data = session.outgoing({ pointer, selection });
+      const data = outgoing(session, { pointer, selection });
       if (data && channel.publish(data)) sent = !!(pointer || selection);
     }
     function schedule() {
@@ -141,7 +135,7 @@ export function peerLayer(session: ScriptSession, channel: PresenceChannel, peop
         if (peers.delete(event.by)) changed();
         return;
       }
-      const value = session.incoming(event);
+      const value = incoming(session, event);
       if (!value) return;
       const old = peers.get(event.by);
       peers.set(event.by, { name: event.name, color: event.color, by: event.by, value, seen: Date.now() });

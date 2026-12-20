@@ -17,18 +17,36 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
   });
   const orders = new Map<string, Ticket>();
   const receipts = new Map<string, string>();
+  const requested = new WeakSet<Run>();
+  function state(ticket: Ticket) {
+    const { run } = ticket;
+    if (ticket.cancelled) return "cancelled";
+    if (requested.has(run)) {
+      if (run.state === "running") return "cancelling";
+      if (
+        run.state === "failed" &&
+        run.outputs.some((o) => o.type === "error" && o.error.type === "InterruptException")
+      )
+        return "cancelled";
+    }
+    return run.state;
+  }
   let stopped = false;
   function list(user: Access) {
+    let completed = 0;
     const runs = [...orders.values()]
+      .reverse()
       .filter((t) => user.files.includes(t.run.source))
-      .slice(-20)
+      .filter((t) => t.run.state === "queued" || t.run.state === "running" || ++completed <= 20)
+      .reverse()
       .map((t) => ({
         id: t.run.id,
         path: t.run.source,
         version: t.version,
         mine: user.session === t.actor,
         request: user.session === t.actor ? t.request : undefined,
-        state: t.cancelled ? "cancelled" : t.run.state,
+        state: state(t),
+        cancellable: !t.cancelled && !requested.has(t.run) && (t.run.state === "queued" || runtime.evaluating(t.run)),
         figures: t.run.outputs.flatMap((o) => (o.type === "figure" ? [{ n: o.n, mime: o.mime }] : [])),
         output: t.run.outputs
           .map((o) =>
@@ -85,11 +103,11 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
     const ticket = [...orders.values()].find((t) => t.run.id === id && t.actor === user.session);
     if (!user.execute || !ticket || !user.files.includes(ticket.run.source)) return 403;
     if (ticket.run.state === "done" || ticket.run.state === "failed") return 409;
-    if (!ticket.cancelled) {
-      ticket.cancelled = true;
-      if (runtime.running === ticket.run) void runtime.interrupt();
-      notify();
-    }
+    if (ticket.cancelled || requested.has(ticket.run)) return 200;
+    if (ticket.run.state === "queued") ticket.cancelled = true;
+    else if (runtime.interruptEvaluation(ticket.run)) requested.add(ticket.run);
+    else return 409;
+    notify();
     return 200;
   }
   function figure(user: Access, run: string, n: number) {
