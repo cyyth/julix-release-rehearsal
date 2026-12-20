@@ -1,0 +1,250 @@
+import "@paperboatlab/ui/tokens.css";
+import "@paperboatlab/ui/ui.css";
+import "./shared.css";
+import { createRoot } from "react-dom/client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Key } from "@paperboatlab/ui";
+import { Editor, DEFAULT_EDITOR_SETTINGS, languageFor } from "@paperboatlab/ui/editor";
+import { Board } from "@paperboatlab/ui/board";
+import { EditorView } from "@codemirror/view";
+import { Transaction } from "@codemirror/state";
+import type { DocumentSession } from "@paperboatlab/collab/session";
+import type { CodeChange } from "@paperboatlab/collab/code";
+import { undo, type Canvas, type CanvasEdit, type CanvasOp } from "@paperboatlab/collab/canvas";
+import { isBoard, type Script, toBoard, vertex } from "../shared/live.ts";
+import { kitCards, layoutChange, layoutOf } from "./board/model.ts";
+import { connect, type Connection } from "./live.ts";
+
+function ScriptView({ session }: { session: DocumentSession<Script, CodeChange> }) {
+  const view = useRef<EditorView | null>(null);
+  const [generation, reset] = useState(0);
+  const [wrap, setWrap] = useState(false);
+  const extra = useMemo(
+    () =>
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged && !u.transactions.some((t) => t.annotation(Transaction.remote))) session.edit(u.changes);
+      }),
+    [session],
+  );
+  useEffect(
+    () =>
+      session.watch(() => {
+        const v = view.current,
+          delta = session.state.delta;
+        if (
+          !v ||
+          !delta ||
+          delta.length !== v.state.doc.length ||
+          !delta.apply(v.state.doc).eq(session.state.editor.doc)
+        ) {
+          reset((n) => n + 1);
+          return;
+        }
+        v.dispatch({
+          changes: delta,
+          filter: false,
+          annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+        });
+      }),
+    [session],
+  );
+  return (
+    <>
+      <div className="live-tools">
+        <Key size="sm" aria-pressed={wrap} onClick={() => setWrap((v) => !v)}>
+          Wrap lines
+        </Key>
+      </div>
+      <Editor
+        key={generation}
+        language={languageFor(session.path)}
+        value={session.state.editor.doc.toString()}
+        settings={{ ...DEFAULT_EDITOR_SETTINGS, wrap }}
+        appTheme="light"
+        ariaLabel={session.path}
+        onView={(v) => {
+          view.current = v;
+        }}
+        extra={extra}
+        keys={[
+          {
+            key: "Mod-s",
+            run: () => {
+              void session.save();
+              return true;
+            },
+          },
+        ]}
+      />
+    </>
+  );
+}
+
+function LiveBoard({ session, files }: { session: DocumentSession<Canvas, CanvasEdit>; files: string[] }) {
+  const [, redraw] = useState(0);
+  const [name, setName] = useState("");
+  const scripts = files.filter((f) => !isBoard(f));
+  const [source, setSource] = useState(scripts[0]);
+  const [figure, setFigure] = useState(1);
+  const [arrange, setArrange] = useState(false);
+  useEffect(() => session.watch(() => redraw((n) => n + 1)), [session]);
+  const board = toBoard(session.state);
+  function apply(edit: CanvasEdit | null) {
+    if (edit) {
+      session.edit(edit);
+      redraw((n) => n + 1);
+    }
+  }
+  function add(variable: boolean) {
+    const card = vertex(
+      {
+        id: `card:${crypto.randomUUID()}`,
+        size: "M",
+        ...(variable ? { kind: "variable", name: name.trim() } : { kind: "figure", script: source, figure }),
+      },
+      Date.now(),
+    );
+    apply({ op: { kind: "add", ...card } });
+  }
+  return (
+    <>
+      <div className="live-tools">
+        <strong>{board.name}</strong>
+        <Key aria-pressed={arrange} onClick={() => setArrange((x) => !x)}>
+          Arrange
+        </Key>
+        <Key disabled={!session.state.history.length} onClick={() => apply(undo(session.state))}>
+          Undo
+        </Key>
+        <input aria-label="Variable name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Key disabled={!name.trim()} onClick={() => add(true)}>
+          Add variable
+        </Key>
+        <select aria-label="Figure source" value={source} onChange={(e) => setSource(e.target.value)}>
+          {scripts.map((f) => (
+            <option key={f}>{f}</option>
+          ))}
+        </select>
+        <input
+          aria-label="Figure number"
+          type="number"
+          min={1}
+          value={figure}
+          onChange={(e) => setFigure(e.target.valueAsNumber)}
+        />
+        <Key
+          disabled={!source || !Number.isSafeInteger(figure) || figure < 1 || figure > 1e9}
+          onClick={() => add(false)}
+        >
+          Add figure
+        </Key>
+      </div>
+      <Board
+        cards={kitCards(board)}
+        layout={layoutOf(board)}
+        tab=""
+        onTab={() => {}}
+        add={[]}
+        arrange={arrange}
+        removable
+        onRemove={({ id }) => apply({ op: { kind: "remove", id: `card:${id}` } })}
+        face={(_, c) => <span>{c.card.name ?? c.card.script}</span>}
+        onLayout={(layout) => {
+          const next = layoutChange(board, layout)(board);
+          const ops: CanvasOp[] = [];
+          next.cards.forEach((card, i) => {
+            for (const property of ["size", "at", "span"] as const) {
+              const value = card[property],
+                id = `card:${card.id}`;
+              if (JSON.stringify(board.cards[i][property]) !== JSON.stringify(value))
+                ops.push(value === undefined ? { kind: "unset", id, property } : { kind: "set", id, property, value });
+            }
+          });
+          if (ops.length) apply({ op: ops[0], rest: ops.slice(1) });
+        }}
+      />
+    </>
+  );
+}
+
+function Shared({ files }: { files: string[] }) {
+  const [path, select] = useState(
+    files.find((f) => f === new URLSearchParams(location.search).get("open")) ?? files[0],
+  );
+  const [connection, set] = useState<Connection>();
+  const [revoked, stop] = useState(false);
+  const [, update] = useState(0);
+  useEffect(() => {
+    if (!path || revoked) return;
+    const c = connect(path, () => stop(true));
+    set(c);
+    const off = c.session.subscribe(() => update((n) => n + 1));
+    function unload(e: BeforeUnloadEvent) {
+      if (c.session.status().head !== "saved") {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    }
+    window.addEventListener("beforeunload", unload);
+    return () => {
+      off();
+      c.close();
+      window.removeEventListener("beforeunload", unload);
+    };
+  }, [path, revoked]);
+  if (revoked) return <p>Access ended. Sign in again to reopen Julix.</p>;
+  if (!path) return <p>No shared files available.</p>;
+  if (!connection || connection.session.path !== path) return null;
+  const { session } = connection,
+    s = session.status();
+  return (
+    <>
+      <header className="live-tools">
+        <strong>Julix</strong>
+        <select
+          aria-label="Shared file"
+          disabled={s.head !== "saved" || s.away}
+          value={path}
+          onChange={(e) => select(e.target.value)}
+        >
+          {files.map((f) => (
+            <option key={f}>{f}</option>
+          ))}
+        </select>
+        <span role="status">{s.away ? "Disconnected" : (s.why ?? s.head)}</span>
+        <Key onClick={() => void session.save()} disabled={!s.joined || s.away}>
+          Save
+        </Key>
+        {s.head !== "saved" && s.joined && (
+          <Key
+            onClick={() => {
+              const url = URL.createObjectURL(new Blob([session.text]));
+              const link = document.createElement("a");
+              link.download = isBoard(path) ? "board.json" : (path.split("/").pop() ?? "draft.jl");
+              link.href = url;
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}
+          >
+            Download copy
+          </Key>
+        )}
+      </header>
+      {s.joined &&
+        (isBoard(path) ? (
+          <LiveBoard key={path} session={session as DocumentSession<Canvas, CanvasEdit>} files={files} />
+        ) : (
+          <ScriptView key={path} session={session as DocumentSession<Script, CodeChange>} />
+        ))}
+    </>
+  );
+}
+const mount = document.getElementById("root");
+if (!mount) throw new Error("Missing root");
+const root = createRoot(mount);
+void fetch("access")
+  .then(async (r) => {
+    if (!r.ok) throw new Error();
+    root.render(<Shared files={(await r.json()).files} />);
+  })
+  .catch(() => root.render(<p>Shared workspace unavailable.</p>));

@@ -1,0 +1,176 @@
+// Isolated entry point for a host with authenticated, revocable hub sessions.
+// Never mount the local workspace API, arbitrary file picker or console here.
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { WebSocketServer, type WebSocket } from "ws";
+import { socketChannel, WebSocketEndpoint, type LiveRoute } from "@paperboatlab/collab/session";
+import type { Scope } from "@paperboatlab/collab/core";
+import { file, json, send } from "./responses.ts";
+import { liveDocument } from "./liveDocument.ts";
+import type { Folder } from "./folder.ts";
+
+export type Access = { session: string; name: string; color: number; files: readonly string[] };
+type Client = {
+  id: string;
+  who: () => Access | undefined;
+  stream: http.ServerResponse;
+  path?: string;
+  socket?: WebSocket;
+  endpoint?: WebSocketEndpoint;
+};
+type Fields = Record<string, unknown>;
+
+export function serveShared(folder: Folder, authorize: (req: http.IncomingMessage) => Access | undefined) {
+  if (folder.readOnly) throw new Error("Read-only workspace");
+  const clients = new Map<string, Client>();
+  const documents = new Map<string, ReturnType<typeof liveDocument>>();
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+  const allowed = (scope: Scope) => {
+    const user = clients.get(scope.window)?.who();
+    return user?.session === scope.actor && user.files.includes(scope.document);
+  };
+  function broadcast(event: Fields, except?: string) {
+    for (const c of clients.values()) {
+      if (c.id === except || c.path !== event.path || !c.path || !c.who()?.files.includes(c.path)) continue;
+      if (!c.endpoint?.event(event)) c.stream.write(`data: ${JSON.stringify(event)}\n\n`);
+    }
+  }
+  function close(c: Client) {
+    if (clients.get(c.id) !== c) return;
+    clients.delete(c.id);
+    c.socket?.terminate();
+    c.stream.end();
+  }
+  function handle(c: Client, route: LiveRoute, b: Fields) {
+    const user = c.who(),
+      path = b.path;
+    if (!user || typeof path !== "string" || !user.files.includes(path) || b.window !== c.id)
+      return { status: 403, body: null };
+    let doc = documents.get(path);
+    if (route === "join") {
+      if (!doc) {
+        try {
+          doc = liveDocument(folder, path, allowed, broadcast);
+        } catch {
+          return { status: 404, body: null };
+        }
+        documents.set(path, doc);
+      }
+      c.path = path;
+    }
+    if (!doc || c.path !== path) return { status: 409, body: null };
+    const scope = { workspace: folder.root, window: c.id, actor: user.session, document: path };
+    const answer = doc.handle(scope, route, b);
+    if (route === "leave") c.path = undefined;
+    return answer;
+  }
+  const local = (req: http.IncomingMessage) => {
+    const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return req.headers.host === host && req.headers.origin === `http://${host}`;
+  };
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+      if (req.headers.host !== host || (req.method !== "GET" && !local(req))) return send(res, 403, {});
+      const access = authorize(req);
+      if (!access) return send(res, 401, {});
+      if (req.method === "GET" && url.pathname === "/access")
+        return send(res, 200, { files: access.files, name: access.name });
+      if (req.method === "GET" && url.pathname === "/events") {
+        const id = url.searchParams.get("window") ?? "";
+        if (!/^[a-f0-9-]{36}$/.test(id)) return send(res, 400, {});
+        const old = clients.get(id);
+        if (old) {
+          if (old.who()?.session !== access.session) return send(res, 403, {});
+          close(old);
+        }
+        const who = () => {
+          const user = authorize(req);
+          return user?.session === access.session ? user : undefined;
+        };
+        const c: Client = { id, who, stream: res };
+        clients.set(id, c);
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+        res.write(": connected\n\n");
+        res.on("close", () => close(c));
+        return;
+      }
+      if (req.method === "GET") return file(req, res, url.pathname === "/" ? "/shared.html" : url.pathname);
+      if (req.method !== "POST" || !/^\/(join|steps|save|keep|leave|here)$/.test(url.pathname))
+        return send(res, 404, {});
+      const b = await json(req);
+      const c = clients.get(b.window);
+      if (!c || c.who()?.session !== access.session || authorize(req)?.session !== access.session)
+        return send(res, 403, {});
+      const result = handle(c, url.pathname.slice(1) as LiveRoute, b);
+      return send(res, result.status, result.body);
+    } catch {
+      return send(res, 400, {});
+    }
+  });
+  server.on("upgrade", (req, socket, head) => {
+    if (!req.url?.startsWith("/socket?")) return socket.destroy();
+    const url = new URL(req.url, "http://localhost");
+    const c = clients.get(url.searchParams.get("window") ?? "");
+    const user = authorize(req);
+    if (
+      !local(req) ||
+      url.pathname !== "/socket" ||
+      !user ||
+      !c?.path ||
+      !user.files.includes(c.path) ||
+      user.session !== c.who()?.session
+    )
+      return socket.destroy();
+    sockets.handleUpgrade(req, socket, head, (ws) => {
+      c.socket?.terminate();
+      c.socket = ws;
+      const endpoint = new WebSocketEndpoint(socketChannel(ws as unknown as globalThis.WebSocket), (route, b) =>
+        c.socket === ws && route === "steps" ? handle(c, route, b) : { status: 403, body: null },
+      );
+      c.endpoint = endpoint;
+      ws.on("error", () => ws.terminate());
+      ws.on("close", () => {
+        endpoint.dispose();
+        if (c.socket === ws) {
+          c.socket = undefined;
+          c.endpoint = undefined;
+        }
+      });
+    });
+  });
+  const timer = setInterval(() => {
+    const active = new Set<string>();
+    for (const c of clients.values()) {
+      const user = c.who();
+      if (!user || (c.path && !user.files.includes(c.path))) {
+        c.stream.write('data: {"type":"revoked"}\n\n');
+        close(c);
+      } else if (c.path) active.add(c.path);
+    }
+    for (const [path, doc] of documents) {
+      if (!active.has(path)) {
+        if (doc.head().saved) documents.delete(path);
+        continue;
+      }
+      try {
+        doc.refresh();
+      } catch {
+        broadcast({ type: "live-held", path, why: "File unavailable. Download your draft." });
+      }
+    }
+  }, 1000);
+  server.on("close", () => {
+    clearInterval(timer);
+    sockets.close();
+  });
+  server.listen(0, "127.0.0.1");
+  return {
+    server,
+    close: () => {
+      for (const c of clients.values()) close(c);
+      server.close();
+    },
+  };
+}

@@ -22,6 +22,12 @@ cp node_modules/@paperboatlab/ui/{package.json,LICENSE} "$kit/"
 cp node_modules/@paperboatlab/ui/src/{trash-server,write-server,app-server,messages-server}.{js,d.ts} "$kit/src/"
 mkdir -p "$kit/src/annotate"
 cp node_modules/@paperboatlab/ui/src/annotate/shotRule.{js,d.ts} "$kit/src/annotate/"  # app-server's screenshot rule (writeShots)
+mkdir -p "$top/node_modules/@codemirror"
+cp -r node_modules/@codemirror/state "$top/node_modules/@codemirror/"
+cp -r node_modules/@paperboatlab/collab "$top/node_modules/@paperboatlab/"
+mkdir -p "$top/node_modules/@marijn"
+cp -r node_modules/@marijn/find-cluster-break "$top/node_modules/@marijn/"
+cp -r node_modules/ws "$top/node_modules/"
 for m in $(grep -hE '^(import|export|\}).* from "[^"]+";?$|import\("[^"]+"\)' server/*.ts server/routes/*.ts | grep -oE '"[^"]+"' | tr -d '"' | grep -v -e '^node:' -e '^\.' | sort -u); do
   (cd "$top/server" && node --input-type=module -e "await import('$m')") >&2 || { echo "pack.sh: the server imports $m, which the tarball lacks" >&2; exit 1; }
 done

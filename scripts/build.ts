@@ -29,7 +29,7 @@ const page = (js: string, css: string) => `<!doctype html>
 </html>
 `;
 const options: esbuild.BuildOptions = {
-  entryPoints: [path.join(root, "client/main.tsx")],
+  entryPoints: [path.join(root, "client/main.tsx"), path.join(root, "client/shared.tsx")],
   bundle: true,
   format: "esm",
   splitting: true,
@@ -47,11 +47,15 @@ const options: esbuild.BuildOptions = {
 };
 /** index.html for a build: its entry's script and stylesheet, as esbuild named them. */
 function index(meta: esbuild.Metafile) {
-  const [js, out] = Object.entries(meta.outputs).find(([, o]) => o.entryPoint)!;
-  const rel = (p: string) => path.relative(dist, path.resolve(root, p)).split(path.sep).join("/");
-  fs.writeFileSync(path.join(dist, "index.html"), page(rel(js), rel(out.cssBundle!)));
+  for (const [js, out] of Object.entries(meta.outputs)) {
+    if (!out.entryPoint || !/(main|shared)\.tsx$/.test(out.entryPoint)) continue;
+    const name = out.entryPoint.endsWith("/shared.tsx") ? "shared" : "index";
+    const rel = (p: string) => path.relative(dist, path.resolve(root, p)).split(path.sep).join("/");
+    fs.writeFileSync(path.join(dist, `${name}.html`), page(rel(js), rel(out.cssBundle!)));
+  }
 }
 if (watch) {
+  fs.writeFileSync(path.join(dist, "shared.html"), page("shared.js", "shared.css"));
   fs.writeFileSync(path.join(dist, "index.html"), page("main.js", "main.css"));
   await (await esbuild.context(options)).watch();
   console.log("watching client/ → dist/");

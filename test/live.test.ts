@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { test } from "node:test";
+import { ChangeSet } from "@codemirror/state";
+import { Folder } from "../server/folder.ts";
+import { liveDocument } from "../server/liveDocument.ts";
+import { serveShared, type Access } from "../server/shared.ts";
+import { parseToml, writeBoard } from "../server/boardToml.ts";
+import { readBoard } from "../shared/boards.ts";
+import { launch, skip } from "./browser.ts";
+import { listening, portOf } from "./server.ts";
+
+const file = "script.jl",
+  board = ".julix/boards/plots.toml";
+const start = "\ufeffx = 1\r\ny = 2\nz = 3";
+function fixture() {
+  const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "live-")));
+  folder.create(file, start);
+  folder.create("other.jl", "a = 3\n");
+  folder.create(board, writeBoard({ name: "Plots", columns: 6, cards: [] }));
+  return folder;
+}
+
+test("a failed write is held, retried and recovered before replacement", (t) => {
+  const folder = fixture();
+  t.after(() => fs.rmSync(folder.root, { recursive: true, force: true }));
+  const scope = { workspace: folder.root, window: "one", actor: "first", document: file };
+  const doc = liveDocument(
+    folder,
+    file,
+    (s) => s.actor === scope.actor,
+    () => {},
+  );
+  const body = { ...doc.head(), steps: [ChangeSet.of({ from: 0, insert: "a" }, doc.size()).toJSON()], batch: "one" };
+  assert.equal(doc.handle({ ...scope, actor: "peer" }, "steps", body).status, 403);
+  fs.chmodSync(folder.resolve(file), 0o444);
+  assert.equal(doc.handle(scope, "steps", body).status, 200);
+  assert.equal(doc.handle(scope, "steps", body).status, 200);
+  assert.equal(doc.handle(scope, "join", {}).body?.saved, false);
+  assert.equal(folder.read(file), start);
+  fs.chmodSync(folder.resolve(file), 0o644);
+  assert.equal(doc.handle(scope, "save", body).body?.saved, true);
+  assert.equal(folder.read(file), start.replace("x", "ax"));
+  fs.chmodSync(folder.resolve(file), 0o444);
+  doc.handle(scope, "steps", { ...doc.head(), steps: [ChangeSet.of({ from: 0, insert: "b" }, doc.size()).toJSON()] });
+  fs.chmodSync(folder.resolve(file), 0o644);
+  folder.write(file, "replaced");
+  doc.refresh();
+  assert.equal(doc.head().epoch, 2);
+  assert.equal(doc.content(), "replaced");
+  const drafts = path.join(folder.data, "recovery");
+  assert.ok(
+    fs
+      .readdirSync(drafts, { recursive: true, encoding: "utf8" })
+      .some((n) => n.endsWith(".jl") && fs.readFileSync(path.join(drafts, n), "utf8") === start.replace("x", "bax")),
+  );
+  assert.equal(doc.handle(scope, "steps", body).body?.resync, true);
+  fs.unlinkSync(folder.resolve(file));
+  assert.equal(doc.handle(scope, "steps", body).status, 409);
+  assert.ok(!fs.existsSync(folder.resolve(file)));
+});
+
+export async function windows() {
+  const browser = await launch();
+  const folder = fixture();
+  const sessions = new Map<string, Access>();
+  const shared = serveShared(folder, (req) => sessions.get(req.headers.cookie ?? ""));
+  await listening(shared.server);
+  const url = `http://127.0.0.1:${portOf(shared.server)}/`;
+  async function open(name: string, color: number) {
+    const value = crypto.randomUUID();
+    sessions.set(`session=${value}`, { name, color, session: crypto.randomUUID(), files: [file, "other.jl", board] });
+    const ctx = await browser.newContext({ viewport: { width: color === 1 ? 950 : 1250, height: 540 } });
+    await ctx.addCookies([{ name: "session", value, url, httpOnly: true }]);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(7500);
+    page.on("pageerror", (e) => console.error(e.message));
+    await page.goto(url);
+    return page;
+  }
+  return {
+    url,
+    folder,
+    sessions,
+    open,
+    async close() {
+      await browser.close();
+      shared.close();
+      fs.rmSync(folder.root, { recursive: true, force: true });
+    },
+  };
+}
+test("two signed-in windows type, undo locally, reconnect, edit a Board and reopen", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  assert.equal((await fetch(`${w.url}access`)).status, 401);
+  const [a, b] = await Promise.all([w.open("Rae", 1), w.open("Sam", 2)]);
+  const editor = ".cm-content";
+  const wait = async () => {
+    for (const page of [a, b])
+      await page
+        .locator("header [role=status]")
+        .filter({ hasText: /^saved$/ })
+        .waitFor();
+  };
+  const text = async (page: typeof a) => page.locator(".cm-line").allTextContents();
+  const until = async (page: typeof a, word: string) =>
+    page.waitForFunction((word) => document.querySelector(".cm-content")?.textContent?.includes(word), word);
+  await Promise.all([a, b].map((p) => p.locator(editor).waitFor()));
+  await Promise.all(
+    [a, b].map(async (p, i) => {
+      await p.locator(editor).focus();
+      await p.keyboard.press(i ? "ControlOrMeta+End" : "ControlOrMeta+Home");
+      await p.keyboard.insertText(i ? "beta" : "alpha");
+    }),
+  );
+  await until(a, "beta");
+  await until(b, "alpha");
+  await wait();
+  assert.deepEqual(await text(a), await text(b));
+  assert.equal(w.folder.read(file), `${start.replace("x", "alphax")}beta`);
+  await a.keyboard.press("ControlOrMeta+z");
+  await b.waitForFunction(() => !document.querySelector(".cm-content")?.textContent?.includes("alpha"));
+  await wait();
+  assert.equal(w.folder.read(file), `${start}beta`);
+  await b.context().setOffline(true);
+  await b.keyboard.insertText("offline");
+  await a.keyboard.insertText("peer");
+  await a.waitForTimeout(300);
+  await b.context().setOffline(false);
+  await until(a, "offline");
+  await until(b, "peer");
+  await wait();
+  assert.deepEqual(await text(a), await text(b));
+  assert.equal(w.folder.read(file), `${start.replace("x", "peerx")}betaoffline`);
+  for (const p of [a, b]) await p.getByLabel("Shared file").selectOption(board);
+  await a.getByLabel("Variable name").fill("speed");
+  await Promise.all([a.getByText("Add variable").click(), b.getByText("Add figure").click()]);
+  await b.getByText("speed").first().waitFor();
+  await wait();
+  const cards = () => readBoard(parseToml(w.folder.read(board))).cards;
+  assert.equal(cards().length, 2);
+  await a.getByText("Undo", { exact: true }).click();
+  await wait();
+  assert.deepEqual(
+    cards().map((c) => c.kind),
+    ["figure"],
+  );
+  await a.reload();
+  await until(a, "offline");
+  assert.deepEqual(await text(a), ["peerx = 1", "y = 2", "z = 3betaoffline"]);
+});
+
+test("joining a held edit cannot claim Saved and a replacement wins after retry", { skip }, async (t) => {
+  const w = await windows();
+  t.after(() => w.close());
+  const a = await w.open("Rae", 1);
+  await a.locator(".cm-content").focus();
+  fs.chmodSync(w.folder.resolve(file), 0o444);
+  await a.keyboard.insertText("pending");
+  await a.getByText(/Write failed/).waitFor();
+  const b = await w.open("Sam", 2);
+  await b.getByText(/Write failed/).waitFor();
+  assert.equal(w.folder.read(file), start);
+  fs.chmodSync(w.folder.resolve(file), 0o644);
+  await a.getByText("Save", { exact: true }).click();
+  await b.getByText("saved", { exact: true }).waitFor();
+  assert.equal(w.folder.read(file), start.replace("x", "pendingx"));
+  w.folder.write(file, "newfile = 2\r\n");
+  for (const p of [a, b])
+    await p.waitForFunction(() => document.querySelector(".cm-content")?.textContent?.includes("newfile"));
+  await a.locator(".cm-content").focus();
+  await a.keyboard.press("ControlOrMeta+z");
+  await b.locator(".cm-content").focus();
+  await b.keyboard.insertText("p");
+  await a.waitForFunction(() => document.querySelector(".cm-content")?.textContent?.includes("pnewfile"));
+  assert.equal(w.folder.read(file), "pnewfile = 2\r\n");
+});

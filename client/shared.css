@@ -1,0 +1,33 @@
+.live-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.live-tools input,
+.live-tools select {
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  padding: 4px;
+  max-width: 32vw;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.live-tools input[type="number"] {
+  width: 60px;
+}
+.live-tools [role="status"] {
+  margin-left: auto;
+}
+#root {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+#root .pb-editor {
+  flex: 1;
+  min-height: 0;
+}
