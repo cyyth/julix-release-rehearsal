@@ -2,13 +2,7 @@ import { DocumentSession, SessionSocket, type Ask, type LiveOptions } from "@pap
 import { FormattedSession as ScriptSession } from "./scriptHistory.ts";
 import { script, boardAdapter, boardText, isBoard } from "../shared/live.ts";
 
-export function connect<T>(
-  path: string,
-  revoked: () => void,
-  refresh: () => void,
-  runtime?: (event: T) => void,
-  actor?: string,
-) {
+export function connect<T>(path: string, revoked: () => void, runtime?: (event: T) => void, actor?: string) {
   let closed = false;
   const query = new URLSearchParams();
   if (actor) query.set("actor", actor);
@@ -19,6 +13,10 @@ export function connect<T>(
   const online = () => stream.readyState === EventSource.OPEN;
   let detached = false;
   const recovery = new Set<string>();
+  const listeners = new Set<() => void>();
+  function refresh() {
+    for (const listener of listeners) listener();
+  }
   const fallback: Ask = async (route, body, keepalive) => {
     if (closed) throw new Error("Session closed");
     if (route === "keep" && typeof body.text === "string" && !recovery.has(body.text)) {
@@ -101,6 +99,15 @@ export function connect<T>(
     socket,
     id,
     recovery,
+    // A snapshot can appear or be confirmed without changing the live status.
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      const off = session.subscribe(listener);
+      return () => {
+        listeners.delete(listener);
+        off();
+      };
+    },
     async depart() {
       await session.part();
       const status = session.status();
