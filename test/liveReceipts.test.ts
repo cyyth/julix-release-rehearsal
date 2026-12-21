@@ -15,7 +15,7 @@ import { heldReply } from "./heldReply.ts";
 
 for (const success of [false, true])
   test(`a rejoin supersedes a delayed Save ${success ? "success" : "failure"} with missed notices`, async (t) => {
-    const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "reply-")));
+    const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "reply-")), { hub: true });
     const file = "example.jl";
     folder.create(file, "\ufeffa = 1\r\nb = 2");
     const cookies: string[] = [crypto.randomUUID(), crypto.randomUUID()];
@@ -34,9 +34,9 @@ for (const success of [false, true])
   });
 
 test("Board structural edits require the current decoder before any part of the batch is accepted", (t) => {
-  const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "wire-")));
+  const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "wire-")), { hub: true });
   t.after(() => fs.rmSync(folder.root, { recursive: true, force: true }));
-  const board = ".julix/boards/plots.toml";
+  const board = ".paperboat/julix/boards/plots.toml";
   const initial = writeBoard({ name: "Plots", columns: 6, cards: [] });
   folder.create(board, initial);
   const scope = { workspace: folder.root, window: "one", actor: "first", document: board };

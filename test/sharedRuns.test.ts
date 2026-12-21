@@ -37,7 +37,7 @@ test("shared Console preserves long text, plot order and errors without host det
 });
 
 function fixture(t: TestContext) {
-  const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "tickets-")));
+  const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "tickets-")), { hub: true });
   t.after(() => fs.rmSync(folder.root, { recursive: true, force: true }));
   folder.create("a.jl", "a = 1");
   return folder;
@@ -313,7 +313,7 @@ test("same-second desktop and shared figures and records survive reopening", asy
  import {JuliaSession} from "./server/session.ts";
  mock.timers.enable({apis:["Date"],now:1700000000000});
  const [root,kind,mime]=process.argv.slice(1);
- const s=new JuliaSession(new Folder(root),new Control(),()=>{});
+ const s=new JuliaSession(new Folder(root,{hub:true}),new Control(),()=>{});
  s.open=async()=>({source:"a.jl",lease:{},rt:{request:async()=>({data:{[mime]:kind}})}});
  const run=s.run("file","a.jl",kind,1,undefined,kind==="desktop"?undefined:()=>true);
  await s.queue;
