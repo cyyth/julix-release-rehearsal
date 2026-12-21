@@ -200,6 +200,14 @@ test("an unavailable explicit open stays empty until a granted file is deliberat
 test("the gateway grants editing separately, with one sign-in for all three apps", options, async (t) => {
   const w = await fixture(t, false);
   const { page, sockets, requests } = await w.signIn("Rae");
+  const runtimes = page.locator("header.bar .runtimes-key");
+  assert.equal(await runtimes.count(), 1);
+  await runtimes.getByRole("button", { name: "Runtimes" }).click();
+  await page
+    .getByRole("dialog", { name: "Runtimes" })
+    .getByText("Edit only. Running Julia needs host permission.")
+    .waitFor();
+  await page.keyboard.press("Escape");
   for (const mount of ["malachite", "simplicial"])
     assert.equal((await page.request.get(`${w.base}/${mount}/`)).status(), 200);
   assert.equal((await page.request.get(`${w.url}api/file?path=other.jl`)).status(), 404);
@@ -239,8 +247,9 @@ test("the gateway grants editing separately, with one sign-in for all three apps
   await page.getByRole("menubar").getByText("Kernel", { exact: true }).click();
   assert.ok(await page.getByRole("menuitem", { name: /^Run first.jl/ }).isDisabled());
   await page.keyboard.press("Escape");
-  assert.ok(!requests.some((r) => /\/(run|segment|variable|cancel)$/.test(r)));
   const window = windowOf(sockets);
+  assert.ok(!requests.some((r) => /\/(run|segment|variable|cancel|start)$/.test(r)));
+  assert.equal(await post(page, "start", { window }), 403);
   assert.equal(await post(page, "join", { window, path: "other.jl" }), 403);
   assert.equal(await post(page, "run", { window, path: script, execute: true }), 403);
   assert.equal(await post(page, "segment", { window, path: script, kind: "cell", line: 1 }), 403);
@@ -1216,6 +1225,27 @@ test("shared Run cell executes just its saved cell and keeps the ordinary editor
   const { page: a } = await w.signIn("Rae");
   const cell = a.locator(".ed").getByRole("button", { name: "Run cell", exact: true });
   await saved(a);
+  const runtimes = a.locator("header.bar .runtimes-key");
+  assert.equal(await runtimes.count(), 1);
+  await runtimes.locator("button").click();
+  const peek = a.getByRole("dialog", { name: "Runtimes" });
+  await peek.getByText("Shared Julia session", { exact: true }).waitFor();
+  await peek.locator(".runtime").waitFor();
+  assert.match(await peek.locator(".runtime").first().innerText(), /Julia|starting|Precompiling/);
+  assert.doesNotMatch(
+    await peek.locator(".runtime").first().innerText(),
+    /lease|runtime\.sock|\/(home|Users|tmp|var|private|run)\//i,
+  );
+  await a.keyboard.press("Escape");
+  await a.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { runtimeProgress: string[] }).runtimeProgress = seen;
+    new MutationObserver(() => {
+      const runs = document.querySelectorAll(".crun");
+      const text = runs.item(runs.length - 1)?.textContent;
+      if (text) seen.push(text);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   assert.equal(
     await a
       .locator(".ed")
@@ -1232,12 +1262,44 @@ test("shared Run cell executes just its saved cell and keeps the ordinary editor
     }
   }
   await result("one.txt");
+  const progress = await a.evaluate(() => (window as unknown as { runtimeProgress: string[] }).runtimeProgress);
+  assert.ok(progress.length > 0, "the first run reports progress");
+  assert.ok(
+    !progress.some((text) => /· running\b[\s\S]*waiting for Julia to start/.test(text)),
+    "a run that started no longer reports queued startup",
+  );
   assert.equal(fs.existsSync(w.here("two.txt")), false);
   fs.unlinkSync(w.here("one.txt"));
   await a.locator(".cm-line").filter({ hasText: "two.txt" }).click();
   await a.keyboard.press("ControlOrMeta+Enter");
   await result("two.txt");
   assert.equal(fs.existsSync(w.here("one.txt")), false);
+  fs.unlinkSync(w.here("two.txt"));
+
+  // The collapsed Run key opens the ordinary notch; its play key runs the whole file, matching F5.
+  const notch = a.locator(".notch");
+  if ((await notch.getAttribute("data-open")) !== null) await a.keyboard.press("Escape");
+  await a.locator(".notch:not([data-open]) .notch-peek").click();
+  const controls = notch.locator(".notch-full");
+  await controls.getByRole("button", { name: /^Run\b(?! cell)/ }).click();
+  await result("one.txt");
+  await result("two.txt");
+  await a
+    .locator(".crun")
+    .last()
+    .getByText(/· done\b/)
+    .waitFor();
+
+  fs.unlinkSync(w.here("one.txt"));
+  fs.unlinkSync(w.here("two.txt"));
+  await a.keyboard.press("F5");
+  await result("one.txt");
+  await result("two.txt");
+  await a
+    .locator(".crun")
+    .last()
+    .getByText(/· done\b/)
+    .waitFor();
 });
 
 for (const { kind, text, eol } of replacements)

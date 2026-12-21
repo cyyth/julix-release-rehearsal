@@ -77,6 +77,143 @@ async function until(done: () => boolean) {
   }
 }
 
+test("shared startup exposes safe progress and can retry after a failed start", async (t) => {
+  const folder = fixture(t);
+  const control = new Control();
+  const user = { session: crypto.randomUUID(), execute: true, name: "Sam", color: 1, files: ["a.jl"] };
+  let q!: ReturnType<typeof sharedRuns>;
+  let attempts = 0;
+  const notices: Array<ReturnType<ReturnType<typeof sharedRuns>["list"]>> = [];
+  t.mock.method(
+    JuliaSession.prototype as unknown as { open: () => unknown },
+    "open",
+    async function (this: JuliaSession) {
+      attempts++;
+      this.state = "starting";
+      this.step = "Precompiling";
+      q && notices.push(q.list(user));
+      await Promise.resolve();
+      if (attempts === 1) {
+        this.error = "sensitive startup details";
+        this.state = "stopped";
+        this.step = undefined;
+        q && notices.push(q.list(user));
+        throw new Error("sensitive startup details");
+      }
+      this.error = undefined;
+      this.runtimeInfo = { version: "1.11.9", backend: "podman" };
+      this.state = "running";
+      this.step = undefined;
+      q && notices.push(q.list(user));
+      return { source: "a.jl", lease: { id: "test-lease" }, rt: { request: async () => ({}) } };
+    },
+  );
+  q = sharedRuns(folder, control, () => {});
+
+  q.start();
+  await until(() => q.list(user).session.failed);
+  assert.deepEqual(q.list(user).session, { state: "stopped", failed: true });
+  assert.deepEqual(notices[0].session, { state: "starting", failed: false, detail: "Precompiling" });
+
+  q.start();
+  await until(() => q.list(user).session.state === "running");
+  assert.equal(attempts, 2);
+  assert.deepEqual(q.list(user).session, {
+    state: "running",
+    failed: false,
+    version: "1.11.9",
+    backend: "podman",
+  });
+  q.close();
+});
+
+test("an idle shared run skips a false queue notification", async (t) => {
+  const folder = fixture(t);
+  const control = new Control();
+  const user = { session: crypto.randomUUID(), execute: true, name: "Sam", color: 1, files: ["a.jl"] };
+  const doc = liveDocument(
+    folder,
+    "a.jl",
+    () => true,
+    () => {},
+  );
+  let q: ReturnType<typeof sharedRuns>;
+  const snapshots: string[][] = [];
+  q = sharedRuns(folder, control, () => snapshots.push(q.list(user).runs.map((run) => run.state)));
+  t.mock.method(JuliaSession.prototype as unknown as { open: () => unknown }, "open", async () => ({
+    source: "a.jl",
+    lease: { id: "lease" },
+    rt: { request: async () => ({}) },
+  }));
+  assert.equal(
+    q.submit(() => user, doc, { ...doc.head(), request: crypto.randomUUID() }),
+    200,
+  );
+  await until(() => q.list(user).runs[0]?.state === "done");
+  await delay(5);
+  assert.ok(
+    snapshots.every((states) => !states.includes("queued")),
+    JSON.stringify(snapshots),
+  );
+  q.close();
+});
+
+test("shared runs keep FIFO order and only their owner can cancel queued work", async (t) => {
+  const folder = fixture(t);
+  const control = new Control();
+  const firstUser = { session: crypto.randomUUID(), execute: true, name: "Sam", color: 1, files: ["a.jl"] };
+  const secondUser = { session: crypto.randomUUID(), execute: true, name: "Rae", color: 2, files: ["a.jl"] };
+  const doc = liveDocument(
+    folder,
+    "a.jl",
+    () => true,
+    () => {},
+  );
+  const firstStarted = latch();
+  const releaseFirst = latch();
+  let evaluated = 0;
+  const q = sharedRuns(folder, control, () => {});
+  t.mock.method(JuliaSession.prototype as unknown as { open: () => unknown }, "open", async () => ({
+    source: "a.jl",
+    lease: { id: "lease" },
+    rt: {
+      request: async () => {
+        evaluated++;
+        if (evaluated === 1) {
+          firstStarted.release();
+          await releaseFirst.wait;
+        }
+        return {};
+      },
+    },
+  }));
+  assert.equal(
+    q.submit(() => firstUser, doc, { ...doc.head(), request: crypto.randomUUID() }),
+    200,
+  );
+  await firstStarted.wait;
+  assert.equal(
+    q.submit(() => secondUser, doc, { ...doc.head(), request: crypto.randomUUID() }),
+    200,
+  );
+  const pending = q.list(firstUser).runs;
+  assert.deepEqual(
+    pending.map((run) => run.state),
+    ["running", "queued"],
+  );
+  assert.equal(q.cancel(firstUser, pending[1].id), 403);
+  assert.equal(q.cancel(secondUser, pending[1].id), 200);
+  assert.equal(q.list(firstUser).runs[1].state, "cancelled");
+  releaseFirst.release();
+  await until(() => q.list(firstUser).runs.every((run) => run.state === "done" || run.state === "cancelled"));
+  assert.deepEqual(
+    q.list(firstUser).runs.map((run) => run.state),
+    ["done", "cancelled"],
+  );
+  assert.equal(evaluated, 1);
+  q.close();
+});
+
 for (const result of ["done", "cancelled", "failed"])
   test(`an interrupt request preserves the evaluation result: ${result}`, async (t) => {
     const gate = latch(),

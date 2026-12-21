@@ -96,7 +96,7 @@ export function TopBar({
       {guest?.tools}
       <span className="bend">
         {guest?.hub && <HubPeople hub={guest.hub} open={guest.open} />}
-        {!guest && <JuliaRuntimes running={running} starting={session === "starting"} version={peekVersion} />}
+        <JuliaRuntimes guest={guest} running={running} starting={session === "starting"} version={peekVersion} />
         <Notifications {...notes} />
         {board && (
           <Key
