@@ -14,17 +14,20 @@ const reply = (status: number, body: Fields = {}): Answer => ({ status, body });
 
 export function destination(folder: Folder, file: string) {
   const parts = file.split("/");
+  const board = folder.hub
+    ? file.startsWith(".paperboat/julix/boards/") && parts.length === 4 && isBoardFile(parts[3].slice(0, -5))
+    : file.startsWith(".julix/boards/") && parts.length === 3 && isBoardFile(parts[2].slice(0, -5));
   if (
     parts.some((p) => !p || p === ".." || p === "." || p.includes("\\")) ||
-    (isBoard(file)
-      ? !file.endsWith(".toml") || parts.length !== 3 || !isBoardFile(parts[2].slice(0, -5))
-      : !file.endsWith(".jl") || parts.some((p) => p.startsWith(".")))
+    (isBoard(file) ? !board || !file.endsWith(".toml") : !file.endsWith(".jl") || parts.some((p) => p.startsWith(".")))
   )
     throw new Error("Invalid destination");
-  for (let i = 1; i < parts.length; i++) {
-    const dir = path.join(folder.root, ...parts.slice(0, i));
-    if (fs.existsSync(path.join(dir, ".malachite", "hub.toml")) || fs.existsSync(path.join(dir, "hub.toml")))
-      throw new Error("Nested hub");
+  if (!board) {
+    for (let i = 1; i < parts.length; i++) {
+      const dir = path.join(folder.root, ...parts.slice(0, i));
+      if (fs.existsSync(path.join(dir, ".paperboat", "hub.toml")) || fs.existsSync(path.join(dir, "hub.toml")))
+        throw new Error("Nested hub");
+    }
   }
   const abs = folder.writable(file);
   if (fs.realpathSync(abs) !== abs || !fs.statSync(abs).isFile()) throw new Error("Invalid file");

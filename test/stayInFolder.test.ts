@@ -389,7 +389,7 @@ if (args[0] === "package" && args[1] === "make") {
 } else console.log(args[0] === "settings" ? "{}" : "[]");
 `,
   );
-  write(at(".malachite/hub.toml"), 'id = "h_pump"\nname = "Pump study"\nschema = 3\n');
+  write(at(".paperboat/hub.toml"), 'id = "h_pump"\nname = "Pump study"\nschema = 3\n');
   write(at("a.jl"), "a\n");
   fs.mkdirSync(out);
   fs.mkdirSync(at("made"));

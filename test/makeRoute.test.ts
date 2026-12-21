@@ -267,7 +267,7 @@ test("Make a package in a hub: packages/<name> there through --hub, installed fr
 }, async () => {
   const dir = tempDir("julix-make-hub-");
   write(dir, {
-    ".malachite/hub.toml": 'id = "h_pump"\nname = "Pump study"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_pump"\nname = "Pump study"\nschema = 3\n',
     "src/fit.jl": "fit(x) = 2x\n",
   });
   const { bin, said } = standIn(dir);

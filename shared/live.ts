@@ -128,4 +128,5 @@ export const boardAdapter = createCanvasAdapter((state) => {
     return false;
   }
 });
-export const isBoard = (file: string) => file.startsWith(".julix/boards/");
+export const isBoard = (file: string) =>
+  file.startsWith(".paperboat/julix/boards/") || file.startsWith(".julix/boards/");

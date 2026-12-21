@@ -176,7 +176,7 @@ export function serve(
   };
   /** The known hub whose folder holds `p` (or is it). */
   const hubOf = async (p: string) => (await userHubs()).find((h) => !h.missing && within(real(h.path), p));
-  /** A folder: a hub when it is one's folder, else a plain folder. A hub is known by its own `.malachite/hub.toml`
+  /** A folder: a hub when it is one's folder, else a plain folder. A hub is known by its own `.paperboat/hub.toml`
    *  (hubAt), so a hub list that is slow or fails never opens it as a plain folder; only an old hub (its `hub.toml`
    *  at the top) waits for the list: the CLI takes seconds to answer. An example's is no hub of the user's. */
   const openFolder = async (p: string) => {

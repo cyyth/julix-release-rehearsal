@@ -19,8 +19,8 @@ test("Make a package from these…: two scripts chosen in Files, made in the hub
   const hub = path.join(tmp, "hub"),
     cli = path.join(tmp, "paperboat"),
     said = path.join(tmp, "said");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_pump"\nname = "Pump study"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_pump"\nname = "Pump study"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "fit.jl"), "fit(x) = 2x\n");
   fs.writeFileSync(path.join(hub, "plot.jl"), "show_fit() = 1\n");
   fs.writeFileSync(path.join(hub, "notes.txt"), "a note\n");

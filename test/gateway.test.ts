@@ -21,7 +21,7 @@ import { heldReply } from "./heldReply.ts";
 import { replacements, savedBytes } from "./scriptSaveFixture.ts";
 
 const gateway = process.env.JULIX_SHARE_GATEWAY;
-const board = ".julix/boards/plots.toml";
+const board = ".paperboat/julix/boards/plots.toml";
 const script = "first.jl";
 const start = "\ufeffkeep = 7\r\nspeed = 4";
 const options = { skip: skip || !gateway, timeout: 240000 };
@@ -30,8 +30,8 @@ test("the private mount checks file boundaries and never exposes a desktop route
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "private-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.writeFileSync(path.join(root, script), start);
-  fs.mkdirSync(path.join(root, "nested", ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(root, "nested", ".malachite", "hub.toml"), "schema = 3");
+  fs.mkdirSync(path.join(root, "nested", ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(root, "nested", ".paperboat", "hub.toml"), "schema = 3");
   fs.writeFileSync(path.join(root, "nested", script), start);
   const grant = { files: [script], execute: false };
   const person = { actor: "current", name: "Rae", color: 1, session: crypto.randomUUID() };
@@ -63,8 +63,8 @@ async function fixture(t: TestContext, execute: boolean) {
   const codes = await import(
     pathToFileURL(path.join(process.env.PAPERBOAT_HOME!, "apps/malachite/server/shareCode.ts")).href
   );
-  fs.mkdirSync(here(".malachite"));
-  fs.writeFileSync(here(".malachite/hub.toml"), `schema = 3\nname = "Test"\nid = "${hub}"\n`);
+  fs.mkdirSync(here(".paperboat"));
+  fs.writeFileSync(here(".paperboat/hub.toml"), `schema = 3\nname = "Test"\nid = "${hub}"\n`);
   fs.appendFileSync(
     path.join(process.env.PAPERBOAT_HOME!, "hubs.toml"),
     `\n[[hub]]\nid = "${hub}"\npath = ${JSON.stringify(root)}\nplace = "local"\n`,

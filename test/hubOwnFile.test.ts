@@ -1,5 +1,5 @@
 // A hub on a synced drive (Google Drive, Dropbox): `paperboat hub list` may be slow, fail, or call the hub missing for
-// a moment while its files are busy. Julix knows a hub by its own `.malachite/hub.toml`, so Malachite's Open in Julix
+// a moment while its files are busy. Julix knows a hub by its own `.paperboat/hub.toml`, so Malachite's Open in Julix
 // always opens the hub, never its folder as a plain one, and a file inside it always opens with the hub as the folder.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,13 +9,13 @@ import { hubAbove, hubAt } from "../server/hubs.ts";
 import { fakeCli, tempDir } from "./helpers.ts";
 import { startServer } from "./server.ts";
 
-/** A hub at `dir`: its `.malachite/hub.toml`, a script in a folder of it. */
+/** A hub at `dir`: its `.paperboat/hub.toml`, a script in a folder of it. */
 function makeHub(dir: string) {
-  fs.mkdirSync(path.join(dir, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(dir, ".paperboat"), { recursive: true });
   fs.mkdirSync(path.join(dir, "sub"), { recursive: true });
   fs.writeFileSync(
-    path.join(dir, ".malachite", "hub.toml"),
-    '# A Malachite hub\nid = "h_drive"\nname = "morph \\"test\\"" # its name\nschema = 3\n',
+    path.join(dir, ".paperboat", "hub.toml"),
+    '# A Paperboat hub\nid = "h_drive"\nname = "morph \\"test\\"" # its name\nschema = 3\n',
   );
   fs.writeFileSync(path.join(dir, "script.jl"), "# script.jl\n");
   fs.writeFileSync(path.join(dir, "sub", "fit.jl"), "2\n");
@@ -41,8 +41,13 @@ test("hubAt and hubAbove read the hub from its own hub.toml", () => {
       undefined,
       "an example's is passed by",
     );
-    fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'name = "no id"\n');
+    fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'name = "no id"\n');
     assert.equal(hubAt(hub), undefined, "a hub.toml with no id names no hub");
+    // legacy .malachite/hub.toml is not recognized
+    const legacy = path.join(tmp, "legacy");
+    fs.mkdirSync(path.join(legacy, ".malachite"), { recursive: true });
+    fs.writeFileSync(path.join(legacy, ".malachite", "hub.toml"), 'id = "h_old"\nname = "Old"\n');
+    assert.equal(hubAt(legacy), undefined, "legacy .malachite/hub.toml is ignored");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

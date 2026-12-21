@@ -30,7 +30,7 @@ const TRASH_IDS: Record<string, MessageId> = {
   "trash-gone": "julix.msg.not-in-trash",
 };
 
-const HIDDEN = new Set([".julix", ".git", "node_modules", ".DS_Store"]);
+const HIDDEN = new Set([".julix", ".paperboat", ".git", "node_modules", ".DS_Store"]);
 /** How long the trash keeps things: 30 days in a plain folder; in a hub, the hub's `keep` (null: until emptied). */
 const PLAIN_KEEP = 30 * 86400_000;
 const HUB_KEEP: Record<string, number | null> = { "90d": 90 * 86400_000, "1y": 365 * 86400_000, always: null };
@@ -105,14 +105,15 @@ export class Folder {
   readonly name: string;
   /** The whole folder is an example's: nothing in it is written. */
   readonly readOnly: boolean;
-  /** Where Julix keeps what it makes (figures, the trash): `.julix/`, or a scratch folder for an example. */
+  /** Where Julix keeps what it makes (figures, the trash): `.julix/` in a plain folder, `.paperboat/julix/` in a hub,
+   *  or a scratch folder for an example. */
   readonly data: string;
   /** What `data` must really lie in: the opened folder; an example's scratch folder itself. */
   readonly dataRoot: string;
-  /** A Malachite hub: its trash is the hub's, shared by every app. */
+  /** A hub: its trash is the hub's, shared by every app. */
   readonly hub: boolean;
   private locked: (abs: string) => boolean;
-  /** The trash, in the format every app writes (the kit's trash-server): the hub's `.malachite/trash/` in a hub,
+  /** The trash, in the format every app writes (the kit's trash-server): the hub's `.paperboat/trash/` in a hub,
    *  else `.julix/trash/` (or an example's scratch folder). */
   private bin: FolderTrash;
 
@@ -126,12 +127,17 @@ export class Folder {
     this.name = path.basename(this.root);
     this.locked = opts.locked ?? (() => false);
     this.readOnly = this.locked(this.root);
-    this.data = this.readOnly && opts.scratch ? opts.scratch(this.root) : path.join(this.root, ".julix");
-    this.dataRoot = this.readOnly ? this.data : this.root;
     this.hub = !!opts.hub && !this.readOnly;
+    this.data =
+      this.readOnly && opts.scratch
+        ? opts.scratch(this.root)
+        : this.hub
+          ? path.join(this.root, ".paperboat", "julix")
+          : path.join(this.root, ".julix");
+    this.dataRoot = this.readOnly ? this.data : this.root;
     this.bin = new FolderTrash({
       root: this.root,
-      dir: this.hub ? path.join(this.root, ".malachite", "trash") : path.join(this.data, "trash"),
+      dir: this.hub ? path.join(this.root, ".paperboat", "trash") : path.join(this.data, "trash"),
       actor: "Julix",
     });
   }
@@ -250,7 +256,7 @@ export class Folder {
       return (
         HUB_KEEP[
           /^\s*keep\s*=\s*"([^"]*)"/m.exec(
-            fs.readFileSync(path.join(this.root, ".malachite", "hub.toml"), "utf8"),
+            fs.readFileSync(path.join(this.root, ".paperboat", "hub.toml"), "utf8"),
           )?.[1] ?? "always"
         ] ?? null
       );

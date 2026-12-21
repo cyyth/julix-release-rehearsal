@@ -5,7 +5,7 @@ import os from "node:os";
 import { test } from "node:test";
 import { CANVAS_WIRE_VERSION } from "@paperboatlab/collab/canvas";
 import { Folder } from "../server/folder.ts";
-import { liveDocument } from "../server/liveDocument.ts";
+import { destination, liveDocument } from "../server/liveDocument.ts";
 import { serveShared } from "../server/shared.ts";
 import { writeBoard, parseToml } from "../server/boardToml.ts";
 import { readBoard } from "../shared/boards.ts";
@@ -64,4 +64,18 @@ test("Board structural edits require the current decoder before any part of the 
   assert.equal(submit(remove).status, 200);
   assert.equal(doc.head().version, 2);
   assert.equal(folder.read(board), initial);
+});
+
+test("hub board destinations require .paperboat/julix/boards/ with no .julix/boards/ fallback", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hub-dest-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".paperboat", "hub.toml"), 'id = "h_dest"\nschema = 3\n');
+  const hub = new Folder(root, { hub: true });
+  const hubBoard = ".paperboat/julix/boards/plots.toml";
+  const legacyBoard = ".julix/boards/plots.toml";
+  hub.create(hubBoard, writeBoard({ name: "Plots", columns: 6, cards: [] }));
+  hub.create(legacyBoard, writeBoard({ name: "Legacy", columns: 6, cards: [] }));
+  assert.equal(destination(hub, hubBoard), path.join(hub.root, hubBoard));
+  assert.throws(() => destination(hub, legacyBoard), /Invalid destination/);
 });

@@ -34,6 +34,7 @@ export async function shownNow(
   c: BoardCard,
   o: {
     file: string;
+    hub?: boolean;
     figures: readonly Figure[];
     variables: ReadonlyMap<string, Variable>;
     pinned: (c: BoardCard) => Promise<Pinned | null>;
@@ -43,7 +44,7 @@ export async function shownNow(
   try {
     if (c.pinned) {
       const pin = await o.pinned(c);
-      return pinFits(c, pin) ? pin : { why: pinGone(c, o.file) };
+      return pinFits(c, pin) ? pin : { why: pinGone(c, o.file, o.hub) };
     }
     if (c.kind === "variable") {
       const v = o.variables.get(c.name ?? "");
@@ -114,7 +115,7 @@ export async function saveBoard(
     });
     if (!chosen) return;
     const target = /\.pbr$/i.test(chosen) ? chosen : `${chosen}.pbr`;
-    const o = { file, figures, variables, pinned, lastRun };
+    const o = { file, hub: ws?.kind === "hub", figures, variables, pinned, lastRun };
     const cards = await Promise.all(board.cards.map(async (c) => [c.id, await shownNow(c, o)] as const));
     // the scripts its figures came from, as they are now
     const scripts = [...new Set(board.cards.flatMap((c) => (c.kind !== "variable" && c.script ? [c.script] : [])))];

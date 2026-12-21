@@ -61,7 +61,7 @@ async function makeOrDry({ body, url, folder, ws, madeHere }: FolderCtx) {
   const manifest = path.join(inHub ? path.join(folder.root, "packages") : to, name, "paperboat-package.toml");
   if (inHub) {
     checkWithin(folder.root, manifest);
-    checkWithin(folder.root, path.join(folder.root, ".malachite", "hub.toml"));
+    checkWithin(folder.root, path.join(folder.root, ".paperboat", "hub.toml"));
   } else staysIn(folder.root, manifest);
   const made = await make(cli(5 * 60_000), {
     name,

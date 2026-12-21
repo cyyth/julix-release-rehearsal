@@ -62,14 +62,14 @@ export const cli = (timeout: number) => (args: string[]) =>
     throw cliFailed(e);
   });
 
-/** The hub a folder is by its own `.malachite/hub.toml`: its id and name (the folder's name when it has none), or
+/** The hub a folder is by its own `.paperboat/hub.toml`: its id and name (the folder's name when it has none), or
  *  undefined when it has no such file or the file names no id. Read from the folder, never from `hub list`: a list
  *  that is slow, fails or calls the hub missing (a hub on a synced drive, its files busy) must not turn the hub into
  *  a plain folder. */
 export function hubAt(dir: string): { id: string; name: string; path: string } | undefined {
   let text: string;
   try {
-    text = fs.readFileSync(path.join(dir, ".malachite", "hub.toml"), "utf8");
+    text = fs.readFileSync(path.join(dir, ".paperboat", "hub.toml"), "utf8");
   } catch {
     return undefined;
   }

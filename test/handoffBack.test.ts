@@ -15,8 +15,8 @@ test("?open= with a path in the folder Julix started on: back to that folder (it
   const tmp = tempDir("julix-handoff-");
   const hub = path.join(tmp, "morph_test"),
     other = path.join(tmp, "other");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_back"\nname = "morph_test"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_back"\nname = "morph_test"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "script.jl"), "# script.jl\n");
   fs.mkdirSync(other);
   fs.writeFileSync(path.join(other, "a.jl"), "x = 1\n");
