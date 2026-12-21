@@ -79,3 +79,28 @@ test("hub board destinations require .paperboat/julix/boards/ with no .julix/boa
   assert.equal(destination(hub, hubBoard), path.join(hub.root, hubBoard));
   assert.throws(() => destination(hub, legacyBoard), /Invalid destination/);
 });
+
+test("a grant never reaches the hub's own files: only a script and a Board of Julix's folder can be shared", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hub-own-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const hub = new Folder(root, { hub: true });
+  const own = [
+    ".paperboat/hub.toml",
+    ".paperboat/reader.toml",
+    ".paperboat/trash/2026-12-21T10-00-00-000Z-a1b2c3/gone.jl",
+    ".paperboat/trash/2026-12-21T10-00-00-000Z-a1b2c3/trashed.json",
+    ".paperboat/julix/figures/r1/run.json",
+    ".paperboat/julix/recovery/a1/b2.jl",
+    ".paperboat/julix/boards/plots/c1.json",
+    ".paperboat/julix/boards/plots.json",
+    ".paperboat/julix/boards/../../hub.toml",
+    ".paperboat/julix/boards/.toml",
+    ".paperboat/x.jl",
+    ".julix/boards/plots.toml",
+    ".malachite/hub.toml",
+  ];
+  for (const file of own) {
+    hub.create(file, "a = 1\n");
+    assert.throws(() => destination(hub, file), /Invalid destination/, file);
+  }
+});
