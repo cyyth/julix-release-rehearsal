@@ -15,6 +15,8 @@ import { bundled } from "./bundle.ts";
 import { tempDir } from "./helpers.ts";
 import type * as Kit from "./pbrKit.ts";
 
+const { seriesLayerColor } = await bundled<typeof import("../client/seriesColor.ts")>("client/seriesColor.ts");
+
 const meta: SeriesMeta = {
   name: "u",
   unit: "V",
@@ -55,18 +57,63 @@ test("series channels are row-major, including singleton dimensions, without fla
   assert.equal(sample.channels[0].unit, "V");
   assert.equal(sample.channels[0].label, "command");
   assert.deepEqual(sample.meta?.events, meta.events);
-  const layers = seriesLayers(sample, 200, () => "ink");
+  const requested: number[] = [];
+  const layers = seriesLayers(sample, 200, (i) => {
+    requested.push(i);
+    return i < 0 ? "muted" : `channel-${i}`;
+  });
   assert.deepEqual(
     layers.map((l) => l.kind),
     ["stairs", "vlines"],
   );
-  assert.ok(layers[0].kind === "stairs");
-  assert.deepEqual(layers[0].x, [0, 1, 1, 1, 1, 2, 2]);
-  assert.deepEqual(layers[0].y, [0, 0, 0, 0, 1, 1, NaN]);
+  assert.deepEqual(requested, [0, -1]);
+  const [trace, event] = layers;
+  assert.ok(trace.kind === "stairs");
+  if (trace.kind === "stairs") {
+    assert.equal(trace.color, "channel-0");
+    assert.deepEqual(trace.x, [0, 1, 1, 1, 1, 2, 2]);
+    assert.deepEqual(trace.y, [0, 0, 0, 0, 1, 1, NaN]);
+  }
+  if (event.kind === "vlines") assert.equal(event.color, "muted");
   assert.equal(
     seriesLayers({ ...sample, meta: { ...meta, interpolation: "none" } }, 100, () => "ink")[0].kind,
     "scatter",
   );
+});
+
+test("series channels use the public kit colors and event markers keep muted theme ink", () => {
+  const oldDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const oldComputedStyle = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+  const root = { dataset: { theme: "light" } } as unknown as HTMLElement;
+  const tokens = new Map([
+    ["--series-1", "#123456"],
+    ["--series-2", "#abcdef"],
+    ["--text-muted", "#445566"],
+    ["--grey-650", "#55554f"],
+    ["--night-650", "#bdbdb8"],
+  ]);
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { documentElement: root } });
+  Object.defineProperty(globalThis, "getComputedStyle", {
+    configurable: true,
+    value: () => ({ getPropertyValue: (name: string) => tokens.get(name) ?? "" }),
+  });
+  try {
+    assert.equal(seriesLayerColor(0, root), "#123456");
+    assert.equal(seriesLayerColor(7, root), "#abcdef");
+    assert.equal(seriesLayerColor(-1, root), "#445566");
+    tokens.delete("--text-muted");
+    assert.equal(seriesLayerColor(-1, root), "#55554f");
+    root.dataset.theme = "dark";
+    assert.equal(seriesLayerColor(-1, root), "#bdbdb8");
+    tokens.set("--series-1", "#654321");
+    assert.equal(seriesLayerColor(6, root), "#654321");
+    assert.equal(seriesLayerColor(2, root), "#1baf7a");
+  } finally {
+    if (oldDocument) Object.defineProperty(globalThis, "document", oldDocument);
+    else Reflect.deleteProperty(globalThis, "document");
+    if (oldComputedStyle) Object.defineProperty(globalThis, "getComputedStyle", oldComputedStyle);
+    else Reflect.deleteProperty(globalThis, "getComputedStyle");
+  }
 });
 test("edits address one field or cells, with time in column zero", () => {
   assert.ok(

@@ -12,6 +12,7 @@ import { usePage } from "./state/page.tsx";
 import { lastFigure } from "./state/figures.ts";
 import type { Run } from "../shared/types.ts";
 import { tabsReducer } from "./state/tabs.ts";
+import { initialGuestPath, parseScalarInput } from "./guestInput.ts";
 
 type HubEntry = Omit<Entry, "children"> & { minor?: boolean; children?: HubEntry[] };
 export type Access = { files: string[]; actor?: string; name: string };
@@ -47,10 +48,11 @@ export function useGuest(access: Access | undefined, figureMade: (run: string) =
     state: { tabs },
     dispatch,
   } = usePage();
-  const [target, select] = useState(() => ({
-    path: access?.files.find((f) => f === new URLSearchParams(location.search).get("open")) ?? access?.files[0] ?? null,
-  }));
+  const [target, select] = useState(() =>
+    initialGuestPath(access?.files ?? [], new URLSearchParams(location.search).get("open")),
+  );
   const { path } = target;
+  const unavailable = target.unavailable || (!!path && !access?.files.includes(path));
   const [revoked, stop] = useState(false);
   const hub = useSharedHub(access ? "julix" : undefined, path);
   const [listed, setListed] = useState<HubEntry[]>([]);
@@ -102,7 +104,7 @@ export function useGuest(access: Access | undefined, figureMade: (run: string) =
   const leaving = useRef(false);
   useEffect(() => {
     const { path } = target;
-    if (!access || !path || revoked) return;
+    if (!access || !path || !access.files.includes(path) || revoked) return;
     if (!isBoard(path)) dispatch({ type: "tabs/open", path, keep: true });
     const c = connect<RuntimeView>(path, () => stop(true), showRuntime, access.actor);
     set(c);
@@ -180,10 +182,10 @@ export function useGuest(access: Access | undefined, figureMade: (run: string) =
       previousPlot.current = latest?.run ?? null;
     }
   }, [access, runtime, dispatch]);
-  const queue = useQueue(connection, runtime);
+  const queue = useQueue(connection, runtime, path, access?.files ?? []);
   if (!access) return;
   const { files, actor } = access;
-  const active = connection?.session.path === path ? connection : undefined;
+  const active = access?.files.includes(path ?? "") && connection?.session.path === path ? connection : undefined;
   const session = active?.session;
   const s = session?.status();
   const board = files.find(isBoard);
@@ -217,7 +219,11 @@ export function useGuest(access: Access | undefined, figureMade: (run: string) =
         if (active && !refused && !(await active.depart())) return;
         set(undefined);
         if (!next) showRuntime({});
-        select({ path: next });
+        const url = new URL(location.href);
+        if (next) url.searchParams.set("open", next);
+        else url.searchParams.delete("open");
+        history.replaceState(history.state, "", url);
+        select({ path: next, unavailable: false });
       } finally {
         if (root) root.inert = false;
         leaving.current = false;
@@ -247,7 +253,7 @@ export function useGuest(access: Access | undefined, figureMade: (run: string) =
       {refused ? (
         <div className="board-bad" role="alert">
           <p>Cannot open {path}. Ask the host to check the file and its Board name, then retry.</p>
-          <Key onClick={() => select({ path })}>Retry Board</Key>
+          <Key onClick={() => select({ path, unavailable: false })}>Retry Board</Key>
         </div>
       ) : (
         <p role="status">
@@ -298,6 +304,7 @@ export function useGuest(access: Access | undefined, figureMade: (run: string) =
     navigate,
     tree,
     files,
+    unavailable,
     connection: active,
     visible,
     tools,
@@ -393,29 +400,47 @@ function SignOut({ connection, stop }: { connection?: Connection; stop: () => vo
   );
 }
 
-function useQueue(connection: Connection | undefined, runtime: RuntimeView) {
+function useQueue(connection: Connection | undefined, runtime: RuntimeView, path: string | null, files: string[]) {
   const [message, setMessage] = useState("");
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
-  const [retry, setRetry] = useState<{ route: string; body: object }>();
+  const [retry, setRetry] = useState<{
+    route: string;
+    body: object;
+    connection: Connection;
+    path: string;
+    requiresReady: boolean;
+  }>();
 
   const session = connection?.session;
-  const reason = !runtime.runs
-    ? "Edit only. Running Julia needs host permission."
-    : !session || isBoard(session.path)
-      ? "Open a shared script to run."
-      : !session.presenceBase || session.status().head !== "saved" || session.status().away
-        ? "Save and reconnect to run."
-        : "F5 runs the saved file.";
+  const allowed = !!connection && !!path && files.includes(path) && session?.path === path;
+  const reason =
+    !path || !files.includes(path)
+      ? "Choose an available shared script before running Julia."
+      : !runtime.runs
+        ? "Edit only. Running Julia needs host permission."
+        : !session || isBoard(session.path)
+          ? "Open a shared script to run or create a scalar."
+          : !session.presenceBase || session.status().head !== "saved" || session.status().away
+            ? "Save and reconnect to run."
+            : "Shared Console creates numeric scalars only. Run executes the saved script.";
   const ready =
+    allowed &&
     !!runtime.runs &&
     !!session &&
     !isBoard(session.path) &&
     !!session.presenceBase &&
     session.status().head === "saved" &&
     !session.status().away;
-  async function send(route: string, body: object) {
-    if (!connection || connection.session.status().away || !runtime.runs) return;
+  const canRequest = allowed && !!runtime.runs && !session?.status().away;
+
+  useEffect(() => {
+    setRetry((current) =>
+      current && current.connection === connection && current.path === path ? current : undefined,
+    );
+    setMessage("");
+  }, [connection, path]);
+
+  async function send(route: string, body: object, requiresReady = route !== "cancel") {
+    if (!connection || !path || !canRequest || (requiresReady && !ready)) return;
     const id = connection.id;
     setMessage("");
     setRetry(undefined);
@@ -432,57 +457,43 @@ function useQueue(connection: Connection | undefined, runtime: RuntimeView) {
           r.status === 403 ? "Run permission unavailable." : "Request declined. Check the latest revision and queue.",
         );
     } catch {
-      setRetry({ route, body });
+      setRetry({ route, body, connection, path, requiresReady });
       setMessage("Reply unavailable. Retry the same request or check the queue.");
     }
   }
-  function submit(
-    variable: boolean,
-    segment?: { kind: "cell" | "line"; line: number; offset?: number; length?: number },
-  ) {
+  function create(name: string, value: number) {
     if (!ready || !session) return;
     const base = session.presenceBase;
     if (!base || session.status().head !== "saved") return;
-    void send(variable ? "variable" : segment ? "segment" : "run", {
-      ...segment,
-      ...base,
-      request: crypto.randomUUID(),
-      ...(variable && { name, value: Number(value) }),
-    });
+    void send("variable", { ...base, request: crypto.randomUUID(), name, value });
+  }
+  function consoleInput(input: string) {
+    const scalar = parseScalarInput(input);
+    if (!scalar) {
+      setMessage("Use name = number to create a numeric scalar. Julia code needs host permission.");
+      return;
+    }
+    create(scalar.name, scalar.value);
+  }
+  function submit(segment?: { kind: "cell" | "line"; line: number; offset?: number; length?: number }) {
+    if (!ready || !session) return;
+    const base = session.presenceBase;
+    if (!base || session.status().head !== "saved") return;
+    void send(segment ? "segment" : "run", { ...segment, ...base, request: crypto.randomUUID() });
   }
 
-  const create = runtime.runs && session && !isBoard(session.path) && (
-    <div className="live-tools">
-      <input aria-label="New variable name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-      <input
-        aria-label="Initial number"
-        placeholder="Value"
-        type="number"
-        step="any"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-      />
-      <Key
-        disabled={
-          !ready ||
-          name === "ans" ||
-          !/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(name) ||
-          !value ||
-          !Number.isFinite(Number(value))
-        }
-        onClick={() => submit(true)}
-      >
-        Create variable
-      </Key>
-    </div>
-  );
   const notice = (
     <>
       {message && <span role="alert">{message}</span>}
-      {retry && (
+      {retry && retry.connection === connection && retry.path === path && (
         <Key
-          disabled={!runtime.runs || !session || session.status().away}
-          onClick={() => void send(retry.route, retry.body)}
+          disabled={
+            retry.connection !== connection || retry.path !== path || !canRequest || (retry.requiresReady && !ready)
+          }
+          onClick={() => {
+            if (retry.connection === connection && retry.path === path && canRequest && (!retry.requiresReady || ready))
+              void send(retry.route, retry.body, retry.requiresReady);
+          }}
         >
           Retry request
         </Key>
@@ -490,21 +501,21 @@ function useQueue(connection: Connection | undefined, runtime: RuntimeView) {
     </>
   );
   const own = runtime.runs?.find((ticket) => ticket.mine && ticket.cancellable);
-  const cancel = (id: string) => void send("cancel", { id });
+  const cancel = (id: string) => void send("cancel", { id }, false);
   return {
     ready,
     reason,
-    create,
+    console: consoleInput,
     notice,
     run: (kind: "cell" | "line" | "file" = "file", code?: string, line = 1, offset?: number) => {
-      if (kind === "file") return submit(false);
+      if (kind === "file") return submit();
       if (!session || code === undefined) return;
       if (
         kind === "line" &&
         (offset === undefined || editorText(session.text).slice(offset, offset + code.length) !== code)
       )
         return;
-      submit(false, { kind, line, offset, length: code.length });
+      submit({ kind, line, offset, length: code.length });
     },
     cancel,
     interrupt: own ? () => cancel(own.id) : undefined,

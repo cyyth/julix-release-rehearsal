@@ -2,11 +2,19 @@ import { padded } from "@paperboatlab/ui/results";
 import { Plot2D, layersBounds } from "@paperboatlab/ui/plot";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SeriesValues } from "../shared/types.ts";
+import { seriesLayerColor } from "./seriesColor.ts";
 import { seriesLayers } from "./seriesPlot.ts";
 
 export function SeriesGraph({ s, compact = false }: { s: SeriesValues; compact?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pixels, setPixels] = useState(500);
+  const [themeVersion, setThemeVersion] = useState(0);
+  useEffect(() => {
+    const root = document.documentElement;
+    const observer = new MutationObserver(() => setThemeVersion((version) => version + 1));
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const el = ref.current;
     if (!el || s.t.length <= 100_000) return;
@@ -14,12 +22,11 @@ export function SeriesGraph({ s, compact = false }: { s: SeriesValues; compact?:
     observer.observe(el);
     return () => observer.disconnect();
   }, [s.t.length]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the theme observer invalidates these CSS-resolved colors
   const layers = useMemo(() => {
-    const style = getComputedStyle(document.documentElement);
-    return seriesLayers(s, pixels, (i) =>
-      style.getPropertyValue(i < 0 ? "--text-muted" : `--series-${(i % 6) + 1}`).trim(),
-    );
-  }, [s, pixels]);
+    const element = ref.current ?? document.documentElement;
+    return seriesLayers(s, pixels, (i) => seriesLayerColor(i, element));
+  }, [s, pixels, themeVersion]);
   const bounds = useMemo(() => layersBounds(layers, false), [layers]);
   const unit = s.meta?.unit || s.channels[0]?.unit;
   const events = s.meta?.events ?? [];

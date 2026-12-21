@@ -293,6 +293,10 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
   const [localBoard, setLocalBoard] = useState(false);
   const onBoard = guest?.onBoard ?? localBoard;
   const setOnBoard = guest?.toggle ?? setLocalBoard;
+  const [boardUndo, setBoardUndo] = useState<{ file: string; run: () => void }>();
+  const boardUndoChanged = useCallback((file: string, enabled: boolean, undo: () => void) => {
+    setBoardUndo((current) => (enabled ? { file, run: undo } : current?.file === file ? undefined : current));
+  }, []);
   // focus mode's key left the Board: the focus goes to the script, the main view it shows (below)
   const leftByFocus = useRef(false);
   const focusMode = useFocusMode({
@@ -719,7 +723,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
     openFolder,
     offerExample,
     openExample,
-    installAndOpen,
+    exampleAdapter,
     copyTo,
     copyExample,
     connect,
@@ -985,7 +989,21 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
         offerExample({ id: e.id, name: e.name, pkg: e.package, version: e.version ?? undefined, index: e.index }),
     },
   });
-  const commands = guest ? registry.map((c) => guestCommand(c, guest)) : [...registry, ...shot.commands];
+  const commands = guest
+    ? registry.map((c) => guestCommand(c, guest))
+    : registry
+        .map((c) => {
+          if (!onBoard || c.id !== "edit.undo") return c;
+          const enabled = !!boardUndo && boardUndo.file === shownBoard?.file;
+          return {
+            ...c,
+            label: "Undo Board change",
+            enabled,
+            why: "No Board removal of yours to undo.",
+            run: () => boardUndo?.run(),
+          };
+        })
+        .concat(shot.commands);
   useShortcuts(commands);
   const searchItems = searchItemsOf({
     files: files(tree.files),
@@ -1110,6 +1128,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
                   <div className="mid bay">
                     <BoardView
                       shared={guest?.canvas}
+                      onUndoChange={guest ? undefined : boardUndoChanged}
                       boards={boards}
                       shown={shownBoard}
                       onShow={guest?.open ?? showBoard}
@@ -1202,6 +1221,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
                 >
                   <ScriptPanel
                     guest={guest}
+                    unavailable={guest?.unavailable ?? false}
                     apps={apps}
                     openOther={(p) => void openAny(p, "keep", true)}
                     strip={guest ? [...tabs] : strip}
@@ -1261,7 +1281,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
                   log={startLog}
                   hidden={hidden.b}
                   onHidden={(h) => toggle("b", h)}
-                  onRun={runConsole}
+                  onRun={guest ? guest.console : runConsole}
                   onFigure={(run, n) => showFigure({ run, n })}
                 />
               </div>
@@ -1339,7 +1359,7 @@ export function App({ settings: loaded, access }: { settings: LoadedSettings; ac
           setAsk={setAsk}
           offer={offer}
           setOffer={setOffer}
-          installAndOpen={installAndOpen}
+          exampleAdapter={exampleAdapter}
           making={making}
           setMaking={setMaking}
           pickFolder={pickFolder}

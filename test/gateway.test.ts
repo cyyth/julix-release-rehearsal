@@ -71,6 +71,7 @@ async function fixture(t: TestContext, execute: boolean) {
   );
   fs.mkdirSync(path.dirname(here(board)), { recursive: true });
   fs.writeFileSync(here(script), start);
+  fs.writeFileSync(here("second.jl"), "# second granted script");
   fs.writeFileSync(here("other.jl"), "hidden = 1");
   fs.writeFileSync(here(board), writeBoard({ name: "Plots", columns: 6, cards: [] }));
   const probe = net.createServer().listen(0, "127.0.0.1");
@@ -81,7 +82,7 @@ async function fixture(t: TestContext, execute: boolean) {
   const origin = `http://127.0.0.1:${port}`;
   const base = `${origin}/h/${hub}`;
   const url = `${base}/julix/`;
-  const grant = { root, hub, files: [script, board], execute: execute ? "full-workspace" : undefined };
+  const grant = { root, hub, files: [script, "second.jl", board], execute: execute ? "full-workspace" : undefined };
   const browser = await launch();
   const child = spawn(process.execPath, [gateway!, root], {
     stdio: ["ignore", "ignore", "inherit"],
@@ -100,7 +101,7 @@ async function fixture(t: TestContext, execute: boolean) {
     if ((await fetch(`${url}access`).catch(() => null))?.status === 401) break;
     await delay(100);
   }
-  async function signIn(name: string) {
+  async function signIn(name: string, open: string | null = script) {
     const page = await (await browser.newContext()).newPage();
     page.setDefaultTimeout(12000);
     const sockets: WebSocket[] = [];
@@ -117,12 +118,17 @@ async function fixture(t: TestContext, execute: boolean) {
     });
     t.after(() => assert.deepEqual(desktop, []));
     page.on("websocket", (s) => sockets.push(s));
-    await page.goto(`${url}?open=${script}`);
+    const target = open === null ? url : `${url}?open=${encodeURIComponent(open)}`;
+    await page.goto(target);
     await page.locator("input[name=name]").fill(name);
     await page.locator("input[name=code]").fill(codes.readCode(root));
     await page.locator("input[name=code]").press("Enter");
-    await page.locator(".cm-content").waitFor();
-    assert.equal(page.url(), `${url}?open=${script}`);
+    if (open !== null && open !== script)
+      await page
+        .getByText("The requested file is unavailable or not shared. Choose an available file from Files.")
+        .waitFor();
+    else await page.locator(".cm-content").waitFor();
+    assert.equal(page.url(), target);
     return { page, sockets, requests };
   }
   return { here, base, url, origin, signIn, rotate: () => codes.newCode(root) };
@@ -134,9 +140,16 @@ const saved = (p: Page) =>
     .waitFor();
 async function choose(p: Page, name: string) {
   const key = p.locator("header .board-key");
-  if (name === board || (await key.getAttribute("aria-pressed")) === "true") {
+  const on = (await key.getAttribute("aria-pressed")) === "true";
+  if (name === board) {
+    if (!on) {
+      await key.click();
+      await p.locator(".board-layer-board").waitFor();
+    }
+    return;
+  }
+  if (on) {
     await key.click();
-    if (name === board) return;
     await p.locator(".ed .cm-content").waitFor();
   }
   await p.locator(".filesp").getByText(name, { exact: true }).first().click();
@@ -147,6 +160,43 @@ const post = (page: Page, route: string, body: object) =>
     { route, body },
   );
 const windowOf = (sockets: WebSocket[]) => new URL(sockets.at(-1)!.url()).searchParams.get("window");
+test("an unavailable explicit open stays empty until a granted file is deliberately selected", options, async (t) => {
+  const w = await fixture(t, false);
+  const { page, requests } = await w.signIn("Rae", "other.jl");
+  const unavailable = "The requested file is unavailable or not shared. Choose an available file from Files.";
+  await page.getByText(unavailable).waitFor();
+  assert.equal(await page.locator(".cm-content").count(), 0);
+  assert.equal(await page.getByText("hidden = 1", { exact: true }).count(), 0);
+  assert.ok(await page.locator(".filesp").getByText(script, { exact: true }).count());
+  for (const key of ["F5", "ControlOrMeta+Enter", "ControlOrMeta+Shift+Enter"]) await page.keyboard.press(key);
+  await page.keyboard.press("Control+.");
+  const run = page.locator(".notch[data-open] .run-notch").getByRole("button", { name: /^Run\b(?! cell)/ });
+  await run.waitFor();
+  assert.ok(await run.isDisabled());
+  await page.keyboard.press("Escape");
+  assert.ok(!requests.some((r) => /\/(run|segment|variable|cancel)$/.test(r)));
+
+  await page.goto(`${w.url}?open=missing.jl`);
+  await page.getByText(unavailable).waitFor();
+  assert.equal(await page.locator(".cm-content").count(), 0);
+  await page.locator(".filesp").getByText(script, { exact: true }).first().click();
+  await page.locator(".cm-content").waitFor();
+  assert.equal(page.url(), `${w.url}?open=${script}`);
+  assert.deepEqual(await page.locator(".cm-line").allTextContents(), start.replace(/^\uFEFF/, "").split("\r\n"));
+  assert.equal(fs.readFileSync(w.here(script), "utf8"), start);
+
+  await page.reload();
+  await page.locator(".cm-content").waitFor();
+  assert.equal(page.url(), `${w.url}?open=${script}`);
+  const returned = await page.context().newPage();
+  await returned.goto(w.url);
+  await returned.locator(".cm-content").waitFor();
+  assert.deepEqual(await returned.locator(".cm-line").allTextContents(), start.replace(/^\uFEFF/, "").split("\r\n"));
+  assert.equal(returned.url(), w.url);
+  assert.ok(!requests.some((r) => /\/(run|segment|variable|cancel)$/.test(r)));
+  await returned.close();
+});
+
 test("the gateway grants editing separately, with one sign-in for all three apps", options, async (t) => {
   const w = await fixture(t, false);
   const { page, sockets, requests } = await w.signIn("Rae");
@@ -197,6 +247,28 @@ test("the gateway grants editing separately, with one sign-in for all three apps
   assert.equal(await post(page, "variable", { window, path: script, name: "x", value: 7 }), 403);
   for (const route of ["values", "edit"]) assert.equal(await post(page, route, { window, name: "keep" }), 403);
   assert.equal((await page.request.get(`${w.url}events?window=${window}&actor=wrong`)).status(), 403);
+});
+
+test("a full grant creates only safe numeric scalars in the shared Console", options, async (t) => {
+  const w = await fixture(t, true);
+  const { page, requests } = await w.signIn("Rae");
+  await saved(page);
+  const line = page.getByLabel("Julia expression");
+  await line.fill("qaScalar = 17");
+  await line.press("Enter");
+  await row(page, "qaScalar").waitFor({ timeout: 60000 });
+  assert.equal(await page.getByLabel("New variable name").count(), 0);
+
+  for (const input of ["ans = 42", 'include("wrong.jl")']) {
+    await line.fill(input);
+    await line.press("Enter");
+    await page
+      .getByRole("alert")
+      .getByText(/name = number/)
+      .waitFor();
+  }
+  assert.equal(requests.filter((r) => /\/variable$/.test(r)).length, 1);
+  assert.ok(!requests.some((r) => /\/(run|segment)$/.test(r)));
 });
 
 for (const success of [false, true])
@@ -314,10 +386,38 @@ println("second complete")`,
 
 test("two gateway profiles edit, run once, cancel and lose access on sign-out and rotation", options, async (t) => {
   const w = await fixture(t, true);
-  const [{ page: a, sockets: sa }, { page: b, sockets: sb }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
-  await a.getByLabel("New variable name").fill("ans");
-  await a.getByLabel("Initial number").fill("42");
-  assert.ok(await a.getByText("Create variable", { exact: true }).isDisabled());
+  const [{ page: a, sockets: sa }, { page: b, sockets: sb, requests: bRequests }] = await Promise.all([
+    w.signIn("Rae"),
+    w.signIn("Sam"),
+  ]);
+  await Promise.all([saved(a), saved(b)]);
+  assert.equal(await a.getByLabel("Julia expression").count(), 1);
+  assert.equal(await a.getByLabel("New variable name").count(), 0);
+  await a.getByLabel("Julia expression").fill("ans = 42");
+  await a.getByLabel("Julia expression").press("Enter");
+  await a
+    .getByRole("alert")
+    .getByText(/numeric scalar/)
+    .waitFor();
+  assert.equal(await a.locator(".crun").count(), 0);
+  let aborted = 0;
+  await b.route(
+    "**/run",
+    async (route) => {
+      aborted++;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await b.keyboard.press("F5");
+  await b.getByText(/Reply unavailable/).waitFor();
+  await choose(b, "second.jl");
+  await b.locator(".cm-line").filter({ hasText: "second granted script" }).waitFor();
+  assert.equal(await b.getByText("Retry request", { exact: true }).count(), 0);
+  assert.equal(aborted, 1);
+  assert.equal(bRequests.filter((r) => /\/run$/.test(r)).length, 1);
+  await choose(b, script);
+  await saved(b);
   const localWindow = windowOf(sa);
   const position = await a.evaluate(
     async (body) => (await fetch("join", { method: "POST", body: JSON.stringify(body) })).json(),
@@ -391,8 +491,7 @@ Pic()`,
   await a.getByText("keep = 7", { exact: true }).filter({ visible: true }).first().waitFor();
   await b.getByTitle("keep = 7").waitFor({ timeout: 180000 });
   assert.equal(fs.readFileSync(w.here("once.txt"), "utf8"), "1");
-  await b.getByLabel("New variable name").fill("speed");
-  await b.getByLabel("Initial number").fill("42");
+  await b.getByLabel("Julia expression").fill("speed = 42");
   await b.route(
     "**/variable",
     async (route) => {
@@ -401,12 +500,12 @@ Pic()`,
     },
     { times: 1 },
   );
-  await b.getByText("Create variable", { exact: true }).click();
+  await b.getByLabel("Julia expression").press("Enter");
   await b.getByText("Retry request", { exact: true }).click();
   await a.getByTitle("speed = 42").waitFor();
   assert.equal(await a.getByText(/Create speed · v/).count(), 1);
-  await b.getByLabel("Initial number").fill("99");
-  await b.getByText("Create variable", { exact: true }).click();
+  await b.getByLabel("Julia expression").fill("speed = 99");
+  await b.getByLabel("Julia expression").press("Enter");
   await a.getByText(/Create speed · v\d+ · failed/).waitFor();
   await a
     .locator(".crun .er")
@@ -980,7 +1079,7 @@ println("plot ready")`,
   await cardOn(a, "speed").waitFor();
   await saved(b);
   await b.reload();
-  await b.locator(".cm-content").waitFor();
+  await b.locator(".board-layer-board").waitFor();
   await choose(b, board);
   await b.locator(".board-figure .fig-axis-cell canvas").first().waitFor();
   await b.locator(".board-series canvas").first().waitFor();
