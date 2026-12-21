@@ -83,7 +83,7 @@ export function SettingsDialog({
               {
                 id: "hub",
                 label: "Hub",
-                icon: "mark-malachite" as const,
+                icon: "hub" as const,
                 body: (
                   <>
                     <SettingsSection title="The hub">
