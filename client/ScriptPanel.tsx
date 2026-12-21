@@ -39,6 +39,7 @@ function Where({ cursor, cells }: { cursor: Cursor; cells: Cell[] }) {
 
 export function ScriptPanel({
   guest,
+  unavailable,
   apps,
   openOther,
   strip,
@@ -67,6 +68,7 @@ export function ScriptPanel({
 }: {
   /** The tabs in their order (pinned first). */
   guest?: import("./guest.tsx").Guest;
+  unavailable: boolean;
   apps: AppEntry[];
   openOther: (path: string) => void;
   strip: string[];
@@ -164,7 +166,11 @@ export function ScriptPanel({
               <AppMark app="julix" size={72} idle label="" />
               <p>
                 {guest ? (
-                  "Open a shared script in Files."
+                  unavailable ? (
+                    "The requested file is unavailable or not shared. Choose an available file from Files."
+                  ) : (
+                    "Open a shared script in Files."
+                  )
                 ) : (
                   <>Open a script, or make one. The examples open from {describe("Ctrl K")}: Open example.</>
                 )}

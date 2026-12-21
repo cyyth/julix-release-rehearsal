@@ -3,6 +3,7 @@
 import {
   AskDialog,
   ExampleOffer,
+  type ExampleOfferAdapter,
   HelpScope,
   HelpWindow,
   Search,
@@ -69,7 +70,7 @@ export function WindowDialogs({
   setAsk,
   offer,
   setOffer,
-  installAndOpen,
+  exampleAdapter,
   making,
   setMaking,
   pickFolder,
@@ -116,7 +117,7 @@ export function WindowDialogs({
   setAsk: (a: Ask | null) => void;
   offer: OfferState | null;
   setOffer: Dispatch<SetStateAction<OfferState | null>>;
-  installAndOpen: (o: OfferState) => void;
+  exampleAdapter: (o: OfferState) => ExampleOfferAdapter;
   /** Make a package from these…: the files, while the dialog is open. */
   making: string[] | null;
   setMaking: (paths: string[] | null) => void;
@@ -186,7 +187,7 @@ export function WindowDialogs({
             version={offer.version}
             index={offer.index}
             adds={offer.adds}
-            onInstall={() => installAndOpen(offer)}
+            adapter={exampleAdapter(offer)}
             onClose={() => setOffer(null)}
           />
         </HelpScope>

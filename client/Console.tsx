@@ -148,7 +148,7 @@ export function Console({
     const code = input.trim();
     if (!code) return;
     history.current = [code, ...history.current.filter((h) => h !== code)].slice(0, 200);
-    writeStored("julix.console.history", history.current);
+    if (!guest) writeStored("julix.console.history", history.current);
     at.current = -1;
     setInput("");
     setHint("");
@@ -161,6 +161,10 @@ export function Console({
     setInput(i < 0 ? "" : h[i]);
   };
   const complete = async () => {
+    if (guest) {
+      setHint("Shared Console creates numeric scalars only.");
+      return;
+    }
     const pos = field.current?.selectionStart ?? input.length;
     let r: Completions | null;
     try {
@@ -226,12 +230,12 @@ export function Console({
           className="cin"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!guest) submit();
+            submit();
           }}
         >
           <span className="pr">julia&gt;</span>
           <input
-            disabled={!!guest}
+            disabled={!!guest && !guest.ready}
             ref={field}
             value={input}
             onChange={(e) => {
@@ -239,7 +243,11 @@ export function Console({
               setHint("");
             }}
             placeholder={
-              guest ? "Console input is available in desktop Julix." : "an expression · \\pi then Tab · ↑ history"
+              guest
+                ? guest.ready
+                  ? "name = number · numeric scalar only"
+                  : guest.reason
+                : "an expression · \\pi then Tab · ↑ history"
             }
             aria-label="Julia expression"
             autoComplete="off"
@@ -256,14 +264,23 @@ export function Console({
                 complete();
               } else if (e.key === "c" && e.ctrlKey && running && !getSelection()?.toString()) {
                 e.preventDefault();
-                api.interrupt().catch(() => {});
+                if (guest) guest.interrupt?.();
+                else api.interrupt().catch(() => {});
               }
             }}
           />
-          {!guest && running && (
+          {guest ? (
             <span className="ac">
-              <Spinner size={12} /> Ctrl C interrupts
+              {guest.runtime.runs
+                ? "Shared Console creates numeric scalars only; Julia code runs from saved scripts."
+                : "Edit only. Running Julia needs host permission."}
             </span>
+          ) : (
+            running && (
+              <span className="ac">
+                <Spinner size={12} /> Ctrl C interrupts
+              </span>
+            )
           )}
         </form>
       </div>

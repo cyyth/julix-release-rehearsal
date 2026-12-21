@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import type { Page } from "playwright-core";
 import type { SeriesValues, SeriesEdit, Variable } from "../shared/types.ts";
 import { skip, startApp } from "./browser.ts";
 import {
@@ -22,6 +23,68 @@ import { bundled } from "./bundle.ts";
 import { hearServer } from "./figurePage.ts";
 import { tempDir } from "./helpers.ts";
 import type * as Kit from "./pbrKit.ts";
+
+async function theme(page: Page, name: "Light" | "Dark") {
+  const value = name.toLowerCase();
+  await page.evaluate((next) => {
+    document.documentElement.dataset.theme = next;
+  }, value);
+  await page.waitForFunction((next) => document.documentElement.dataset.theme === next, value);
+}
+
+async function seriesInk(page: Page) {
+  const color = await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue("--series-1").trim(),
+  );
+  await page.waitForFunction((target) => {
+    function hasTarget(canvas: HTMLCanvasElement) {
+      const context = canvas.getContext("2d");
+      if (!context || !canvas.width || !canvas.height) return false;
+      const sample = document.createElement("canvas");
+      sample.width = sample.height = 1;
+      const pixel = sample.getContext("2d");
+      if (!pixel) return false;
+      pixel.fillStyle = target;
+      pixel.fillRect(0, 0, 1, 1);
+      const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data;
+      const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 0; i < data.length; i += 4)
+        if (
+          data[i + 3] > 220 &&
+          Math.abs(data[i] - r) < 3 &&
+          Math.abs(data[i + 1] - g) < 3 &&
+          Math.abs(data[i + 2] - b) < 3
+        )
+          return true;
+      return false;
+    }
+    return [...document.querySelectorAll<HTMLCanvasElement>(".series-graph canvas")].some(hasTarget);
+  }, color);
+  const hits = await page.locator(".series-graph canvas").evaluateAll((canvases, target) => {
+    const sample = document.createElement("canvas");
+    sample.width = sample.height = 1;
+    const pixel = sample.getContext("2d")!;
+    pixel.fillStyle = target;
+    pixel.fillRect(0, 0, 1, 1);
+    const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data;
+    return canvases.reduce((count, element) => {
+      const canvas = element as HTMLCanvasElement;
+      const context = canvas.getContext("2d");
+      if (!context) return count;
+      const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 0; i < data.length; i += 4)
+        if (
+          data[i + 3] > 220 &&
+          Math.abs(data[i] - r) < 3 &&
+          Math.abs(data[i + 1] - g) < 3 &&
+          Math.abs(data[i + 2] - b) < 3
+        )
+          count++;
+      return count;
+    }, 0);
+  }, color);
+  return { color, hits };
+}
 
 test("edit a series, drop it, pin, reload and save the pinned signal", { skip, timeout: 90000 }, async () => {
   const tmp = tempDir("series-board-"),
@@ -82,6 +145,14 @@ test("edit a series, drop it, pin, reload and save the pinned signal", { skip, t
     const panel = workspace(page);
     await panel.locator(".series-graph canvas").first().waitFor();
     await panel.getByText("release · 1 s").waitFor();
+    await theme(page, "Light");
+    const lightInk = await seriesInk(page);
+    assert.ok(lightInk.hits > 0, `series trace uses ${lightInk.color} in light theme`);
+    await theme(page, "Dark");
+    const darkInk = await seriesInk(page);
+    assert.notEqual(darkInk.color, lightInk.color);
+    assert.ok(darkInk.hits > 0, `series trace uses ${darkInk.color} in dark theme`);
+    await theme(page, "Light");
     for (const [label, value] of [
       ["Name", "distance"],
       ["Unit", "cm"],

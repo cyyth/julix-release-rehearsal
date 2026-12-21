@@ -20,6 +20,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   memo,
+  useEffect,
   type ReactNode,
   useCallback,
   useMemo,
@@ -84,6 +85,7 @@ export const BoardView = memo(function BoardView({
   drag,
   landed,
   onSave,
+  onUndoChange,
   home,
 }: {
   shared?: ReturnType<typeof import("./guestBoard.tsx").guestBoard>;
@@ -102,6 +104,8 @@ export const BoardView = memo(function BoardView({
   landed: string | null;
   /** Save board as…: the Board's cards as they show now, as a results file (saveBoard.ts). */
   onSave: (shown: BoardFile, cards: Omit<Parameters<typeof saveBoard>[1], keyof SaveContext>) => void;
+  /** The Edit menu follows the Board's local card removal undo while this Board is shown. */
+  onUndoChange?: (file: string, enabled: boolean, undo: () => void) => void;
   /** The home folder, said as ~. */
   home?: string;
 }) {
@@ -128,6 +132,11 @@ export const BoardView = memo(function BoardView({
 
   // what Ctrl Z on the Board takes back, newest last: the cards removed, by Board
   const steps = useRef(new Map<string, (() => void)[]>());
+  const undoLast = useCallback(() => steps.current.get(file)?.at(-1)?.(), [file]);
+  useEffect(() => {
+    if (!shared) onUndoChange?.(file, !!steps.current.get(file)?.length, undoLast);
+    return () => onUndoChange?.(file, false, undoLast);
+  }, [file, shared, undoLast, onUndoChange]);
   /** A card taken off the Board (its ×, Delete, its ⋯ › Remove): a note to Undo, and Ctrl Z does the same. */
   const removeCard = (was: BoardCard, name: string) => {
     const id = was.id;
@@ -157,8 +166,10 @@ export const BoardView = memo(function BoardView({
       mine.splice(mine.indexOf(undo) >>> 0, 1);
       boards.change(file, (b) => withCard(b, was, index));
       if (kept && was.pinned) pins.keep(id, was.pinned, kept);
+      onUndoChange?.(file, !!mine.length, undoLast);
     };
     mine.push(undo);
+    onUndoChange?.(file, true, undoLast);
     removed(undo);
   };
   const removed = ({ id, card }: Removed<Card>) => removeCard(card.card, card.name ?? id);

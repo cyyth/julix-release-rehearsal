@@ -3,6 +3,7 @@
 import {
   type Ask,
   type Example,
+  type ExampleOfferAdapter,
   installOffer,
   offeredAddons,
   type OfferedAddon,
@@ -166,8 +167,9 @@ export function useWorkspace(o: WorkspaceOf) {
       () => said([]),
     );
   };
+  const openOfferedExample = (id: string) => api.openExample(id, opened ? (opened.to ?? null) : undefined);
   const openExample = (id: string) =>
-    api.openExample(id, opened ? (opened.to ?? null) : undefined).then(
+    openOfferedExample(id).then(
       () => {},
       (e) => {
         const i = installOffer(e);
@@ -180,13 +182,14 @@ export function useWorkspace(o: WorkspaceOf) {
         });
       },
     );
-  const installAndOpen = (o: Offer) => {
-    const t = show({
-      ...toast("julix.msg.example-package-installing", { package: o.pkg, example: o.name }),
-      state: "working",
-    });
-    api.installExamplePackage(o.pkg).then(
-      (list) => {
+  const exampleAdapter = (o: Offer): ExampleOfferAdapter => ({
+    install: async () => {
+      const t = show({
+        ...toast("julix.msg.example-package-installing", { package: o.pkg, example: o.name }),
+        state: "working",
+      });
+      try {
+        const list = await api.installExamplePackage(o.pkg);
         setExamples(list);
         show({
           id: t,
@@ -195,12 +198,26 @@ export function useWorkspace(o: WorkspaceOf) {
             example: o.name,
           }),
         });
-        return openExample(o.id);
-      },
-      (e) =>
-        show({ id: t, ...toast("julix.msg.example-package-failed", { package: o.pkg, error: (e as Error).message }) }),
-    );
-  };
+      } catch (e) {
+        show({
+          id: t,
+          ...toast("julix.msg.example-package-failed", {
+            package: o.pkg,
+            error: e instanceof Error ? e.message : String(e),
+          }),
+        });
+        throw e;
+      }
+    },
+    open: async () => {
+      try {
+        await openOfferedExample(o.id);
+      } catch (e) {
+        fail(e);
+        throw e;
+      }
+    },
+  });
   // the example banner's Copy: into the folder it was opened from, else one picked as Open folder… picks;
   // the CLI opens the copy in a new window
   const copyTo = (to: string) =>
@@ -266,7 +283,7 @@ export function useWorkspace(o: WorkspaceOf) {
     openFolder,
     offerExample,
     openExample,
-    installAndOpen,
+    exampleAdapter,
     copyTo,
     copyExample,
     connect,

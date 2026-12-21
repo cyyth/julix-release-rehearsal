@@ -135,7 +135,6 @@ export function WorkspacePanel({
             />
             <em>{vars.length}</em>
           </label>
-          {guest?.create}
           <VariableList>
             {variables.length === 0 && (
               <p className="empty-note">

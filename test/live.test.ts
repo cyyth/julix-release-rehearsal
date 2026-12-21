@@ -448,6 +448,10 @@ test("two signed-in windows type, undo locally, reconnect, edit a Board and reop
     ["figure"],
   );
   await a.reload();
+  await a.locator(".board-layer-board").waitFor();
+  assert.equal(new URL(a.url()).searchParams.get("open"), board);
+  assert.equal(await a.locator("header .board-key").getAttribute("aria-pressed"), "true");
+  await chooseFile(a, file);
   await until(a, "offline");
   assert.deepEqual(await text(a), ["peerx = 1", "y = 2", "z = 3betaoffline"]);
 });
