@@ -135,6 +135,7 @@ export function useGuest(access: Access | undefined, figureMade: (run: string) =
   useEffect(() => {
     if (!access) return;
     const tickets = runtime.runs ?? [];
+    dispatch({ type: "session", state: runtime.session?.state ?? "stopped" });
     dispatch({ type: "variables", variables: runtime.variables ?? [] });
     const runs = tickets.map<Run>((r) => ({
       id: r.id,
@@ -518,6 +519,7 @@ function useQueue(connection: Connection | undefined, runtime: RuntimeView, path
       submit({ kind, line, offset, length: code.length });
     },
     cancel,
+    start: () => void send("start", {}, false),
     interrupt: own ? () => cancel(own.id) : undefined,
   };
 }

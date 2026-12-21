@@ -133,6 +133,9 @@ export function serveShared(
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
         res.write(": connected\n\n");
         res.on("close", () => close(c));
+        // Warm the same folder session that handles Run. An edit-only
+        // connection must never acquire a runtime.
+        if (access.execute) runs?.start();
         report(c);
         return;
       }
@@ -162,7 +165,7 @@ export function serveShared(
       }
       if (
         req.method !== "POST" ||
-        !/^\/(join|steps|save|keep|leave|here|run|segment|variable|cancel|values|edit)$/.test(url.pathname)
+        !/^\/(join|steps|save|keep|leave|here|run|segment|variable|cancel|start|values|edit)$/.test(url.pathname)
       )
         return send(res, 404, {});
       const b = await json(req);
@@ -190,6 +193,12 @@ export function serveShared(
         const doc = documents.get(c.path);
         if (!doc || b.path !== c.path) return send(res, 409, {});
         return send(res, runs.submit(c.who, doc, b, url.pathname === "/variable", url.pathname === "/segment"), {});
+      }
+      if (url.pathname === "/start") {
+        const user = c.who();
+        if (!runs || !user?.execute || !c.path || !user.files.includes(c.path)) return send(res, 403, {});
+        runs.start();
+        return send(res, 202, {});
       }
       const result = handle(c, url.pathname.slice(1) as LiveRoute, b);
       return send(res, result.status, result.body);

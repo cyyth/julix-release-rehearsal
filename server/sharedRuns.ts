@@ -70,7 +70,10 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
     control,
     (event) => {
       if (event.type === "variables") generation = crypto.randomUUID();
-      if (event.type === "run" || event.type === "variables") queueMicrotask(notify);
+      // An idle run enters execute on the next microtask. Publish its actual
+      // state at the end of the turn so it never flashes a false queue entry.
+      if (event.type === "run" && event.run.state === "queued") setImmediate(notify);
+      else if (event.type === "run" || event.type === "variables" || event.type === "session") queueMicrotask(notify);
     },
     { installedOnly: true },
   );
@@ -113,7 +116,13 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
         cancellable: !t.cancelled && !requested.has(t.run) && (t.run.state === "queued" || runtime.evaluating(t.run)),
         outputs: sharedOutputs(t.run.outputs),
       }));
-    return { runs, variables: runtime.variables };
+    const session = {
+      state: runtime.state,
+      failed: runtime.state === "stopped" && !!runtime.error,
+      ...(runtime.state === "starting" && runtime.step ? { detail: runtime.step } : {}),
+      ...runtime.runtimeInfo,
+    };
+    return { runs, variables: runtime.variables, session };
   }
   function submit(
     who: () => Access | undefined,
@@ -273,6 +282,7 @@ export function sharedRuns(folder: Folder, control: Control, notify: () => void)
     return file;
   }
   return {
+    start: () => runtime.start(),
     figure,
     values,
     list,

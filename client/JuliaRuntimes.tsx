@@ -11,15 +11,50 @@ import { PACKAGES } from "./commands.ts";
 export { PACKAGES };
 
 export function JuliaRuntimes({
+  guest,
   running,
   starting,
   version,
 }: {
+  guest?: import("./guest.tsx").Guest;
   running: boolean;
   starting: boolean;
   version: number;
 }) {
   const { peek, error, act, onOpenChange } = useRuntimesPeek(api.runtimes, version);
+  if (guest) {
+    // Shared sessions receive scoped updates over the existing runtime stream.
+    // The desktop daemon and its session-wide controls stay on the host.
+    const { session, runs } = guest.runtime;
+    const active = runs?.find((r) => r.state === "running" || r.state === "cancelling");
+    const state = session?.failed
+      ? "failed"
+      : starting || session?.state === "starting"
+        ? "starting"
+        : active
+          ? "busy"
+          : session?.state === "running"
+            ? "idle"
+            : "off";
+    const row: Runtime = {
+      id: "jl",
+      name: session?.version ? `Julia ${session.version}` : "Julia",
+      lang: "julia",
+      state,
+      via: session?.backend,
+      now: active ? baseName(active.path) : session?.detail,
+      note: session?.failed ? "Julia could not start. Start Julia again to retry." : undefined,
+      onInterrupt: active?.mine && active.cancellable ? () => guest.cancel(active.id) : undefined,
+      onStart: state === "off" || state === "failed" ? guest.start : undefined,
+    };
+    return (
+      <RuntimesKey
+        scope="this folder"
+        runtimes={runs ? [row] : []}
+        footer={() => <span>{runs ? "Shared Julia session" : "Edit only. Running Julia needs host permission."}</span>}
+      />
+    );
+  }
   const s = peek?.sessions[0],
     name = `Julia ${peek?.julia?.version ?? ""}`.trim();
   const rows: Runtime[] | undefined = !peek

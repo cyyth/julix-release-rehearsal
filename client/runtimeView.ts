@@ -1,5 +1,6 @@
-import type { Output, Variable } from "../shared/types.ts";
+import type { Output, SessionState, Variable } from "../shared/types.ts";
 export type RuntimeView = {
+  session?: { state: SessionState; failed: boolean; detail?: string; version?: string; backend?: string };
   runs?: {
     id: string;
     kind?: "cell" | "file" | "line" | "console";

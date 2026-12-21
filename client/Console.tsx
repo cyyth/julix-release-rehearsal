@@ -46,12 +46,15 @@ const RunLines = memo(function RunLines({
   onFigure: (run: string, n: number) => void;
 }) {
   const ticket = guest?.runtime.runs?.find((t) => t.id === r.id);
+  const state = ticket?.state === "cancelling" ? "running" : (ticket?.state ?? r.state);
+  const starting = waiting && state === "queued";
   return (
     <div className="crun">
       {guest && ticket ? (
         <div className="d">
           <span>
-            {ticket.variable ? `Create ${ticket.variable}` : ticket.path} · v{ticket.version} · {ticket.state}
+            {ticket.variable ? `Create ${ticket.variable}` : ticket.path} · v{ticket.version} ·{" "}
+            {starting ? "starting Julia" : ticket.state}
           </span>{" "}
           {ticket.mine && ticket.cancellable && (
             <Key size="sm" onClick={() => guest.cancel(ticket.id)}>
@@ -88,15 +91,15 @@ const RunLines = memo(function RunLines({
         );
       })}
       {/* biome-ignore-end lint/suspicious/noArrayIndexKey: outputs */}
-      {r.state === "queued" &&
-        (waiting ? (
+      {state === "queued" &&
+        (starting ? (
           <div className="d run">
             <Spinner size={12} /> waiting for Julia to start…
           </div>
         ) : (
           <div className="d">queued</div>
         ))}
-      {r.state === "running" && (
+      {state === "running" && (
         <div className="d run">
           <Spinner size={12} /> running…
         </div>
@@ -219,7 +222,13 @@ export function Console({
             </div>
           )}
           {runs.map((r) => (
-            <RunLines guest={guest} key={r.id} r={r} waiting={state === "starting"} onFigure={figure} />
+            <RunLines
+              guest={guest}
+              key={r.id}
+              r={r}
+              waiting={state === "starting" && runs.find((run) => run.state === "queued") === r}
+              onFigure={figure}
+            />
           ))}
           {log && <pre className="er">{log}</pre>}
           {guest?.notice}

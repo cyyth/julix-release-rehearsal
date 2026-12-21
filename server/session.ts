@@ -292,6 +292,8 @@ export class JuliaSession {
   variables: Variable[] = [];
   /** Whether Julia is up, for a page that opens later than the event that said so. */
   state: SessionState = "stopped";
+  /** Public runtime identity only. Lease IDs, process details and startup logs stay on the host. */
+  runtimeInfo?: { version?: string; backend: string };
   /** Why the last session didn't start (the page offers Retry); cleared when one starts. */
   error?: string;
   /** Everything Julia's package manager printed, when it is what stopped the last start: the console shows it. */
@@ -354,6 +356,7 @@ export class JuliaSession {
 
   private set(state: JuliaSession["state"]) {
     this.state = state;
+    if (state !== "running") this.runtimeInfo = undefined;
     this.step = this.once = undefined;
     this.emit({
       type: "session",
@@ -457,6 +460,7 @@ export class JuliaSession {
       await rt.request("eval", { code: KEEP, cell: "julix: figures kept" }).catch(() => {}); // after the warm-up's figures
       await rt.request("variables").catch(() => {});
       this.error = undefined;
+      this.runtimeInfo = { version: rt.hello?.runtime.version, backend: lease.backend };
       this.set("running");
       return { lease, rt };
     })();
