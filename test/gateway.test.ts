@@ -9,6 +9,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import type { SocketMessage } from "@paperboatlab/collab/websocket";
 import type { Page, WebSocket } from "playwright-core";
 import { writeBoard, parseToml } from "../server/boardToml.ts";
 import { readBoard } from "../shared/boards.ts";
@@ -17,6 +18,7 @@ import { launch, skip } from "./browser.ts";
 import { cardOn, onDisk, drop, row, figureCard, workspace } from "./boardPage.ts";
 import { twoEdits } from "./draftCopy.ts";
 import { heldReply } from "./heldReply.ts";
+import { replacements, savedBytes } from "./scriptSaveFixture.ts";
 
 const gateway = process.env.JULIX_SHARE_GATEWAY;
 const board = ".julix/boards/plots.toml";
@@ -1138,3 +1140,85 @@ test("shared Run cell executes just its saved cell and keeps the ordinary editor
   await result("two.txt");
   assert.equal(fs.existsSync(w.here("one.txt")), false);
 });
+
+for (const { kind, text, eol } of replacements)
+  test(`shared script saves on disk and after reopening: ${kind}`, options, async (t) => {
+    const w = await fixture(t, false);
+    const [{ page: a, sockets }, { page: b }] = await Promise.all([w.signIn("Rae"), w.signIn("Sam")]);
+    const selected = async (page: Page) => {
+      await page.locator(`.filesp [role=treeitem][aria-selected=true][data-path="${script}"]`).waitFor();
+      await page.getByRole("tab", { selected: true }).getByText(script, { exact: true }).waitFor();
+    };
+    const shows = (page: Page, expected: string) =>
+      page.waitForFunction(
+        (text) => Array.from(document.querySelectorAll(".ed .cm-line"), (el) => el.textContent).join("\n") === text,
+        expected,
+      );
+    const replies: { status: number; steps: number }[] = [];
+    a.on("response", (response) => {
+      const request = response.request();
+      if (request.method() === "POST" && new URL(response.url()).pathname.endsWith("/steps"))
+        replies.push({ status: response.status(), steps: request.postDataJSON().steps.length });
+    });
+    const observe = (socket: WebSocket) => {
+      const sent = new Map<string, number>();
+      socket.on("framesent", ({ payload }) => {
+        const frame = JSON.parse(payload.toString()) as SocketMessage;
+        if (frame.type === "request" && frame.route === "steps" && Array.isArray(frame.body.steps))
+          sent.set(frame.id, frame.body.steps.length);
+      });
+      socket.on("framereceived", ({ payload }) => {
+        const frame = JSON.parse(payload.toString()) as SocketMessage;
+        if (frame.type !== "response") return;
+        const steps = sent.get(frame.id);
+        if (steps === undefined) return;
+        sent.delete(frame.id);
+        replies.push({ status: frame.status, steps });
+      });
+    };
+    sockets.forEach(observe);
+    a.on("websocket", observe);
+    t.after(() => {
+      const rejected = [...new Set(replies.map(({ status }) => status))].filter((status) => status !== 200);
+      if (rejected.length) t.diagnostic(`Rejected script steps returned ${rejected.join(", ")}`);
+    });
+    await Promise.all([selected(a), selected(b), saved(a), saved(b)]);
+    await shows(a, start.slice(1).replaceAll("\r\n", "\n"));
+    await a.locator(".ed .cm-content").focus();
+    await a.keyboard.press("ControlOrMeta+a");
+    if (kind === "131-step typing") {
+      assert.equal(text.length, 131);
+      for (const key of text) {
+        if (key === "\n") await a.keyboard.press("Enter");
+        else await a.keyboard.insertText(key);
+      }
+    } else {
+      await a.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: w.origin });
+      await a.evaluate((value) => navigator.clipboard.writeText(value), text);
+      await a.keyboard.press("ControlOrMeta+v");
+    }
+
+    await shows(a, text);
+    await saved(a);
+    assert.equal(fs.readFileSync(w.here(script), "utf8"), savedBytes(text, eol));
+    await shows(b, text);
+    await saved(b);
+    await Promise.all([selected(a), selected(b)]);
+    assert.ok(replies.length > 0);
+    assert.ok(
+      replies.every(({ status }) => status === 200),
+      JSON.stringify(replies),
+    );
+    assert.equal(
+      replies.reduce((sum, reply) => sum + reply.steps, 0),
+      kind === "131-step typing" ? 131 : 1,
+    );
+    for (const page of [a, b]) assert.equal(await page.getByText("Disconnected", { exact: true }).count(), 0);
+    await Promise.all([a.context().close(), b.context().close()]);
+    const { page: reopened } = await w.signIn("Lee");
+    await selected(reopened);
+    await shows(reopened, text);
+    await saved(reopened);
+    assert.equal(fs.readFileSync(w.here(script), "utf8"), savedBytes(text, eol));
+    assert.equal(fs.readFileSync(w.here("other.jl"), "utf8"), "hidden = 1");
+  });

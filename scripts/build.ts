@@ -47,6 +47,11 @@ const options: esbuild.BuildOptions = {
 };
 /** index.html for a build: its entry's script and stylesheet, as esbuild named them. */
 function index(meta: esbuild.Metafile) {
+  const states = Object.keys(meta.inputs).filter((file) =>
+    /[/\\]@codemirror[/\\]state[/\\]dist[/\\]index\.(?:js|cjs)$/.test(file),
+  );
+  if (states.length !== 1)
+    throw new Error(`Expected one bundled CodeMirror state module, found ${states.join(", ") || "none"}`);
   const [js, out] = Object.entries(meta.outputs).find(([, o]) => o.entryPoint)!;
   const rel = (p: string) => path.relative(dist, path.resolve(root, p)).split(path.sep).join("/");
   fs.writeFileSync(path.join(dist, "index.html"), page(rel(js), rel(out.cssBundle!)));
