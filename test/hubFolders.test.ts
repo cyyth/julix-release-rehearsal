@@ -7,28 +7,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { fakeCli, quietCli, tempDir } from "./helpers.ts";
-import { startServer, type Started } from "./server.ts";
-
-const HUB = 'id = "h_furuta"\nname = "Furuta Lab"\nschema = 3\n';
-const BOARD = 'name = "Damping"\ncolumns = 6\n';
-
-/** Every file under `dir` with its text, by its path: what a test checks was or wasn't changed. */
-const files = (dir: string): Record<string, string> =>
-  Object.fromEntries(
-    fs
-      .readdirSync(dir, { recursive: true, encoding: "utf8" })
-      .filter((f) => fs.statSync(path.join(dir, f)).isFile())
-      .sort()
-      .map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]),
-  );
-/** The files under `dir/<top>`. */
-const under = (dir: string, top: string) =>
-  Object.fromEntries(Object.entries(files(dir)).filter(([f]) => f.startsWith(`${top}/`)));
-const put = (dir: string, rel: string, text: string) => {
-  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-  fs.writeFileSync(path.join(dir, rel), text);
-};
+import { BOARD, files, HUB, julixOn, list, names, put, under } from "./hubFiles.ts";
+import { fakeCli, tempDir } from "./helpers.ts";
+import { startServer } from "./server.ts";
 
 test("a folder that only has .malachite/ is a plain folder: Julix keeps .julix/ and leaves .malachite/ as it is", {
   skip: process.platform === "win32",
@@ -103,20 +84,6 @@ test("a hub with Boards from before keeps them in .julix/, untouched: Julix list
     await close();
   }
 });
-
-const list = (call: Started["call"]) => call("GET", "/api/boards").then((r) => r.json);
-const names = (l: { boards: { file: string }[] }) => l.boards.map((b) => b.file);
-
-/** Julix on `lab`, then closed (its own temporary folder goes; the folder it works in stays). */
-async function julixOn(lab: string, then: (s: Started) => Promise<void>) {
-  const tmp = tempDir("julix-run-");
-  const s = await startServer(lab, { tmp, home: path.join(tmp, "pbhome"), bin: quietCli(path.join(tmp, "paperboat")) });
-  try {
-    await then(s);
-  } finally {
-    await s.close();
-  }
-}
 
 test("a plain folder made a hub while Julix runs is a hub when Julix is told: its new Boards are found after a restart", {
   skip: process.platform === "win32",

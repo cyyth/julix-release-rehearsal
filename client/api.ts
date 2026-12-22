@@ -96,6 +96,9 @@ export const api = {
       error?: string;
       /** What Julia's package manager printed, when it stopped the last start. */
       log?: string;
+      /** A folder that could not be opened where no request could refuse it (the one Julix started on): the message,
+       *  with its catalogue id. Said once. */
+      refused?: { error: string; id: string };
     }>("GET", "/api/workspace"),
   /** Work in a folder (a whole path) or a hub (its id); null: Close, back to Start. */
   workIn: (to: { kind: "folder"; path: string } | { kind: "hub"; id: string } | { kind: null }) =>

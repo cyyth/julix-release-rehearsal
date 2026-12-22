@@ -15,7 +15,7 @@ import { Folder, FolderError, watchTree } from "./folder.ts";
 import { say } from "../shared/messages.ts";
 import { PAGE_ROUTE, serverHello, servePage } from "@paperboatlab/ui/app-server";
 import { WriteError } from "@paperboatlab/ui/write-server";
-import { examples, hubAbove, hubAt, hubs } from "./hubs.ts";
+import { examples, hubAbove, hubAt, HubUnreadable, hubs } from "./hubs.ts";
 import { remember, settings, watchSettings } from "./store.ts";
 import { PackageError } from "./packages.ts";
 import { JuliaSession } from "./session.ts";
@@ -125,17 +125,26 @@ export function serve(
   let boardsWatcher: { close(): void } | null = null;
 
   /** The hub a folder is: by its own `.paperboat/hub.toml` (hubAt) and by nothing else, so that a folder that only has
-   *  `.malachite/` is a plain folder. An example's is no hub of the user's. */
-  const hubIn = (r: string) => (known.locked(r) ? undefined : hubAt(r));
+   *  `.malachite/` is a plain folder. An example's is no hub of the user's. A hub whose file can't be read now is
+   *  thrown (HubUnreadable), never taken for a plain folder. `name`: what the person calls the hub, when a list says. */
+  const hubIn = (r: string, name?: string) => (known.locked(r) ? undefined : hubAt(r, name));
   // the workspace, switched at runtime: a new folder is a new Folder, a new Julia session (the old one is
   // released) and a new watcher; null is no workspace (Start). What opens goes first in recent.json.
   // A hub is a folder that has its own `.paperboat/hub.toml`, whatever a hub list says: `listed` (what the list or
   // `hub new` gave) only names it, and a folder without that file is opened as a plain folder, with nothing made in
   // it beyond what a plain folder gets. The same folder made a hub, or no hub any more, since it was opened is a new
   // Folder too: Julix keeps its files somewhere else.
+  // A hub whose file can't be read now is never a plain folder: another folder is not opened (the person is told which
+  // hub and why), and the folder that is open stays as it is.
   const workIn = (root: string | null, listed?: { id: string; name: string }): Workspace | null => {
     const r = root && fs.realpathSync(root);
-    const own = r ? hubIn(r) : undefined;
+    let own: ReturnType<typeof hubIn>;
+    try {
+      own = r ? hubIn(r, listed?.name) : undefined;
+    } catch (e) {
+      if (e instanceof HubUnreadable && r && r === folder?.root) return ws;
+      throw e;
+    }
     const hub = own && (listed ?? own);
     if (r !== (folder?.root ?? null) || !!hub !== !!folder?.hub) {
       session?.restart(false);
@@ -213,10 +222,22 @@ export function serve(
         .join("/"),
     };
   };
+  /** What the person is told the next time a page asks the workspace: a folder that could not be opened where no
+   *  request was there to refuse it (the one Julix started on, the one a hand-over goes back to). Once. */
+  let notice: { error: string; id: string } | null = null;
+  const tell = (e: unknown) => {
+    console.error(`julix: ${(e as Error).message}`);
+    if (e instanceof FolderError) notice = { error: e.message, id: e.id };
+  };
+  const takeNotice = () => {
+    const said = notice;
+    notice = null;
+    return said;
+  };
   // a folder given at the start (paperboat app open julix <folder>): a hub when it is one
   const ready = dir
     ? openFolder(dir).catch((e) => {
-        console.error(`julix: ${e.message}`);
+        tell(e);
         return null;
       })
     : Promise.resolve(null);
@@ -229,8 +250,15 @@ export function serve(
     if (!dir || !open || /^(\/|~)/.test(open) || path.isAbsolute(open)) return;
     const start = absolute(dir);
     if (!fs.existsSync(start)) return;
-    if (folder && real(start) === folder.root && !!hubIn(folder.root) === folder.hub) return;
-    await openFolder(start).catch((e) => console.error(`julix: ${(e as Error).message}`));
+    if (folder && real(start) === folder.root) {
+      try {
+        if (!!hubIn(folder.root) === folder.hub) return;
+      } catch (e) {
+        if (e instanceof HubUnreadable) return; // its hub.toml can't be read for now: the window stays as it is
+        throw e;
+      }
+    }
+    await openFolder(start).catch(tell);
   };
 
   const hosts = () => {
@@ -294,6 +322,7 @@ export function serve(
         control,
         known,
         ready,
+        takeNotice,
         workspace: () => ws,
         folder: () => folder,
         session: () => session,

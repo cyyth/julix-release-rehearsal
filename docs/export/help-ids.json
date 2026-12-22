@@ -429,6 +429,11 @@
       "title": "can't find {name}'s folder ({path})"
     },
     {
+      "id": "julix.msg.hub-unreadable",
+      "kind": "message",
+      "title": "can't read {name}'s settings ({why})"
+    },
+    {
       "id": "julix.msg.hub-name",
       "kind": "message",
       "title": "a hub's name has no / \\ or quotes"

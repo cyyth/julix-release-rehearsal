@@ -591,6 +591,18 @@
       "fix": "Open the hub in Malachite to find it again, or connect to another."
     },
     {
+      "id": "julix.msg.hub-unreadable",
+      "level": "error",
+      "from": "server",
+      "title": "can't read {name}'s settings ({why})",
+      "params": {
+        "name": "the hub",
+        "why": "what the system said, or that the file is empty"
+      },
+      "meaning": "The hub's own file, .paperboat/hub.toml, can't be read just now: a folder on a cloud or network drive can be busy or still loading, and the file is then unreadable or empty. A hub is known by that file, so Julix does not open the folder as a plain folder: its Boards and trash would go to .julix/, where the hub does not show them. Nothing is opened or written.",
+      "fix": "Try again in a moment. If it stays, check that the drive has finished loading the folder and that the file is there and readable, or open the hub in Malachite."
+    },
+    {
       "id": "julix.msg.hub-name",
       "level": "error",
       "from": "server",

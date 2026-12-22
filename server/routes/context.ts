@@ -32,13 +32,16 @@ export type Ctx = {
   known: Examples;
   /** The folder given at the start, open (or failed to). */
   ready: Promise<unknown>;
+  /** What a folder that could not be opened where no request could refuse it said (once): the message and its id. */
+  takeNotice: () => { error: string; id: string } | null;
   /** What Julix works in now: null is the Start page. */
   workspace: () => Workspace | null;
   folder: () => Folder | null;
   session: () => JuliaSession | null;
   boards: () => Boards | null;
   /** Works in `root` (null: none, the Start page); the old folder's session ends. A hub when the folder has its own
-   *  `.paperboat/hub.toml`, whatever a hub list says; `listed` is how the list names it. */
+   *  `.paperboat/hub.toml`, whatever a hub list says; `listed` is how the list names it. A hub whose file can't be read
+   *  now is refused (HubUnreadable), never opened as a plain folder; the folder already open stays as it is. */
   workIn: (root: string | null, listed?: { id: string; name: string }) => Workspace | null;
   /** A folder by its whole path: a hub when it has its own `.paperboat/hub.toml`, else a plain folder. */
   openFolder: (p: string) => Promise<Workspace | null>;
