@@ -15,6 +15,8 @@ export const kitHub = (h: HubInfo): Hub => ({
   place: h.place,
   path: h.shown,
   missing: h.missing,
+  notHub: h.notHub,
+  problem: h.problem,
   conflicts: h.conflicts,
   holds: h.holds,
 });

@@ -28,8 +28,9 @@ export type Workspace = {
   example?: ExampleInfo;
 };
 
-/** A hub Malachite knows, as `paperboat hub list` gives it: `path` absolute, `shown` with ~, `missing` when its folder
- *  is gone. */
+/** A hub Malachite knows, as `paperboat hub list` gives it: `path` absolute, `shown` with ~, `missing` when it can't be
+ *  used: alone, its folder is gone; with `notHub` the folder is there with no `.paperboat/hub.toml`; with `problem` its
+ *  `hub.toml` can't be read, and why. */
 export type HubInfo = {
   id: string;
   name: string;
@@ -37,6 +38,8 @@ export type HubInfo = {
   shown: string;
   place: HubPlace;
   missing?: boolean;
+  notHub?: boolean;
+  problem?: string;
   conflicts?: number;
   holds?: string;
 };

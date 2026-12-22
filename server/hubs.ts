@@ -130,6 +130,8 @@ export async function hubs(): Promise<HubInfo[]> {
       shown: typeof h.shown === "string" ? h.shown : h.path,
       place: PLACES.has(h.place) ? h.place : "local",
       ...(h.missing ? { missing: true } : {}),
+      ...(h.notHub === true ? { notHub: true } : {}),
+      ...(typeof h.problem === "string" && h.problem ? { problem: h.problem } : {}),
       ...(Array.isArray(h.conflicts) && h.conflicts.length ? { conflicts: h.conflicts.length } : {}),
     }));
 }
