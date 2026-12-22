@@ -2,7 +2,7 @@ node_modules/
 dist/
 *.tmp
 .julix/
-.paperboat/julix/
+**/.paperboat/julix/
 
 # Agent instruction files stay local
 AGENTS.md
