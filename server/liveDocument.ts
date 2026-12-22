@@ -5,32 +5,36 @@ import { type LiveRoute, type Answer, type Adapter, STEPS } from "@paperboatlab/
 import { writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { type Folder, hashOf } from "./folder.ts";
 import { readBoard, isBoardFile } from "../shared/boards.ts";
-import { boardAdapter, boardText, isBoard, script, toBoard } from "../shared/live.ts";
+import { BOARDS, boardAdapter, boardText, isBoard, script, toBoard } from "../shared/live.ts";
 import { parseToml, writeBoard } from "./boardToml.ts";
 
 type Fields = Record<string, unknown>;
 export type Broadcast = (event: Fields, except?: string) => void;
 const reply = (status: number, body: Fields = {}): Answer => ({ status, body });
 
+/** The file a grant names, where it is on disk; an Error that names the file when it can't be shared: a script outside
+ *  the dot folders, or a Board in the hub's `.paperboat/julix/boards/`, and nothing else of the hub's. */
 export function destination(folder: Folder, file: string) {
   const parts = file.split("/");
-  const board = folder.hub
-    ? file.startsWith(".paperboat/julix/boards/") && parts.length === 4 && isBoardFile(parts[3].slice(0, -5))
-    : file.startsWith(".julix/boards/") && parts.length === 3 && isBoardFile(parts[2].slice(0, -5));
+  // a share is always a hub's: a Board named by the place a plain folder keeps it is told where it is now
+  if (file.startsWith(".julix/boards/"))
+    throw new Error(
+      `Invalid destination: ${file} is the old place of a Board; a Board is granted as ${BOARDS}<name>.toml`,
+    );
+  const board = file.startsWith(BOARDS) && parts.length === 4 && isBoardFile(parts[3].slice(0, -5));
   if (
     parts.some((p) => !p || p === ".." || p === "." || p.includes("\\")) ||
     (isBoard(file) ? !board || !file.endsWith(".toml") : !file.endsWith(".jl") || parts.some((p) => p.startsWith(".")))
   )
-    throw new Error("Invalid destination");
+    throw new Error(`Invalid destination: ${file}`);
   if (!board) {
     for (let i = 1; i < parts.length; i++) {
       const dir = path.join(folder.root, ...parts.slice(0, i));
-      if (fs.existsSync(path.join(dir, ".paperboat", "hub.toml")) || fs.existsSync(path.join(dir, "hub.toml")))
-        throw new Error("Nested hub");
+      if (fs.existsSync(path.join(dir, ".paperboat", "hub.toml"))) throw new Error(`Nested hub: ${file}`);
     }
   }
   const abs = folder.writable(file);
-  if (fs.realpathSync(abs) !== abs || !fs.statSync(abs).isFile()) throw new Error("Invalid file");
+  if (fs.realpathSync(abs) !== abs || !fs.statSync(abs).isFile()) throw new Error(`Invalid file: ${file}`);
   return abs;
 }
 

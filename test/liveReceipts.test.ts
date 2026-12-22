@@ -9,7 +9,7 @@ import { destination, liveDocument } from "../server/liveDocument.ts";
 import { serveShared } from "../server/shared.ts";
 import { writeBoard, parseToml } from "../server/boardToml.ts";
 import { readBoard } from "../shared/boards.ts";
-import { boardAdapter, vertex } from "../shared/live.ts";
+import { boardAdapter, isBoard, vertex } from "../shared/live.ts";
 import { listening, portOf } from "./server.ts";
 import { heldReply } from "./heldReply.ts";
 
@@ -77,7 +77,14 @@ test("hub board destinations require .paperboat/julix/boards/ with no .julix/boa
   hub.create(hubBoard, writeBoard({ name: "Plots", columns: 6, cards: [] }));
   hub.create(legacyBoard, writeBoard({ name: "Legacy", columns: 6, cards: [] }));
   assert.equal(destination(hub, hubBoard), path.join(hub.root, hubBoard));
-  assert.throws(() => destination(hub, legacyBoard), /Invalid destination/);
+  // an old grant is named, with where a Board is granted now
+  assert.throws(
+    () => destination(hub, legacyBoard),
+    /^Error: Invalid destination: \.julix\/boards\/plots\.toml .*\.paperboat\/julix\/boards\/<name>\.toml/,
+  );
+  assert.equal(isBoard(hubBoard), true);
+  assert.equal(isBoard(legacyBoard), false, "no .julix/boards/ form: a share is always a hub's");
+  assert.equal(isBoard(".malachite/julix/boards/plots.toml"), false);
 });
 
 test("a grant never reaches the hub's own files: only a script and a Board of Julix's folder can be shared", (t) => {
@@ -101,6 +108,10 @@ test("a grant never reaches the hub's own files: only a script and a Board of Ju
   ];
   for (const file of own) {
     hub.create(file, "a = 1\n");
-    assert.throws(() => destination(hub, file), /Invalid destination/, file);
+    assert.throws(
+      () => destination(hub, file),
+      (e: Error) => e.message.startsWith("Invalid destination: ") && e.message.includes(file),
+      file,
+    );
   }
 });

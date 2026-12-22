@@ -39,6 +39,11 @@ test("the private mount checks file boundaries and never exposes a desktop route
     mountShared(root, { ...grant, files: [`nested/${script}`] }, () => person),
     /Nested hub/,
   );
+  // a Board granted by its old place: the share names it and where a Board is granted now, and does not start
+  await assert.rejects(
+    mountShared(root, { ...grant, files: [script, ".julix/boards/plots.toml"] }, () => person),
+    /\.julix\/boards\/plots\.toml .*\.paperboat\/julix\/boards\/<name>\.toml/,
+  );
   const mount = await mountShared(root, grant, (req) => (req.headers["x-test"] === "ok" ? person : undefined));
   t.after(() => mount.close());
   const base = `http://127.0.0.1:${mount.port}`;

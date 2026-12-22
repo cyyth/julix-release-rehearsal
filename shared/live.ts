@@ -128,5 +128,6 @@ export const boardAdapter = createCanvasAdapter((state) => {
     return false;
   }
 });
-export const isBoard = (file: string) =>
-  file.startsWith(".paperboat/julix/boards/") || file.startsWith(".julix/boards/");
+/** Where a shared Board is, in a hub's folder for Julix's files (a share is always a hub's). */
+export const BOARDS = ".paperboat/julix/boards/";
+export const isBoard = (file: string) => file.startsWith(BOARDS);
