@@ -4,14 +4,14 @@ For contributors: how Julix's docs stay right. The map of the code, with what ea
 
 ## The docs are a Malachite hub
 
-`docs/` is a Malachite hub (it has `.malachite/`): each page is a Markdown note, read in Malachite reader. Open the folder in Malachite to write in it, or edit the Markdown in any editor. The page's path is its address on the site: `guides/run-code.md` is `guides/run-code.html`.
+`docs/` is a hub (it has `.paperboat/`): each page is a Markdown note, read in Malachite reader. Open the folder in Malachite to write in it, or edit the Markdown in any editor. The page's path is its address on the site: `guides/run-code.md` is `guides/run-code.html`.
 
 - **The contents** come from the `toctree` blocks: `index.md` lists the chapters, and each folder's `index.md` lists its pages in reading order, one `[[link]]` a line. A new page goes into a toctree, or it is listed apart under Other pages, as this one is.
 - **Links** between pages are Markdown links to the note, with a heading's id after `#` (`[Console](../reference/interface.md#console)`); a heading's id is its words in lower case, each run of other characters one `-`. A link into another app's docs is a `pb:` link: `[Files](pb:paperboat/reference/interface#files)`.
 - **Keys** are the `kbd` role (``{kbd}`Ctrl K` ``), and menu or Settings paths the `menu` role with `>` between levels (``{menu}`File > Settings…` ``).
 - **Julia code** is a `julia` fence.
 
-`.malachite/reader.toml` gives the reader's title and icon; set it in Malachite ({menu}`Settings > Hub > Reader`) or with `paperboat hub config`, not by hand.
+`.paperboat/reader.toml` gives the reader's title and icon; set it in Malachite ({menu}`Settings > Hub > Reader`) or with `paperboat hub config`, not by hand.
 
 ## Help ids and the docs export
 

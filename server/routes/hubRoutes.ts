@@ -9,13 +9,14 @@ export const hubRoutes: Routes<Ctx> = {
   "GET /api/hubs": async ({ userHubs }) =>
     (await userHubs()).map((h) => (h.missing ? h : { ...h, holds: holds(h.path) })),
   // New hub…: Malachite makes it (paperboat hub new), Julix works in it
-  "POST /api/hubs/new": async ({ str, workIn }) => {
+  "POST /api/hubs/new": async ({ str, workIn, known }) => {
     const name = str("name").trim();
     if (!name || /[\\/"]/.test(name)) throw new FolderError(say("julix.msg.hub-name"));
     const made = (await paperboat(["hub", "new", name]).catch((e) => {
       throw cliFailed(e);
     })) as { id: string; path: string };
-    return workIn(made.path, { id: made.id, name });
+    await known.ready;
+    return workIn(made.path, { id: made.id, name }); // a hub when Malachite made it one: its own .paperboat/hub.toml
   },
   // Open in Malachite: its page on the hub; the page morphs or opens a window as the setting says (the kit's
   // openInApp), never a window the CLI opens (QA of Morph mode, B3; articula#175)

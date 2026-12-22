@@ -35,8 +35,8 @@ test("write, create a free name, rename, trash", () => {
     f.tree().map((e) => e.path),
     ["sub"],
   ); // .julix stays out of the tree
-  fs.mkdirSync(path.join(f.root, ".malachite"));
-  fs.writeFileSync(path.join(f.root, ".malachite", "hub.toml"), "schema = 2\n");
+  fs.mkdirSync(path.join(f.root, ".paperboat"));
+  fs.writeFileSync(path.join(f.root, ".paperboat", "hub.toml"), "schema = 3\n");
   assert.deepEqual(
     f.tree().map((e) => e.path),
     ["sub"],
@@ -214,15 +214,17 @@ test("the trash: <trash>/<id>/<path> with trashed.json, listed newest first, res
   );
 });
 
-test("in a hub, the trash is the hub's (.malachite/trash), whichever app trashed it", () => {
+test("in a hub, the trash is the hub's (.paperboat/trash) and Julix data lives under .paperboat/julix", () => {
   const root = tmp();
-  fs.mkdirSync(path.join(root, ".malachite"));
-  fs.writeFileSync(path.join(root, ".malachite", "hub.toml"), 'id = "h_x"\nkeep = "90d"\n');
+  fs.mkdirSync(path.join(root, ".paperboat"));
+  fs.writeFileSync(path.join(root, ".paperboat", "hub.toml"), 'id = "h_x"\nkeep = "90d"\n');
   const f = new Folder(root, { hub: true });
+  assert.equal(f.data, path.join(f.root, ".paperboat", "julix"));
   f.write("s.jl", "1");
   const r = f.trash("s.jl");
-  assert.ok(fs.existsSync(path.join(f.root, ".malachite", "trash", r.id, "s.jl")));
-  assert.equal(fs.existsSync(path.join(f.root, ".julix", "trash")), false);
+  assert.ok(fs.existsSync(path.join(f.root, ".paperboat", "trash", r.id, "s.jl")));
+  assert.equal(fs.existsSync(path.join(f.root, ".julix")), false);
+  assert.equal(fs.existsSync(path.join(f.root, ".malachite")), false);
 });
 
 test("a checked move: a file in the way is 409, a file gone 404, the trash refused; nothing changes", () => {
@@ -259,8 +261,8 @@ test("old trash leaves when the folder opens: 30 days in a plain folder, the hub
     ["new.jl"],
   );
   const root = tmp();
-  fs.mkdirSync(path.join(root, ".malachite"));
-  fs.writeFileSync(path.join(root, ".malachite", "hub.toml"), 'keep = "always"\n');
+  fs.mkdirSync(path.join(root, ".paperboat"));
+  fs.writeFileSync(path.join(root, ".paperboat", "hub.toml"), 'keep = "always"\n');
   const h = new Folder(root, { hub: true });
   h.write("old.jl", "o");
   h.trash("old.jl", undefined, new Date(Date.now() - 400 * 86400_000));

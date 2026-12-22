@@ -1,4 +1,4 @@
-// A Board as Julix keeps it (shared/boards.ts, `.julix/boards/<file>.toml`) and as the kit's Board takes it
+// A Board as Julix keeps it (shared/boards.ts, `.julix/boards/<file>.toml`, in a hub `.paperboat/julix/boards/`) and as the kit's Board takes it
 // (@paperboatlab/ui/board: the cards by id and a layout). Pure: test/boardModel.test.ts runs it without a browser.
 //
 // Where a card sits is kept in its own [[card]] table (`size`, `at`, `span`), so the kit's layout is made from the
@@ -377,5 +377,5 @@ export const pinFits = (c: BoardCard, pin: Pinned | null | undefined): pin is Pi
 export const runTime = (iso: string, now = new Date()): string => shortWhen(iso, { now, time: true });
 
 /** What a pinned card says when its copy beside the Board is missing. */
-export const pinGone = (c: BoardCard, file: string) =>
-  `Its pinned copy is gone (.julix/boards/${file}/${c.id}.json): unpin it to follow the script again`;
+export const pinGone = (c: BoardCard, file: string, hub = false) =>
+  `Its pinned copy is gone (${hub ? ".paperboat/julix" : ".julix"}/boards/${file}/${c.id}.json): unpin it to follow the script again`;

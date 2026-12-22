@@ -17,10 +17,10 @@ import { launch, skip } from "./browser.ts";
 import { listening, portOf } from "./server.ts";
 
 const file = "script.jl",
-  board = ".julix/boards/plots.toml";
+  board = ".paperboat/julix/boards/plots.toml";
 const start = "\ufeffx = 1\r\ny = 2\nz = 3";
 function fixture() {
-  const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "live-")));
+  const folder = new Folder(fs.mkdtempSync(path.join(os.tmpdir(), "live-")), { hub: true });
   folder.create(file, start);
   folder.create("other.jl", "a = 3\n");
   folder.create("src/third.jl", "z = 4\n");

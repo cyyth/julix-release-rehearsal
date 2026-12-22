@@ -529,6 +529,16 @@ export const MESSAGES = msg([
     fix: "Open the hub in Malachite to find it again, or connect to another.",
   },
   {
+    id: "julix.msg.hub-unreadable",
+    level: "error",
+    from: "server",
+    title: "can't read {name}'s settings ({why})",
+    params: { name: "the hub", why: "what the system said, or that the file is empty" },
+    meaning:
+      "The hub's own file, .paperboat/hub.toml, can't be read just now: a folder on a cloud or network drive can be busy or still loading, and the file is then unreadable or empty. A hub is known by that file, so Julix does not open the folder as a plain folder: its Boards and trash would go to .julix/, where the hub does not show them. Nothing is opened or written.",
+    fix: "Try again in a moment. If it stays, check that the drive has finished loading the folder and that the file is there and readable, or open the hub in Malachite.",
+  },
+  {
     id: "julix.msg.hub-name",
     level: "error",
     from: "server",
@@ -682,7 +692,7 @@ export const MESSAGES = msg([
     title: "{file} can't be the name of a Board's file",
     params: { file: "the name asked for" },
     meaning:
-      "A Board is kept in one file in the folder's .julix/boards/: its name is one name, with no folders in it, no dot first, and none of / \\ : * ? \" < > |.",
+      "A Board is kept in one file in the folder's .julix/boards/ (in a hub, .paperboat/julix/boards/): its name is one name, with no folders in it, no dot first, and none of / \\ : * ? \" < > |.",
     fix: "Name the Board with letters and numbers.",
   },
   {
@@ -710,7 +720,7 @@ export const MESSAGES = msg([
     title: "{file}.toml isn't a Board file ({why}); Julix leaves it as it is",
     params: { file: "the Board's file name, without .toml", why: "what is wrong with the file, with its line" },
     meaning:
-      "A file in .julix/boards/ doesn't read as a Board (it was edited by hand, or by another version). Julix doesn't change or replace it, so nothing in it is lost.",
+      "A file in .julix/boards/ (in a hub, .paperboat/julix/boards/) doesn't read as a Board (it was edited by hand, or by another version). Julix doesn't change or replace it, so nothing in it is lost.",
     fix: "Correct the file, or remove it; the Board's file is a plain TOML file.",
   },
   {
@@ -720,7 +730,7 @@ export const MESSAGES = msg([
     title: "{card} removed from {board}",
     params: { card: "the card's name (a variable, or Figure n)", board: "the Board's name" },
     meaning:
-      "A card was taken off the Board (its ×, or Delete on it), and the Board's file in .julix/boards/ was written without it. The variable or figure itself is not touched.",
+      "A card was taken off the Board (its ×, or Delete on it), and the Board's file in .julix/boards/ (in a hub, .paperboat/julix/boards/) was written without it. The variable or figure itself is not touched.",
     fix: "Undo puts the card back where it was, at its size.",
   },
   {
@@ -729,7 +739,8 @@ export const MESSAGES = msg([
     from: "page",
     title: "{board} removed",
     params: { board: "the Board's name" },
-    meaning: "The Board was removed (its ⋯ › Remove board), and its file in .julix/boards/ with it.",
+    meaning:
+      "The Board was removed (its ⋯ › Remove board), and its file in .julix/boards/ (in a hub, .paperboat/julix/boards/) with it.",
     fix: "Undo brings the Board back, with every card on it.",
   },
   {
@@ -739,7 +750,7 @@ export const MESSAGES = msg([
     title: "{card} added to {board}",
     params: { card: "the card's name (a variable, or Figure n)", board: "the Board's name" },
     meaning:
-      "A variable or a figure dragged out of the Workspace panel was let go on a Board, and the Board's file in .julix/boards/ was written with it. The card follows each run.",
+      "A variable or a figure dragged out of the Workspace panel was let go on a Board, and the Board's file in .julix/boards/ (in a hub, .paperboat/julix/boards/) was written with it. The card follows each run.",
     fix: "Show goes to the Board, where the card settles in its place; Undo takes it off again.",
   },
 
@@ -760,7 +771,7 @@ export const MESSAGES = msg([
     title: "No pinned copy for {card}",
     params: { card: "the card's id on the Board" },
     meaning:
-      "A pinned card keeps a copy of its run beside the Board's file, in .julix/boards/<Board>/<card>.json. That copy is gone: removed by hand, or the Board's file was copied without its folder.",
+      "A pinned card keeps a copy of its run beside the Board's file, in .julix/boards/<Board>/<card>.json (in a hub, .paperboat/julix/boards/<Board>/<card>.json). That copy is gone: removed by hand, or the Board's file was copied without its folder.",
     fix: "Unpin the card to follow the script again, then pin it after the next run.",
   },
   {
@@ -829,7 +840,7 @@ export const MESSAGES = msg([
     detail: "Julix keeps the change and tries again until it is written",
     params: { board: "the Board's name", why: "why its file couldn't be written" },
     meaning:
-      "The Board's file in .julix/boards/ couldn't be written (the file or its folder is read-only, or the disk is full). Julix keeps the Board as it shows and tries again every few seconds while it is open; a note says when it is saved.",
+      "The Board's file in .julix/boards/ (in a hub, .paperboat/julix/boards/) couldn't be written (the file or its folder is read-only, or the disk is full). Julix keeps the Board as it shows and tries again every few seconds while it is open; a note says when it is saved.",
     fix: "Make the folder writable again, or free some room. Closing Julix before then loses the change.",
   },
   {

@@ -24,6 +24,7 @@ const {
   layoutChange,
   layoutOf,
   pinFits,
+  pinGone,
   plotOf,
   runTime,
   showOf,
@@ -412,6 +413,13 @@ test("a pin's data: a variable's kept as it is now, with its run; a copy fits th
   assert.equal(pinFits({ ...BOARD.cards[0], pinned: pin.time }, figPin), true);
   // unpinned: live again, the rest of the card as it was
   assert.deepEqual(withPin(withPin(BOARD, "a", pin.time), "a", undefined), BOARD);
+});
+
+test("a pin that is gone says where the copy was kept: .julix in a folder, .paperboat/julix in a hub", () => {
+  const card = v("θ", { pinned: "2026-12-14T14:02:11Z" });
+  assert.match(pinGone(card, "compare"), /\(\.julix\/boards\/compare\/θ\.json\)/);
+  assert.match(pinGone(card, "compare", false), /\(\.julix\/boards\/compare\/θ\.json\)/);
+  assert.match(pinGone(card, "compare", true), /\(\.paperboat\/julix\/boards\/compare\/θ\.json\)/);
 });
 
 test("a run's time in a card's caption: the time today, the day before it otherwise", () => {

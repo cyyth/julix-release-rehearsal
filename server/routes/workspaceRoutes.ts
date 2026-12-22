@@ -15,11 +15,13 @@ import { DOCS_VERSION, VERSION } from "../version.ts";
 import type { Ctx, Routes } from "./context.ts";
 
 export const workspaceRoutes: Routes<Ctx> = {
-  "GET /api/workspace": async ({ ready, workspace, session }) => {
+  "GET /api/workspace": async ({ ready, workspace, session, takeNotice }) => {
     await ready;
     const s = session();
+    const refused = takeNotice();
     return {
       workspace: workspace(),
+      ...(refused ? { refused } : {}),
       home: os.homedir(),
       documents: documents(),
       version: VERSION,

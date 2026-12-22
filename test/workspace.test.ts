@@ -19,6 +19,8 @@ test("open a folder, a hub, a file from outside, close; recent shared", {
   fs.writeFileSync(path.join(b, "x.jl"), "1\n");
   fs.writeFileSync(path.join(hub, "sub", "fit.jl"), "2\n");
   fs.writeFileSync(path.join(hub, "one.jl"), "3\n");
+  fs.mkdirSync(path.join(hub, ".paperboat"));
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h1"\nname = "tank-lab"\nschema = 3\n'); // what makes it a hub
   const cli = path.join(tmp, "paperboat");
   fs.writeFileSync(
     cli,
@@ -40,7 +42,7 @@ test("open a folder, a hub, a file from outside, close; recent shared", {
       workspace: { kind: "folder", root: b, name: "b" },
       path: "x.jl",
     });
-    // a file inside a known hub switches to the hub
+    // a file inside a hub (its own .paperboat/hub.toml) switches to the hub
     assert.deepEqual((await call("POST", "/api/open", { path: path.join(hub, "sub", "fit.jl") })).json, {
       workspace: { kind: "hub", root: hub, name: "tank-lab", hub: "h1" },
       path: "sub/fit.jl",

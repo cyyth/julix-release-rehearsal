@@ -1,4 +1,4 @@
-// The TOML of a Board's file (`.julix/boards/<file>.toml`): `parseToml` reads what TOML 1.0 has (tables, arrays of
+// The TOML of a Board's file (`.julix/boards/<file>.toml`, in a hub `.paperboat/julix/boards/`): `parseToml` reads what TOML 1.0 has (tables, arrays of
 // tables, dotted keys, inline tables, every kind of string, numbers, dates as the text they are), so a file edited by
 // hand reads as it is; `writeBoard` writes a Board in the layout the design shows. It is here, not a package, because the
 // server runs with none (scripts/pack.sh): the page's own TOML reader is the kit's, and is not in the server's tarball.

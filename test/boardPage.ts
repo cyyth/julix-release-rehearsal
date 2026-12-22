@@ -1,4 +1,5 @@
-// What the Board's browser tests share: Boards in a folder as Julix keeps them (.julix/boards/<file>.toml), the
+// What the Board's browser tests share: Boards in a folder as Julix keeps them (.julix/boards/<file>.toml, in a hub
+// .paperboat/julix/boards/<file>.toml), the
 // variables the session would send, the page's own ways to the Board (its key) and back, and the Board's file read
 // again once the server has written it. No Julia: the variables and runs are the news the server sends.
 import fs from "node:fs";
@@ -10,16 +11,22 @@ import type { Board, BoardCard } from "../shared/boards.ts";
 import { parseToml, writeBoard } from "../server/boardToml.ts";
 import { serverSays } from "./figurePage.ts";
 
+/** Where a folder's Boards are: `.paperboat/julix/boards` in a hub (it has `.paperboat/hub.toml`), else `.julix/boards`. */
+export const boardsIn = (ws: string) =>
+  fs.existsSync(path.join(ws, ".paperboat", "hub.toml"))
+    ? path.join(ws, ".paperboat", "julix", "boards")
+    : path.join(ws, ".julix", "boards");
+
 /** A Board kept in the folder, as Julix writes it. */
 export function seedBoard(ws: string, file: string, board: Board) {
-  const dir = path.join(ws, ".julix", "boards");
+  const dir = boardsIn(ws);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${file}.toml`), writeBoard(board));
 }
 
 /** A Board's file as it is on disk now, read as a Board. */
 export const boardOnDisk = (ws: string, file: string): Board =>
-  readBoard(parseToml(fs.readFileSync(path.join(ws, ".julix", "boards", `${file}.toml`), "utf8")));
+  readBoard(parseToml(fs.readFileSync(path.join(boardsIn(ws), `${file}.toml`), "utf8")));
 
 /** Waits until the Board's file holds what `ok` looks for (the server gathers a burst of changes into one write). */
 export async function onDisk(ws: string, file: string, ok: (b: Board) => boolean, why: string): Promise<Board> {
@@ -87,11 +94,10 @@ export const selectedTab = (page: Page) =>
 export const note = (page: Page, text: string) => page.locator(".toast", { hasText: text });
 export const files = (ws: string) =>
   fs
-    .readdirSync(path.join(ws, ".julix", "boards"))
+    .readdirSync(boardsIn(ws))
     .filter((f) => f.endsWith(".toml"))
     .sort();
-export const onFile = (ws: string, file: string) =>
-  fs.readFileSync(path.join(ws, ".julix/boards", `${file}.toml`), "utf8");
+export const onFile = (ws: string, file: string) => fs.readFileSync(path.join(boardsIn(ws), `${file}.toml`), "utf8");
 
 export type Point = { x: number; y: number };
 export const centre = async (l: Locator): Promise<Point> => {

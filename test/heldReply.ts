@@ -122,7 +122,7 @@ export async function heldReply(url: string, cookies: string[], root: string, fi
     assert.equal(disk(), draft);
     const text = oldSuccess ? draft.replace(/^(\uFEFF?)/, "$1next") : draft;
     assert.equal(client.text, text);
-    const recovery = path.join(root, ".julix", "recovery");
+    const recovery = path.join(root, ".paperboat", "julix", "recovery");
     assert.ok(
       fs
         .readdirSync(recovery, { recursive: true, encoding: "utf8" })

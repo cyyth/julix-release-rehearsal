@@ -62,17 +62,38 @@ export const cli = (timeout: number) => (args: string[]) =>
     throw cliFailed(e);
   });
 
-/** The hub a folder is by its own `.malachite/hub.toml`: its id and name (the folder's name when it has none), or
- *  undefined when it has no such file or the file names no id. Read from the folder, never from `hub list`: a list
- *  that is slow, fails or calls the hub missing (a hub on a synced drive, its files busy) must not turn the hub into
- *  a plain folder. */
-export function hubAt(dir: string): { id: string; name: string; path: string } | undefined {
+/** A hub's own file can't be read just now (the system said no, it is busy, or the file is empty): the folder may be a
+ *  hub on a cloud or network drive that has not loaded it yet. A 503 naming the hub and why; never a plain folder. */
+export class HubUnreadable extends FolderError {
+  readonly dir: string;
+  constructor(dir: string, name: string, why: string) {
+    super(say("julix.msg.hub-unreadable", { name, why }), 503);
+    this.dir = dir;
+  }
+}
+
+/** What the system said of a failed read, in its words: "permission denied" (not "EACCES: permission denied, open ..."). */
+const reasonOf = (e: NodeJS.ErrnoException) => /^[A-Z0-9_]+: ([^,]+)/.exec(e.message)?.[1] ?? e.code ?? "it failed";
+
+/** The hub a folder is by its own `.paperboat/hub.toml`, in three answers:
+ *  - a hub: its id and name (the folder's name when it has none);
+ *  - none, `undefined`: the file is not there (no such file or folder), or it names no id (a folder of notes with
+ *    its own settings is no hub);
+ *  - unreadable, a thrown `HubUnreadable` naming the hub (`name`, else the folder's) and why: any other read error
+ *    (no access, busy, a timeout, an input/output error) and an empty file (a sync client's placeholder).
+ *  Never a plain folder for a hub that can't be read. Read from the folder, never from `hub list`: a list that is slow,
+ *  fails or calls the hub missing (a hub on a synced drive, its files busy) must not turn the hub into a plain folder,
+ *  and a list never makes a hub of a folder without the file (a folder with only `.malachite/` is a plain folder). */
+export function hubAt(dir: string, name = path.basename(dir)): { id: string; name: string; path: string } | undefined {
   let text: string;
   try {
-    text = fs.readFileSync(path.join(dir, ".malachite", "hub.toml"), "utf8");
-  } catch {
-    return undefined;
+    text = fs.readFileSync(path.join(dir, ".paperboat", "hub.toml"), "utf8");
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw new HubUnreadable(dir, name, reasonOf(e as NodeJS.ErrnoException));
   }
+  if (!text.trim()) throw new HubUnreadable(dir, name, "the file is empty");
   const value = (key: string) => {
     const m = new RegExp(`^\\s*${key}\\s*=\\s*"((?:[^"\\\\]|\\\\.)*)"\\s*(?:#.*)?$`, "m").exec(text);
     if (!m) return undefined;
@@ -87,7 +108,7 @@ export function hubAt(dir: string): { id: string; name: string; path: string } |
 }
 
 /** The nearest folder holding `p` (a file's whole path) that is a hub by its own hub.toml (hubAt), unless `skip` says
- *  to pass it by (an example's). */
+ *  to pass it by (an example's). A hub whose file can't be read is thrown (HubUnreadable), not climbed past. */
 export function hubAbove(p: string, skip: (dir: string) => boolean = () => false) {
   for (let dir = path.dirname(p); ; dir = path.dirname(dir)) {
     const h = skip(dir) ? undefined : hubAt(dir);
@@ -109,6 +130,8 @@ export async function hubs(): Promise<HubInfo[]> {
       shown: typeof h.shown === "string" ? h.shown : h.path,
       place: PLACES.has(h.place) ? h.place : "local",
       ...(h.missing ? { missing: true } : {}),
+      ...(h.notHub === true ? { notHub: true } : {}),
+      ...(typeof h.problem === "string" && h.problem ? { problem: h.problem } : {}),
       ...(Array.isArray(h.conflicts) && h.conflicts.length ? { conflicts: h.conflicts.length } : {}),
     }));
 }

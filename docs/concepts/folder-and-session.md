@@ -29,7 +29,7 @@ Julix ── runs, one at a time ────────▶ │ (Paperboat's Ju
 - **A script runs in its own folder.** Its relative paths, `@__DIR__` and `include` are its file's, as with `julia file.jl`. The console runs in the folder's top.
 - **What a script writes lands in your folder, as you** (from 0.3.0, with Paperboat 0.5.0): `save("figure.svg", fig)` or a CSV appears beside the script. See [Write results into your folder](../guides/write-files.md).
 - **Packages are Paperboat's.** Julix has no package manager of its own. A package installed for you is ready in the open session, with no restart; an update takes effect after a restart. See [Use a Julia package](../guides/use-a-package.md).
-- **Julix keeps what it makes in** `.julix/`: the figures of each run and the trash. You can delete it.
+- **Julix keeps what it makes in** `.julix/` (in a hub, `.paperboat/julix/`): the Boards, the figures of each run and, in a plain folder, the trash. You can delete it.
 
 ## Related
 

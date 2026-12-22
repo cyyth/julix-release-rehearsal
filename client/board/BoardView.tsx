@@ -1,6 +1,6 @@
 import { baseName } from "@paperboatlab/ui/workspace";
 // The Board view (julix#224 stage 5): in place of the script, the Figure pane and the Console, one Board of the
-// folder's (.julix/boards/) on the kit's Board (@paperboatlab/ui/board) with removal on. Its head: the Boards as tabs
+// folder's (`.julix/boards/`, in a hub `.paperboat/julix/boards/`) on the kit's Board (@paperboatlab/ui/board) with removal on. Its head: the Boards as tabs
 // when there are several (else its name), Arrange, and its ⋯ (New board, Rename…, Remove board). Every card has its ×
 // on hover or focus and in Arrange (and Delete), with a note to Undo; in Arrange it moves, takes a size or its corner
 // is dragged to any span. Each change is written to the Board's file.
@@ -116,6 +116,7 @@ export const BoardView = memo(function BoardView({
   const cards = useMemo(() => kitCards(board), [board]);
   // where this Board's file is, said when it isn't in the folder opened (a read-only example's scratch folder)
   const where = tilde(`${boards.where.dir ?? ""}/${file}.toml`, home);
+  const inHub = boards.where.dir?.replace(/\\/g, "/").endsWith("/.paperboat/julix/boards") ?? false;
   const layout = useMemo(() => layoutOf(board), [board]);
   const vars = useMemo(() => new Map(variables.map((v) => [v.name, v])), [variables]);
   const pins = usePins(file, shared ? [] : board.cards, fail);
@@ -477,6 +478,7 @@ export const BoardView = memo(function BoardView({
               variable={vars.get(c.card.name ?? "")}
               pin={pins.of(c.card)}
               file={file}
+              hub={inHub}
               place={p}
             />
           ) : (
@@ -486,6 +488,7 @@ export const BoardView = memo(function BoardView({
               figures={figures}
               pin={pins.of(c.card)}
               file={file}
+              hub={inHub}
               plots={plots}
               onPlots={onPlots}
             />
@@ -493,7 +496,7 @@ export const BoardView = memo(function BoardView({
         }
         tools={(_p, c) => {
           const card = c.card;
-          const at = card.kind === "figure" ? figureSource(card, figures, pins.of(card), file) : undefined;
+          const at = card.kind === "figure" ? figureSource(card, figures, pins.of(card), file, inHub) : undefined;
           const count = at && "key" in at ? (plots[at.key]?.length ?? 0) : 0;
           const can =
             card.pinned || (card.kind === "variable" ? vars.has(card.name ?? "") : !("why" in figureOf(card, figures)));
@@ -537,7 +540,9 @@ export const BoardView = memo(function BoardView({
             ) : boards.where.scratch ? (
               <>Its cards are kept in a scratch folder, in {where}.</>
             ) : (
-              <>Its cards are kept in the folder, in .julix/boards/{file}.toml.</>
+              <>
+                Its cards are kept in the folder, in {inHub ? ".paperboat/julix" : ".julix"}/boards/{file}.toml.
+              </>
             )}
           </>
         }

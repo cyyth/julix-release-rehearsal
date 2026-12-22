@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { checkWithin, removeWithin } from "@paperboatlab/ui/write-server";
 import type { Control, Lease } from "./control.ts";
-import type { Folder } from "./folder.ts";
+import { dataFolder, type Folder } from "./folder.ts";
 import { paperboat } from "./hubs.ts";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
 
@@ -93,11 +93,12 @@ const LIST =
 
 /** The Julia code that adds JulixPlot (not registered yet: from its repository, or a local checkout copied into
  * the folder), then lists the direct dependencies and says it finished. */
-export function recipe(local = false): string {
+export function recipe(local = false, hub = false): string {
+  const own = [...dataFolder(hub), "JulixPlot.jl"].map((n) => `"${n}"`).join(", ");
   return (
     'import Pkg; Pkg.activate(ENV["PAPERBOAT_PROJECT"]; io=devnull); ' +
     (local
-      ? 'Pkg.develop(path=joinpath(ENV["PAPERBOAT_PROJECT"], ".julix", "JulixPlot.jl")); '
+      ? `Pkg.develop(path=joinpath(ENV["PAPERBOAT_PROJECT"], ${own})); `
       : `Pkg.add(Pkg.PackageSpec(url="${JULIXPLOT.url}", rev="${JULIXPLOT.rev}")); `) +
     LIST
   );
@@ -239,12 +240,12 @@ export async function addJulixPlot(
   // a JulixPlot checkout to develop (JULIXPLOT=<path>): the container sees only the folder, so it is copied in
   const checkout = process.env.JULIXPLOT;
   if (checkout) {
-    const dest = path.join(folder.root, ".julix", "JulixPlot.jl");
+    const dest = path.join(folder.root, ...dataFolder(folder.hub), "JulixPlot.jl");
     removeWithin(folder.root, dest);
     checkWithin(folder.root, dest);
     fs.cpSync(checkout, dest, { recursive: true, filter: (src) => !src.split(path.sep).includes(".git") });
   }
-  return exec(control, folder, recipe(!!checkout), { network: true, writable_project: true }, progress);
+  return exec(control, folder, recipe(!!checkout, folder.hub), { network: true, writable_project: true }, progress);
 }
 
 // biome-ignore-start lint/suspicious/noControlCharactersInRegex: ESC starts the ANSI colour codes it strips

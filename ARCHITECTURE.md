@@ -56,9 +56,9 @@ flowchart LR
 | `server/responses.ts` | Writing a response: JSON (`send`), a refusal's body, a request's JSON body, and the page's own files from `dist/`. |
 | `server/version.ts` | Julix's version and the docs version F1 opens, from `package.json`. |
 | `server/paths.ts` | Paths the server is given: a whole path the page typed (`absolute`, `~` the home folder), `real`, `within`, the documents folder. |
-| `server/folder.ts` | `Folder`: every path from the page goes through `resolve` (kept inside the workspace); the tree, read, atomic write, create, rename, duplicate, trash (`.julix/trash`). Errors are `FolderError`, with an HTTP status and a message id. |
+| `server/folder.ts` | `Folder`: every path from the page goes through `resolve` (kept inside the workspace); the tree, read, atomic write, create, rename, duplicate, trash (`.julix/trash` in a plain folder, the hub's `.paperboat/trash` in a hub; Julix's own folder, `Folder.data`, is `.julix/`, in a hub `.paperboat/julix/`). A hub is a folder with its own `.paperboat/hub.toml` (`hubAt`: a hub, none, or unreadable), whatever the hub list says; a file that can't be read now (no access, busy, empty) is an error to the person (`HubUnreadable`), never a plain folder. Errors are `FolderError`, with an HTTP status and a message id. |
 | `server/session.ts` | `JuliaSession`: the one Julia session lease of the workspace. Starts and warms it (`WARMUP`), queues runs (a file, a cell, a line or a console expression; `run` queues one, `execute` runs it in parts at its `clear()` and `clc()`), streams output (`RunOutput`; each image a figure, `Figures`), lists variables, interrupts, restarts, and steers a debug run. |
-| `server/figures.ts` | `Figures`: a session's figures in `.julix/figures/<run>/`, one file each with the run's record beside it, the page's previews, and what each saves as. The session keeps the newest JulixPlot figures (`KEEP`) so JulixPlot can draw one as SVG or PNG for Save. |
+| `server/figures.ts` | `Figures`: a session's figures in `figures/<run>/` of Julix's folder (`.julix/`, in a hub `.paperboat/julix/`), one file each with the run's record beside it, the page's previews, and what each saves as. The session keeps the newest JulixPlot figures (`KEEP`) so JulixPlot can draw one as SVG or PNG for Save. |
 | `server/julia.ts`, `server/julia/*.jl` | The Julia code `JuliaSession` sends: the warm-up, the figure keeper, a variable's numbers, the shared variables, Help. Each `.jl` file's leading comments say what it does; `julia(name, values)` reads it and fills in its `{{KEY}}`s. |
 | `server/control.ts` | The `paperboat-control/0` client: one connection to `paperboatd` for the server's life; leases belong to it. |
 | `server/runtime.ts` | The `paperboat-runtime/0` client: length-prefixed JSON frames on the session's socket. |
@@ -121,7 +121,7 @@ What happens when the user presses F5:
    line numbers match the editor (`atLine`). The session was leased from `paperboatd` through `server/control.ts`
    when the workspace opened.
 4. Output and displays arrive as runtime notifications. `JuliaSession` emits `output`, `run`, `debug` and `variables`
-   events, and `Figures` (`server/figures.ts`) writes each image or JulixPlot figure under `.julix/figures/<run>/`.
+   events, and `Figures` (`server/figures.ts`) writes each image or JulixPlot figure under `figures/<run>/` of Julix's folder (`.julix/`, in a hub `.paperboat/julix/`).
 5. `main.ts` sends the events on `/events`; the page's `listen` (in `api.ts`) hands them to `useServerEvents`, which passes the
    run's events to the page's reducer (`client/state/session.ts`: the Console, the inline results, the variables;
    `client/state/figures.ts`: the figure shown) and shows the Figure panel. Every event is one case of `ServerEvent` in
@@ -149,7 +149,7 @@ and events back when something changes.
 
 ## Rules the code keeps
 
-1. **The files are the record.** `.julix/` (figures, trash) can be deleted; nothing a script needs lives only there
+1. **The files are the record.** `.julix/` (Boards, figures, a plain folder's trash; in a hub `.paperboat/julix/`) can be deleted; nothing a script needs lives only there
    or in the server's memory.
 2. **Julix runs no code.** Code runs in the session leased from `paperboatd`; the server only speaks the protocols.
 3. **Paths stay in the workspace.** Every path from the page goes through `Folder.resolve`. The one exception is a

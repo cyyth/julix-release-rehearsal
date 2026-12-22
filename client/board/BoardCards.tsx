@@ -41,10 +41,11 @@ export function figureSource(
   figures: readonly Figure[],
   pin: Pinned | null | undefined,
   file: string,
+  hub = false,
 ): { source: FigureSource; key: string; time: string } | { why: string } | undefined {
   if (card.pinned) {
     if (pin === undefined) return undefined;
-    if (!pinFits(card, pin)) return { why: pinGone(card, file) };
+    if (!pinFits(card, pin)) return { why: pinGone(card, file, hub) };
     const p = pin as PinnedFigure;
     return { source: { pin: p }, key: `pin:${file}/${card.id}/${card.pinned}`, time: p.time };
   }
@@ -61,6 +62,7 @@ export const FigureFace = memo(function FigureFace({
   figures,
   pin,
   file,
+  hub,
   plots,
   onPlots,
 }: {
@@ -70,10 +72,11 @@ export const FigureFace = memo(function FigureFace({
   figures: Figure[];
   pin: Pinned | null | undefined;
   file: string;
+  hub?: boolean;
   plots: Record<string, string[]>;
   onPlots: (key: string, titles: string[]) => void;
 }) {
-  const at = figureSource(card, figures, pin, file);
+  const at = figureSource(card, figures, pin, file, hub);
   const key = at && "key" in at ? at.key : "";
   const titles = key ? plots[key] : undefined;
   const reported = useCallback((t: string[]) => onPlots(key, t), [onPlots, key]);
@@ -140,6 +143,7 @@ export const VariableFace = memo(function VariableFace({
   windowId,
   pin,
   file,
+  hub,
   place,
 }: {
   card: BoardCard;
@@ -147,13 +151,14 @@ export const VariableFace = memo(function VariableFace({
   windowId?: string;
   pin: Pinned | null | undefined;
   file: string;
+  hub?: boolean;
   place: Placed;
 }) {
   const read = useValues(card.pinned ? undefined : now, windowId);
   const name = cardName(card);
   if (guestMode && card.pinned) return <BoardGone name={name} why="Pinned copies are available in desktop Julix." />;
   if (card.pinned && pin === undefined) return <Instrument name={name} value={<RunTime time={card.pinned} pinned />} />;
-  if (card.pinned && !pinFits(card, pin)) return <BoardGone name={name} why={pinGone(card, file)} />;
+  if (card.pinned && !pinFits(card, pin)) return <BoardGone name={name} why={pinGone(card, file, hub)} />;
   const kept = card.pinned && pin?.kind === "variable" ? pin : null;
   const variable = kept ?? now;
   const vals = kept ? kept.values : read;

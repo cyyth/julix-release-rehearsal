@@ -4,7 +4,7 @@ import { type Example, readStored, type useToasts, writeStored } from "@paperboa
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { api, guestMode, listen, type Paused } from "./api.ts";
 import { brief } from "../shared/messages.ts";
-import { setDocsVersion, toast } from "./help.ts";
+import { docsUrl, setDocsVersion, toast } from "./help.ts";
 import { usePage } from "./state/page.tsx";
 import type { How } from "./state/tabs.ts";
 import { leaveExample } from "./useWorkspace.ts";
@@ -60,6 +60,8 @@ export function useFirstLoad(o: {
       stopHearing();
       setDocsVersion(v.docs);
       setInfo(v);
+      // the folder Julix was started on could not be opened (a hub whose settings can't be read now): the Start page says why
+      if (v.refused) fail(Object.assign(new Error(v.refused.error), { id: v.refused.id, help: docsUrl(v.refused.id) }));
       if (!heard) dispatch({ type: "opened", state: v.session, detail: v.detail, error: v.error, log: v.log });
       // the server starts the folder's session as it opens (#43): this page may come while it starts, or after it failed
       // (a page that comes in the middle says the step it is on)

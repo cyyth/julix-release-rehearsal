@@ -41,6 +41,25 @@ test("hub list --json is read as the kit's hubs", { skip: process.platform === "
           conflicts: ["a (conflicted copy).jl"],
         },
         { id: "c001", path: "/gone/old", place: "elsewhere", name: "old", shown: "/gone/old", missing: true },
+        // a hub that can't be used: its folder has no hub.toml, or its hub.toml can't be read (and why)
+        {
+          id: "d002",
+          path: "/home/u/notes",
+          place: "local",
+          name: "notes",
+          shown: "~/notes",
+          missing: true,
+          notHub: true,
+        },
+        {
+          id: "e003",
+          path: "/home/u/rig",
+          place: "local",
+          name: "rig",
+          shown: "~/rig",
+          missing: true,
+          problem: "permission denied",
+        },
         { name: "no id" },
       ]),
     );
@@ -55,6 +74,24 @@ test("hub list --json is read as the kit's hubs", { skip: process.platform === "
         conflicts: 1,
       },
       { id: "c001", path: "/gone/old", name: "old", shown: "/gone/old", place: "local", missing: true },
+      {
+        id: "d002",
+        path: "/home/u/notes",
+        name: "notes",
+        shown: "~/notes",
+        place: "local",
+        missing: true,
+        notHub: true,
+      },
+      {
+        id: "e003",
+        path: "/home/u/rig",
+        name: "rig",
+        shown: "~/rig",
+        place: "local",
+        missing: true,
+        problem: "permission denied",
+      },
     ]);
   } finally {
     restore();
