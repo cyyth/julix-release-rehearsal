@@ -65,7 +65,8 @@ export const cli = (timeout: number) => (args: string[]) =>
 /** The hub a folder is by its own `.paperboat/hub.toml`: its id and name (the folder's name when it has none), or
  *  undefined when it has no such file or the file names no id. Read from the folder, never from `hub list`: a list
  *  that is slow, fails or calls the hub missing (a hub on a synced drive, its files busy) must not turn the hub into
- *  a plain folder. */
+ *  a plain folder, and a list never makes a hub of a folder without the file (a folder with only `.malachite/` is
+ *  a plain folder). */
 export function hubAt(dir: string): { id: string; name: string; path: string } | undefined {
   let text: string;
   try {
