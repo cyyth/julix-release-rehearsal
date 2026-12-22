@@ -1,4 +1,4 @@
-// A session's figures: each image a run shows, one file in `.julix/figures/<run>/` with the run's record beside it, a
+// A session's figures: each image a run shows, one file in `figures/<run>/` of Julix's folder (`.julix/`; a hub's `.paperboat/julix/`) with the run's record beside it, a
 // JulixPlot figure's preview as the page drew it, and what each saves as. A JulixPlot figure is its scene (the page
 // draws it); the session keeps a copy of the newest (KEEP) so JulixPlot can draw it as SVG or PNG for Save.
 import fs from "node:fs";
@@ -49,7 +49,7 @@ export class Figures {
   private session: Drawer;
   private within: string | undefined;
 
-  /** `root`: the folder's `.julix/figures`. `within`: the folder every change stays in (the server always gives it). */
+  /** `root`: the folder's `figures` (`.julix/figures`, in a hub `.paperboat/julix/figures`). `within`: the folder every change stays in (the server always gives it). */
   constructor(root: string, session: Drawer, within?: string) {
     this.root = root;
     this.session = session;

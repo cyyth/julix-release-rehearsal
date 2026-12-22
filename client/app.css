@@ -1026,7 +1026,7 @@ button.drow.on {
   min-width: 32px;
   min-height: 32px;
 }
-/* a read-only example's Boards: where they are kept; a file in .julix/boards/ that isn't a Board: said, left as it is */
+/* a read-only example's Boards: where they are kept; a file in the Boards' folder that isn't a Board: said, left as it is */
 .board-where,
 .board-unsaved,
 .board-bad li {

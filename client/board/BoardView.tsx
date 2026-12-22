@@ -1,6 +1,6 @@
 import { baseName } from "@paperboatlab/ui/workspace";
 // The Board view (julix#224 stage 5): in place of the script, the Figure pane and the Console, one Board of the
-// folder's (.julix/boards/) on the kit's Board (@paperboatlab/ui/board) with removal on. Its head: the Boards as tabs
+// folder's (`.julix/boards/`, in a hub `.paperboat/julix/boards/`) on the kit's Board (@paperboatlab/ui/board) with removal on. Its head: the Boards as tabs
 // when there are several (else its name), Arrange, and its ⋯ (New board, Rename…, Remove board). Every card has its ×
 // on hover or focus and in Arrange (and Delete), with a note to Undo; in Arrange it moves, takes a size or its corner
 // is dragged to any span. Each change is written to the Board's file.

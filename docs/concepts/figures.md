@@ -18,7 +18,7 @@ A script that draws twenty plots would fill the screen with twenty windows. Keep
 ## What it means for you
 
 - **Pan, zoom or orbit changes only the view.** **Reset view** goes back to the view the script drew.
-- **Figures are kept on disk**, in the folder's `.julix/figures/`, and come back when the folder opens again.
+- **Figures are kept on disk**, in the folder's `.julix/figures/` (in a hub, `.paperboat/julix/figures/`), and come back when the folder opens again.
 - **Saving keeps the script's view.** A JulixPlot figure saves as SVG or PNG drawn by JulixPlot as the script drew it, while the session still holds it: the 20 newest, up to 512 MB together. An older one, or one from before a restart, saves as PNG, as the panel draws it. An image figure saves as it came. See [Save a figure](../guides/save-a-figure.md).
 - **Your code can save figures too**, with `save("figure.svg", fig)`: the file lands in your folder.
 

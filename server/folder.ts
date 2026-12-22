@@ -1,5 +1,5 @@
-// The workspace: the folder Julix opens. The files are the record; `.julix/` holds what Julix keeps
-// (figures, the trash) and can be deleted. Every path from the page goes through `resolve`, which keeps
+// The workspace: the folder Julix opens. The files are the record; `.julix/` (a hub's `.paperboat/julix/`) holds what
+// Julix keeps (Boards, figures, the trash of a plain folder) and can be deleted. Every path from the page goes through `resolve`, which keeps
 // it inside the folder. The examples are not here: they open from Ctrl K (server/hubs.ts, `paperboat example`).
 // An example opened in place is read-only (server/examples.ts): `locked` says which paths are an example's, and
 // every write there is refused; what Julix keeps for it (figures) goes to `data`, a scratch folder outside it.
@@ -29,6 +29,9 @@ const TRASH_IDS: Record<string, MessageId> = {
   taken: "julix.msg.file-in-the-way",
   "trash-gone": "julix.msg.not-in-trash",
 };
+
+/** Where Julix keeps what it makes, below the folder: `.julix` in a plain folder, `.paperboat/julix` in a hub. */
+export const dataFolder = (hub: boolean): string[] => (hub ? [".paperboat", "julix"] : [".julix"]);
 
 const HIDDEN = new Set([".julix", ".paperboat", ".git", "node_modules", ".DS_Store"]);
 /** How long the trash keeps things: 30 days in a plain folder; in a hub, the hub's `keep` (null: until emptied). */
@@ -128,12 +131,7 @@ export class Folder {
     this.locked = opts.locked ?? (() => false);
     this.readOnly = this.locked(this.root);
     this.hub = !!opts.hub && !this.readOnly;
-    this.data =
-      this.readOnly && opts.scratch
-        ? opts.scratch(this.root)
-        : this.hub
-          ? path.join(this.root, ".paperboat", "julix")
-          : path.join(this.root, ".julix");
+    this.data = this.readOnly && opts.scratch ? opts.scratch(this.root) : path.join(this.root, ...dataFolder(this.hub));
     this.dataRoot = this.readOnly ? this.data : this.root;
     this.bin = new FolderTrash({
       root: this.root,
@@ -231,7 +229,7 @@ export class Folder {
     return asFolder(() => this.bin.put(rel, { expect, now }));
   }
 
-  /** What is in the trash, newest first (older `.julix/trash/<time>/` entries too). */
+  /** What is in the trash, newest first (older `<time>/` entries of the trash folder too). */
   trashed(): TrashEntry[] {
     return this.bin.list();
   }

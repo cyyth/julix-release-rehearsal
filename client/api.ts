@@ -209,7 +209,7 @@ export const api = {
     call<{ token?: string }>("POST", "/api/figures/remove", { run, ...(n === undefined ? {} : { n }) }),
   /** What `removeFigures` took, back where it was. */
   restoreFigures: (token: string) => call<{ restored: boolean }>("POST", "/api/figures/restore", { token }),
-  /** The folder's Boards (.julix/boards/), and the files there that aren't Boards. */
+  /** The folder's Boards (`.julix/boards/`, in a hub `.paperboat/julix/boards/`), and the files there that aren't Boards. */
   boards: () => call<BoardList>("GET", "/api/boards"),
   /** A Board kept in its file (a new file when there is none); the server writes a burst of these once. `rev`: the
    *  revision the change was made on (null: a new Board); refused with `conflict` (the Board now) when it moved on, or

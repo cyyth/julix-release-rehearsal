@@ -1,4 +1,4 @@
-// A Board's data, shared by the server (which keeps it in `.julix/boards/<file>.toml`) and the page: the types, what a
+// A Board's data, shared by the server (which keeps it in `.julix/boards/<file>.toml`, in a hub `.paperboat/julix/boards/`) and the page: the types, what a
 // Board must hold to be one (`readBoard`, which both the file's reader and the PUT route check with), and the name of
 // the file a Board's name makes (`boardFile`).
 
@@ -44,7 +44,7 @@ export type Board = {
 /** A Board and the file it is kept in (the file's name, without `.toml`). `rev`: the server's revision of it (a hash
  *  of its content), which a change sent back names so two pages never write over each other's changes. */
 export type BoardFile = { file: string; board: Board; rev?: string };
-/** A file in `.julix/boards/` that isn't a Board: left as it is, and said why. Also a Board that can't be written now
+/** A file in the Boards' folder (`.julix/boards/`, in a hub `.paperboat/julix/boards/`) that isn't a Board: left as it is, and said why. Also a Board that can't be written now
  *  (`GET /api/boards` `failing`): the server keeps it and tries again. */
 export type BoardProblem = { file: string; error: string };
 /** `GET /api/boards`. `dir`: where the Boards are kept; `scratch`: in a scratch folder of their own (a read-only
@@ -191,7 +191,7 @@ export function isBoardFile(file: string): boolean {
   );
 }
 
-/** What a pinned figure or plot card keeps of its run, beside the Board (`.julix/boards/<file>/<card id>.json`): the
+/** What a pinned figure or plot card keeps of its run, beside the Board (`boards/<file>/<card id>.json` of Julix's folder): the
  *  figure as the run left it, since the run's own figures may be cleared. A JulixPlot figure is its file's JSON
  *  (`scene`: `{scene, buffers}`); any other its picture (`picture`: the SVG's or PNG's bytes, base64). */
 export type PinnedFigure = {

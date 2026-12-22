@@ -1,4 +1,4 @@
-// A Board as Julix keeps it (shared/boards.ts, `.julix/boards/<file>.toml`) and as the kit's Board takes it
+// A Board as Julix keeps it (shared/boards.ts, `.julix/boards/<file>.toml`, in a hub `.paperboat/julix/boards/`) and as the kit's Board takes it
 // (@paperboatlab/ui/board: the cards by id and a layout). Pure: test/boardModel.test.ts runs it without a browser.
 //
 // Where a card sits is kept in its own [[card]] table (`size`, `at`, `span`), so the kit's layout is made from the

@@ -1,4 +1,4 @@
-// What the pinned cards keep beside a Board (`.julix/boards/<file>/<card id>.json`), as the page holds it: read once
+// What the pinned cards keep beside a Board (`boards/<file>/<card id>.json` of Julix's folder), as the page holds it: read once
 // per card and pin (a card pinned again is read again), kept when a card is pinned, carried by a split, put back by an
 // Undo. The page keeps what it has read, so an Undo can give a copy back after the card (and its file) went.
 import { useCallback, useEffect, useMemo, useReducer } from "react";

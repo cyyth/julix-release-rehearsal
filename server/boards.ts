@@ -1,7 +1,8 @@
-// A folder's Boards on disk: each Board in `.julix/boards/<file>.toml` (an example's, in its scratch folder, like its
-// figures), and a pinned card's data beside it in `.julix/boards/<file>/<card id>.json`. The files are the record and
-// can be edited by hand: a file that isn't a Board is reported and left exactly as it is, never written over.
-// Nothing here is touched by clearing figures or the trash (they work in `.julix/figures/` and `.julix/trash/`).
+// A folder's Boards on disk: each Board in `boards/<file>.toml` of Julix's folder (`.julix/`; a hub's is
+// `.paperboat/julix/`; an example's is a scratch folder, like its figures), and a pinned card's data beside it in
+// `boards/<file>/<card id>.json`. The files are the record and can be edited by hand: a file that isn't a Board is
+// reported and left exactly as it is, never written over. Nothing here is touched by clearing figures or the trash
+// (they work in `figures/` and `trash/` of that folder, or the hub's trash).
 // A write is gathered: the Board changes often while it is arranged (a card dragged, resized), so `put` keeps the
 // newest and writes it once, a short time after the first of a burst; every other call writes what is waiting first.
 // A write that fails (the folder can't be written) is kept and tried again, sooner and then less often, and `onWrite`
@@ -88,7 +89,7 @@ export class Boards {
    *  (`error` null). */
   onWrite: ((file: string, name: string, error: string | null) => void) | undefined;
 
-  /** `dir`: the folder's `.julix/boards`. `gather`: how long a write waits; `retry`: how long a failed one waits first
+  /** `dir`: the folder's `boards` (`.julix/boards`, in a hub `.paperboat/julix/boards`). `gather`: how long a write waits; `retry`: how long a failed one waits first
    *  (a test shortens them). `scratch`: the Boards are kept in a scratch folder (a read-only example's). `within`: the
    *  folder every change stays in (the server always gives it). */
   constructor(dir: string, gather = GATHER_MS, o: { retry?: number; scratch?: boolean; within?: string } = {}) {
@@ -370,7 +371,7 @@ export class Boards {
 
   /** Calls `changed` with the file names of the Boards whose file changed on disk (written, edited, removed, by anyone,
    *  Julix's own writes too), a moment after a burst. `floor`: the folder that is always there, which the watch falls back
-   *  to while `.julix/boards` isn't (and finds it when it comes). */
+   *  to while the Boards' folder isn't (and finds it when it comes). */
   watch(floor: string, changed: (files: string[]) => void): { close(): void } {
     let w: fs.FSWatcher | undefined;
     let at = "";
@@ -427,7 +428,7 @@ export class Boards {
   }
 }
 
-/** A folder's Boards: in its `.julix/boards`, or in its scratch folder when it is an example's. */
+/** A folder's Boards: in `boards` of its Julix folder (`Folder.data`), which is a scratch folder when it is an example's. */
 export const boardsOf = (folder: Folder, gather?: number) =>
   new Boards(path.join(folder.data, "boards"), gather, {
     scratch: path.relative(folder.root, folder.data).startsWith(".."),

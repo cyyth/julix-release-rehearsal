@@ -1,7 +1,7 @@
 // Code runs in one Julia session lease for the workspace (paperboat-runtime/0 session mode: a live
 // namespace, as a REPL is). Julix runs no code itself: it asks paperboatd for the lease and speaks the
 // protocol. A run is a file, a cell, a line or an expression; what it displays as an image becomes a
-// figure, kept in `.julix/figures/<run>/` with the run's record beside it. An example (read-only, server/examples.ts)
+// figure, kept in `figures/<run>/` of Julix's folder (`.julix/`; a hub's `.paperboat/julix/`) with the run's record beside it. An example (read-only, server/examples.ts)
 // runs in a read-only lease (a write into it fails, paperboat#85) and in a scratch copy, so what its code writes
 // beside itself (`out/`) works and never lands in it; its figures go to scratch too.
 import fs from "node:fs";
