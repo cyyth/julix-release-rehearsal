@@ -37,9 +37,10 @@ export type Ctx = {
   folder: () => Folder | null;
   session: () => JuliaSession | null;
   boards: () => Boards | null;
-  /** Works in `root` (null: none, the Start page), a hub when `hub` is given; the old folder's session ends. */
-  workIn: (root: string | null, hub?: { id: string; name: string }) => Workspace | null;
-  /** A folder by its whole path: a hub when it is one's folder, else a plain folder. */
+  /** Works in `root` (null: none, the Start page); the old folder's session ends. A hub when the folder has its own
+   *  `.paperboat/hub.toml`, whatever a hub list says; `listed` is how the list names it. */
+  workIn: (root: string | null, listed?: { id: string; name: string }) => Workspace | null;
+  /** A folder by its whole path: a hub when it has its own `.paperboat/hub.toml`, else a plain folder. */
   openFolder: (p: string) => Promise<Workspace | null>;
   /** A file by its whole path: from outside the workspace, the workspace switches to its hub or folder first. */
   openFile: (p: string) => Promise<{ workspace: Workspace | null; path: string }>;

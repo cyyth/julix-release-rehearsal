@@ -120,15 +120,24 @@ export function serve(
       }, 120);
     });
   let watcher: { close(): void } | null = null;
-  // the folder's Boards (`.julix/boards`, an example's in its scratch folder), and their files' changes
+  // the folder's Boards (`.julix/boards`, a hub's `.paperboat/julix/boards`, an example's in its scratch folder), and their files' changes
   let boards: Boards | null = null;
   let boardsWatcher: { close(): void } | null = null;
 
+  /** The hub a folder is: by its own `.paperboat/hub.toml` (hubAt) and by nothing else, so that a folder that only has
+   *  `.malachite/` is a plain folder. An example's is no hub of the user's. */
+  const hubIn = (r: string) => (known.locked(r) ? undefined : hubAt(r));
   // the workspace, switched at runtime: a new folder is a new Folder, a new Julia session (the old one is
   // released) and a new watcher; null is no workspace (Start). What opens goes first in recent.json.
-  const workIn = (root: string | null, hub?: { id: string; name: string }): Workspace | null => {
+  // A hub is a folder that has its own `.paperboat/hub.toml`, whatever a hub list says: `listed` (what the list or
+  // `hub new` gave) only names it, and a folder without that file is opened as a plain folder, with nothing made in
+  // it beyond what a plain folder gets. The same folder made a hub, or no hub any more, since it was opened is a new
+  // Folder too: Julix keeps its files somewhere else.
+  const workIn = (root: string | null, listed?: { id: string; name: string }): Workspace | null => {
     const r = root && fs.realpathSync(root);
-    if (r !== (folder?.root ?? null)) {
+    const own = r ? hubIn(r) : undefined;
+    const hub = own && (listed ?? own);
+    if (r !== (folder?.root ?? null) || !!hub !== !!folder?.hub) {
       session?.restart(false);
       watcher?.close();
       boardsWatcher?.close();
@@ -174,34 +183,25 @@ export function serve(
     await known.ready;
     return (await hubs()).filter((h) => !known.locked(h.path));
   };
-  /** The known hub whose folder holds `p` (or is it). */
-  const hubOf = async (p: string) => (await userHubs()).find((h) => !h.missing && within(real(h.path), p));
-  /** A folder: a hub when it is one's folder, else a plain folder. A hub is known by its own `.paperboat/hub.toml`
-   *  (hubAt), so a hub list that is slow or fails never opens it as a plain folder; only an old hub (its `hub.toml`
-   *  at the top) waits for the list: the CLI takes seconds to answer. An example's is no hub of the user's. */
+  /** A folder: a hub when it has its own `.paperboat/hub.toml` (hubAt), else a plain folder. The hub list is not asked,
+   *  so one that is slow or fails never opens a hub as a plain folder. */
   const openFolder = async (p: string) => {
     const abs = real(absolute(p));
     if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory())
       throw new FolderError(say("julix.msg.no-folder", { path: p }), 404);
     await known.ready; // whether it is an example's (read-only) is known before it opens
-    const own = known.locked(abs) ? undefined : hubAt(abs);
-    const h =
-      own ??
-      (fs.existsSync(path.join(abs, "hub.toml"))
-        ? (await userHubs()).find((x) => !x.missing && real(x.path) === abs)
-        : undefined);
-    return workIn(abs, h);
+    return workIn(abs);
   };
   /** A file from anywhere: inside the workspace it just opens; from outside, the workspace switches to its
-   *  hub (the nearest folder holding it that is a hub by its own hub.toml, else a known hub holding it) or its
-   *  folder. Returns its path in the workspace. */
+   *  hub (the nearest folder holding it that is a hub by its own hub.toml) or its folder. Returns its path in the
+   *  workspace. */
   const openFile = async (p: string) => {
     const abs = real(absolute(p));
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile())
       throw new FolderError(say("julix.msg.no-file", { path: p }), 404);
     if (!folder || !within(folder.root, abs)) {
       await known.ready;
-      const h = hubAbove(abs, (d) => known.locked(d)) ?? (await hubOf(abs));
+      const h = hubAbove(abs, (d) => known.locked(d));
       workIn(h ? h.path : path.dirname(abs), h);
     }
     if (!known.locked(abs)) remember({ kind: "file", path: abs, hub: ws?.hub });
@@ -222,12 +222,14 @@ export function serve(
     : Promise.resolve(null);
 
   /** Back to the folder this server was started on when the workspace has moved and `open` is a path in it (not a
-   *  whole path: the page opens that one where it is). A folder that is gone leaves the workspace as it is. */
+   *  whole path: the page opens that one where it is), or when it has become a hub (or stopped being one) since it
+   *  was opened. A folder that is gone leaves the workspace as it is. */
   const backToStart = async (open: string | null) => {
     await ready;
     if (!dir || !open || /^(\/|~)/.test(open) || path.isAbsolute(open)) return;
     const start = absolute(dir);
-    if (!fs.existsSync(start) || (folder && real(start) === folder.root)) return;
+    if (!fs.existsSync(start)) return;
+    if (folder && real(start) === folder.root && !!hubIn(folder.root) === folder.hub) return;
     await openFolder(start).catch((e) => console.error(`julix: ${(e as Error).message}`));
   };
 
